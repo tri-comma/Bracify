@@ -900,6 +900,8 @@ const factory = function () {
         }
 
         if (!name || !['INPUT', 'SELECT', 'TEXTAREA'].includes(tagName)) return;
+        // The data-t-fields marker is engine-generated: never bind it from data or the URL (a crafted ?data-t-fields=... would make a save delete fields)
+        if (name === 'data-t-fields') return;
 
         // Deep collision prevention: in strict (hydration) mode a control outside any data-t-scope never binds from the
         // data context (global data could collide with its name).
@@ -1074,6 +1076,42 @@ const factory = function () {
                     hidden.setAttribute('name', 'data-t-redirect');
                     hidden.setAttribute('value', element.getAttribute('data-t-redirect'));
                     element.appendChild(hidden);
+                }
+            }
+            // <form method="POST" action="..._sys/data/<entity>.json?_method=PUT"> -> hidden data-t-fields listing the names the form
+            // can submit, so the server can tell "left unchecked / emptied" from "not on this form" (PUT is a partial update, #123).
+            // Runs after data-t-if / data-t-list are resolved; skipped when the field exists (an author-written one wins, no duplicates).
+            if (element.tagName === 'FORM' && element.ownerDocument && String(element.getAttribute('method') || '').toLowerCase() === 'post') {
+                const action = element.getAttribute('action') || '';
+                if (/_sys\/data\/[^/?#]+\.json\?(?:[^#]*&)?_method=[Pp][Uu][Tt](?:[&#]|$)/.test(action)) {
+                    const exists = Array.from(element.querySelectorAll('input')).some(i => i.getAttribute('name') === 'data-t-fields');
+                    if (!exists) {
+                        const names = [];
+                        const seen = new Set();
+                        const skip = new Set(['id', 'data-t-redirect', 'data-t-fields', '_method']);
+                        const consider = (c) => {
+                            const n = c.getAttribute('name');
+                            if (!n || skip.has(n) || seen.has(n) || c.hasAttribute('disabled')) return;
+                            // Only names the server accepts (the marker is comma-separated; the server drops anything else)
+                            if (!/^[A-Za-z0-9_.-]+$/.test(n) || n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) return;
+                            if (c.tagName === 'INPUT' && ['submit', 'button', 'reset', 'image', 'file'].includes((c.getAttribute('type') || '').toLowerCase())) return;
+                            seen.add(n); names.push(n);
+                        };
+                        const fid = element.getAttribute('id');
+                        const all = Array.from(element.ownerDocument.querySelectorAll('input[name], select[name], textarea[name]'));
+                        for (const c of all) {
+                            // Inside the form only when it has no `form` attribute pointing elsewhere
+                            const owner = c.getAttribute('form');
+                            if (owner !== null ? (fid && owner === fid) : element.contains(c)) consider(c);
+                        }
+                        if (names.length) {
+                            const hidden = element.ownerDocument.createElement('input');
+                            hidden.setAttribute('type', 'hidden');
+                            hidden.setAttribute('name', 'data-t-fields');
+                            hidden.setAttribute('value', names.join(','));
+                            element.appendChild(hidden);
+                        }
+                    }
                 }
             }
         }

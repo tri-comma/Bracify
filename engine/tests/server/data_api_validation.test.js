@@ -419,7 +419,7 @@ test('PUT with an invalid body is rejected (JSON 400) and the record is unchange
 test('POST ?_method=PUT form with an invalid body redirects back with an error and changes nothing', async () => {
     await withProject(BOOKS, async ({ postForm, rows }) => {
         await db.save('books', 'p1', { title: 'Keep me' });
-        const res = await postForm('books', { year: '1500' }, '?id=p1&_method=PUT');
+        const res = await postForm('books', { year: '3000' }, '?id=p1&_method=PUT');
         assertFormRejected(res);
         assert.strictEqual((await rows('books'))[0].title, 'Keep me');
     });
