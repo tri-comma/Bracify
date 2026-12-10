@@ -12,7 +12,7 @@ The settings a Bracify user can change. Under principle 3 of the [concept](./con
 - **Storage**: the project's `_sys/settings.json`. `_sys` cannot be read directly from outside (403), so settings are never exposed. It is a separate file from the data (`_sys/data.db`), so the publishing mechanism (#105) can send the settings to the server without overwriting the data.
 - **Reading**: when the file changes, the server uses the new values from the next request. No restart is needed.
 - **Priority**: environment variable (an engineer's override) -> settings file -> default. When an environment variable is set, the settings screen says so, and the value saved on the screen is not used.
-- **Invalid values**: if the file is broken or a value is out of range, that setting falls back to its default and the server logs a warning. Defaults are the safe choice.
+- **Invalid values**: if the file is broken or a value is out of range, that setting falls back to its default and the server logs a warning. Defaults are the safe choice. An invalid environment variable value (for example `BRACIFY_MAX_LIMIT=500abc`, which is not a whole number of 0 or more) is not used either: the settings file, or else the default, applies, and the server logs a warning.
 - **Secrets**: secret values such as passwords are stored as a hash; the original value is never kept in the file, and the settings screen never shows it (the first secret is the admin password in #106).
 - **Local mode**: every current setting is server (SSR) only and is not used in local mode.
 
