@@ -33,7 +33,13 @@ class EngineServer {
         // Request body size limit for JSON / urlencoded parsers (Issue #44)
         this.bodyLimit = options.bodyLimit || '100kb';
 
+        // Runtime options (Issue #105): watch (default true; start.cjs passes false in production), dataDir, host, trustProxy
+        this.watch = options.watch !== false;
+        this.dataDir = options.dataDir || null;
+        this.host = options.host || null;
+
         this.app = express();
+        if (options.trustProxy) this.app.set('trust proxy', 'loopback');
         this.server = null;
         this.currentProjectPath = null;
 
@@ -774,11 +780,11 @@ class EngineServer {
 
         // Re-init DB
         if (projectPath) {
-            await db.init(projectPath);
+            await db.init(projectPath, { dataDir: this.dataDir });
             await this.reconcileProjects();
 
-            // Start watcher for hot-reload of cache (Windows-friendly recursive watch)
-            try {
+            // Start watcher for hot-reload of cache (Windows-friendly recursive watch); off in production mode
+            if (this.watch) try {
                 this.watcher = fs.watch(projectPath, { recursive: true }, (eventType, filename) => {
                     if (filename && (/\.html$/i.test(filename) || filename.includes('_parts'))) {
                         // this.logger(`[Bracify] File changed: ${filename}. Clearing cache.`);
@@ -799,14 +805,16 @@ class EngineServer {
         return new Promise((resolve, reject) => {
             if (this.server) return resolve(this.port);
 
-            this.server = this.app.listen(this.port, (err) => {
+            const onListening = (err) => {
                 // Express 5 passes listen errors (e.g. EADDRINUSE) to the callback
                 if (err) { this.server = null; return reject(err); }
                 const actualPort = this.server.address().port;
                 this.port = actualPort;
                 this.logger(`[Bracify] Server started at http://localhost:${this.port}`);
                 resolve(this.port);
-            }).on('error', (e) => reject(e));
+            };
+            this.server = (this.host ? this.app.listen(this.port, this.host, onListening) : this.app.listen(this.port, onListening))
+                .on('error', (e) => reject(e));
         });
     }
 

@@ -129,11 +129,14 @@ class DbManager {
         return this.adapters[key];
     }
 
-    async init(projectPath) {
+    // options.dataDir (BRACIFY_DATA_DIR): folder for data.db instead of <project>/_sys; seeds and settings stay in the project
+    async init(projectPath, options = {}) {
         await this.close();
 
         // Initialize Project DB (Permanent SQLite anchor)
-        this.projectDB = new SQLiteAdapter({ sqlite3: sqlite3Driver, projectPath });
+        const adapterOpts = { sqlite3: sqlite3Driver, projectPath };
+        if (options && options.dataDir) adapterOpts.storage = path.join(path.resolve(options.dataDir), 'data.db');
+        this.projectDB = new SQLiteAdapter(adapterOpts);
         await this.projectDB.init();
 
         // Load dynamic configuration
@@ -203,7 +206,7 @@ const openProject = async (projectPath) => {
     return manager;
 };
 
-const init = (projectPath) => current.init(projectPath);
+const init = (projectPath, options) => current.init(projectPath, options);
 const close = () => current.close();
 const list = () => current.list();
 const find = (entity, filters) => current.find(entity, filters);
