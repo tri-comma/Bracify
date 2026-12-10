@@ -14,20 +14,30 @@ try {
     // EngineServer injection is optional but DB methods will fail.
 }
 
-const args = process.argv.slice(2);
+// --dev may appear anywhere; the rest are <project-path> [port]
+const rawArgs = process.argv.slice(2);
+const dev = rawArgs.includes('--dev');
+const args = rawArgs.filter(a => a !== '--dev');
 if (args.length === 0) {
-    console.log('Usage: node engine/start.js <project-path> [port]');
+    console.log('Usage: node engine/start.js <project-path> [port] [--dev]');
     process.exit(1);
 }
 
+const env = process.env;
 const projectPath = path.resolve(args[0]);
-const port = args[1] || 3000;
+// Port: argument, then PORT, then 3000
+const port = args[1] || env.PORT || 3000;
+const dataDir = env.BRACIFY_DATA_DIR ? path.resolve(env.BRACIFY_DATA_DIR) : null;
+const host = env.BRACIFY_HOST || null;
+const trustProxy = env.BRACIFY_TRUST_PROXY === '1';
 
 console.log(`Starting Engine Server...`);
 console.log(`  Project: ${projectPath}`);
 console.log(`  Port:    ${port}`);
+console.log(`  Mode:    ${dev ? 'development (watching files)' : 'production'}`);
 
-const server = new EngineServer(port, console.log, { sqlite3 });
+// Production (default) does not watch files; --dev does
+const server = new EngineServer(port, console.log, { sqlite3, watch: dev, dataDir, host, trustProxy });
 
 const shutdown = () => {
     server.stop().catch(() => { }).then(() => process.exit(0));
@@ -37,10 +47,10 @@ process.on('SIGTERM', shutdown);
 
 (async () => {
     try {
-        await server.start();
+        const boundPort = await server.start();
         // Immediately load the project
         await server.setCurrentProjectPath(projectPath);
-        console.log(`\nServer ready at http://localhost:${port}/`);
+        console.log(`\nServer ready at http://localhost:${boundPort}/`);
     } catch (err) {
         console.error('Failed to start server:', err);
         process.exit(1);

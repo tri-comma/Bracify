@@ -97,7 +97,12 @@ class ProcessManager {
 
     spawnChild(id, projectPath, port) {
         return new Promise((resolve, reject) => {
-            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port)], {
+            // Runtime variables of a self-run server (#105) must not leak from Studio's own environment into its
+            // preview servers (BRACIFY_DATA_DIR would make every project share one data.db)
+            const env = { ...process.env };
+            for (const k of ['PORT', 'BRACIFY_DATA_DIR', 'BRACIFY_HOST', 'BRACIFY_TRUST_PROXY']) delete env[k];
+            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev'], {
+                env,
                 stdio: ['ignore', 'pipe', 'pipe'],
                 windowsHide: true
             });
