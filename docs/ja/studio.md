@@ -41,7 +41,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
     - `POST /_sys/studio/records?project=<id>&entity=<name>`（登録）、`POST /_sys/studio/records/update?project=<id>&entity=<name>&id=<id>`（更新）、`POST /_sys/studio/records/delete?project=<id>&entity=<name>&id=<id>`（削除）
     - 登録・更新時は検出したスキーマに基づきサーバー側で検証（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / 型）し、失敗時は `?error=メッセージ` を付けて 303 リダイレクトで戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。
     - SSR 用データソース（Studio ページ専用の仮想 href）: `_sys/studio/entities.json?project=<id>`、`_sys/studio/records.json?project=<id>&entity=<name>`（Data API と同じ絞り込み・`_sort`・`_limit`・`_offset` に対応）、`_sys/studio/schema.json?project=<id>&entity=<name>`。
-  - **Scaffold（開発時のみ）**: `POST /_sys/studio/scaffold?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/index.html`（一覧・削除フォーム）と `<entity>/edit.html`（登録/編集フォーム。スキーマに応じた `type` / `required` / `maxlength` / `pattern` 付き）を生成します。生成物は文書化された Bracify 属性のみで構成され、既存ファイルは上書きせずエラーになります。
+  - **Scaffold（開発時のみ）**: `POST /_sys/studio/scaffold?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/index.html`（一覧・削除フォーム）と `<entity>/edit.html`（登録/編集フォーム。スキーマに応じた `type` / `required` / `maxlength` / `pattern` 付き）を生成します。生成物は文書化された Bracify 属性のみで構成され、生成されるフォームはルート絶対の `/_sys/data/<entity>.json` へ送信します。既存ファイルは上書きせずエラーになります。
   - これらの機能は `/_sys/server/*` と同様に、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。`entity` は英数字・`_`・`-` のみ（先頭 `_` 不可）です。
 - **API Monitor**:
   - 通信ログの確認。

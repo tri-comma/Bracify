@@ -600,7 +600,7 @@ const scaffoldFiles = (schema) => {
                 ${fields.map(f => `<td>{${e}.${f.name}}</td>`).join('\n                ')}
                 <td>
                     <a href="edit.html?id={${e}.id}">Edit</a>
-                    <form method="POST" action="_sys/data/${e}.json?id={${e}.id}&_method=DELETE" style="display:inline">
+                    <form method="POST" action="/_sys/data/${e}.json?id={${e}.id}&_method=DELETE" style="display:inline">
                         <input type="hidden" name="data-t-redirect" value="index.html">
                         <button type="submit">Delete</button>
                     </form>
@@ -624,14 +624,14 @@ const scaffoldFiles = (schema) => {
 <body>
     <h1>${esc(e)}</h1>
     <!-- Edit: bound to the record given by ?id= (POST never overwrites; PUT replaces the record with the hidden id) -->
-    <form data-t-if="_sys.query.id" data-t-scope="${e}" method="POST" action="_sys/data/${e}.json?_method=PUT" data-t-redirect="index.html">
+    <form data-t-if="_sys.query.id" data-t-scope="${e}" method="POST" action="/_sys/data/${e}.json?_method=PUT" data-t-redirect="index.html">
         <input type="hidden" name="id">
 ${rows}
         <button type="submit">Save</button>
         <a href="index.html">Cancel</a>
     </form>
     <!-- Create: empty form (no ?id=) -->
-    <form data-t-if="!_sys.query.id" method="POST" action="_sys/data/${e}.json" data-t-redirect="index.html">
+    <form data-t-if="!_sys.query.id" method="POST" action="/_sys/data/${e}.json" data-t-redirect="index.html">
 ${rows}
         <button type="submit">Save</button>
         <a href="index.html">Cancel</a>
