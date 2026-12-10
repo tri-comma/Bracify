@@ -404,7 +404,7 @@ test('scaffold (dev only)', async (t) => {
             const list = await (await fetch(ub + '/posts/index.html')).text();
             assert.ok(list.includes('Seed2'), 'list renders records');
             assert.ok(!list.includes('data-t-list'), 'list attribute processed');
-            assert.ok(list.includes('_sys/data/posts.json?id=p1&amp;_method=DELETE'));
+            assert.ok(list.includes('action="/_sys/data/posts.json?id=p1&amp;_method=DELETE"'));
 
             const editNew = await (await fetch(ub + '/posts/edit.html')).text();
             assert.ok(/<form[^>]*method="POST"/.test(editNew));
