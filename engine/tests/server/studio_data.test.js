@@ -269,7 +269,7 @@ test('CRUD via SSR forms hits the target project DB only', async (t) => {
         assert.strictEqual(after.title, 'Hello2');
         assert.strictEqual(after.views, 8);
         assert.strictEqual(after.published, false, 'unchecked checkbox is stored as false (Issue #52)');
-        assert.ok(!('meta' in after));
+        assert.deepStrictEqual(after.meta, { note: 'n1' }, 'a schema field missing from the body keeps its stored value (PUT is partial, #123)');
         assert.strictEqual((await userRecords('posts')).length, 2);
     });
 

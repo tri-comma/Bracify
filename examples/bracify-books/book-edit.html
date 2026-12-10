@@ -20,7 +20,7 @@
         <p class="notice warn" data-t-if="!_sys.query.id">No book selected. <a href="books.html">Browse books</a>.</p>
 
         <!-- data-t-scope="book" fills every field. POST + ?_method=PUT updates the record (a plain form cannot send PUT).
-             The whole record is replaced by the submitted fields, so every field is part of the form. -->
+             The update is partial: only the fields on this form are rewritten, and the rest of the record is kept. -->
         <form class="card" data-t-if="_sys.query.id book.title" data-t-scope="book" method="POST"
             action="/_sys/data/books.json?id={book.id}&_method=PUT">
             <input type="hidden" name="data-t-redirect" value="/book.html?id={book.id}&saved=1">

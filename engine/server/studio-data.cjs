@@ -173,8 +173,12 @@ class StudioData {
                     // Same typing as the Data API (Issue #52): the schema is the single "form" of the entity
                     const plan = scanner.buildTypePlan([{ fields: new Map(schema.fields.map(f => [f.name, f])) }]);
                     const errors = scanner.typeErrors(plan, data);
-                    if (!errors.length) errors.push(...scanner.validateRecord(schema, data));
+                    // The update is partial (#123): a schema field missing from the body keeps its stored value, so it is not required
+                    const checkSchema = action === 'create' ? schema : { ...schema, fields: schema.fields.filter(f => scanner.getPath(data, f.name) !== undefined) };
+                    if (!errors.length) errors.push(...scanner.validateRecord(checkSchema, data));
                     if (errors.length) throw new UserError(errors.join('; '));
+                    const present = Array.from(plan.keys()).filter(n => scanner.getPath(data, n) !== undefined);
+                    // Checkboxes missing from the body become false (the edit form lists every schema field); others are kept
                     scanner.coerceRecord(plan, data);
 
                     if (action === 'create') {
@@ -183,11 +187,11 @@ class StudioData {
                         if (!q.id) throw new UserError('Record id is required');
                         const existing = (await dbm.find(q.entity, { id: q.id }))[0];
                         if (!existing) throw new UserError(`Record not found: ${q.id}`);
-                        const next = { ...existing };
+                        const next = this.server.deepMerge(existing, data);
                         delete next.id;
-                        // Fields in the schema are replaced by the form (unchecked checkboxes are absent)
-                        for (const f of schema.fields) delete next[f.name.split('.')[0]];
-                        await dbm.save(q.entity, q.id, { ...next, ...data });
+                        // A submitted empty number / multi value clears the field
+                        for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);
+                        await dbm.save(q.entity, q.id, next);
                     }
                 });
                 this.server.redirectBack(req, res, null);

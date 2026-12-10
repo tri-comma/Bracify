@@ -99,7 +99,7 @@ const scan = (projectPath, opts = {}) => {
         return entities.get(name);
     };
     const addField = (ent, field) => {
-        if (!field.name || field.name === 'data-t-redirect' || !FIELD_NAME_RE.test(field.name)) return;
+        if (!field.name || field.name === 'data-t-redirect' || field.name === 'data-t-fields' || !FIELD_NAME_RE.test(field.name)) return;
         const existing = ent.fields.get(field.name);
         if (existing) mergeField(existing, field); else ent.fields.set(field.name, field);
     };
@@ -134,7 +134,7 @@ const scan = (projectPath, opts = {}) => {
             const checkboxes = new Set();
             form.querySelectorAll('input, select, textarea').forEach(el => {
                 const name = el.getAttribute('name');
-                if (!name || name === 'data-t-redirect') return;
+                if (!name || name === 'data-t-redirect' || name === 'data-t-fields') return;
                 const type = (el.getAttribute('type') || '').toLowerCase();
                 if (['submit', 'button', 'reset', 'image'].includes(type)) return;
                 // Several checkboxes with one name in a form are a group (submitted as an array)
@@ -342,7 +342,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout) => {
         const radios = new Map(); // name -> { field, values }
         form.querySelectorAll('input, select, textarea').forEach(el => {
             const name = el.getAttribute('name');
-            if (!name || name === 'data-t-redirect' || !FIELD_NAME_RE.test(name)) return;
+            if (!name || name === 'data-t-redirect' || name === 'data-t-fields' || !FIELD_NAME_RE.test(name)) return;
             const type = (el.getAttribute('type') || '').toLowerCase();
             if (['submit', 'button', 'reset', 'image'].includes(type)) return;
             // Disabled controls are never submitted
@@ -387,14 +387,17 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout) => {
  *  - fields declared by no form are not validated.
  * @param {Array<{fields: Map<string, object>}>} forms write forms of one entity (from scanWriteForms)
  * @param {object} data unflattened record
+ * @param {{partial?: boolean, listed?: Set<string>}} [opts] partial: only submitted fields and `listed` ones (data-t-fields) are checked
  * @returns {string[]} error messages (empty = valid); [] when there are no write forms
  */
-const validateWriteForms = (forms, data) => {
+const validateWriteForms = (forms, data, opts = {}) => {
     if (!forms || !forms.length) return [];
     const names = new Set();
     for (const f of forms) for (const n of f.fields.keys()) names.add(n);
     const errors = [];
     for (const name of names) {
+        // Partial update (PUT): a field that is neither submitted nor listed in data-t-fields keeps its stored value, so it is not checked
+        if (opts.partial && getPath(data, name) === undefined && !(opts.listed && opts.listed.has(name))) continue;
         const declaring = forms.filter(f => f.fields.has(name));
         // Fast path: when the first declaring form accepts the value, the loosest-wins result is "accepted"
         // whatever the other forms say, so skip validating against all of them.
@@ -531,7 +534,9 @@ const deletePath = (obj, name) => {
  * "false" -> false, "true"/"on"/the declared value -> true, "" counts as absent), absent -> false where absentFalse. Multi: a single value becomes [value].
  */
 const coerceRecord = (plan, data, opts = {}) => {
-    for (const [name, { kind, absentFalse }] of plan) {
+    for (const [name, { kind, absentFalse: planAbsentFalse }] of plan) {
+        // opts.partial (PUT): never infer false from absence; the caller applies data-t-fields itself
+        const absentFalse = opts.partial ? false : planAbsentFalse;
         if (!kind || kind === 'text') continue;
         const v = getPath(data, name);
         if (kind === 'number') {
@@ -623,7 +628,7 @@ const scaffoldFiles = (schema) => {
 </head>
 <body>
     <h1>${esc(e)}</h1>
-    <!-- Edit: bound to the record given by ?id= (POST never overwrites; PUT replaces the record with the hidden id) -->
+    <!-- Edit: bound to the record given by ?id= (POST never overwrites; PUT updates the record with the hidden id, rewriting only the submitted fields and those listed in data-t-fields) -->
     <form data-t-if="_sys.query.id" data-t-scope="${e}" method="POST" action="/_sys/data/${e}.json?_method=PUT" data-t-redirect="index.html">
         <input type="hidden" name="id">
 ${rows}
@@ -642,4 +647,4 @@ ${rows}
     return { [`${e}/index.html`]: index, [`${e}/edit.html`]: edit };
 };
 
-module.exports = { scan, validateRecord, scanWriteForms, validateWriteForms, buildTypePlan, typeErrors, coerceRecord, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };
+module.exports = { scan, validateRecord, scanWriteForms, validateWriteForms, buildTypePlan, typeErrors, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };

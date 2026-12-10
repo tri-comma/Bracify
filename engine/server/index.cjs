@@ -312,7 +312,9 @@ class EngineServer {
             const badId = (...ids) => ids.some(x => x !== undefined && !(typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))));
             // The form attributes of the entity's write forms are the trust boundary (required, maxlength, min/max, pattern ...).
             // Returns { error } or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
-            const validateWrite = async (body) => {
+            // partial (PUT, #123): only submitted fields and `listed` ones (data-t-fields) are validated; coercion never infers
+            // false from absence. Also returns `removed` (submitted-but-empty fields that coercion dropped) and `plan`.
+            const validateWrite = async (body, partial = null) => {
                 let forms;
                 try { forms = (await this.getWriteSchema()).get(entity); this.schemaWarned = false; }
                 catch (e) {
@@ -324,9 +326,13 @@ class EngineServer {
                 const plan = schemaScanner.buildTypePlan(forms);
                 const typing = { json: !!req.is('json') };
                 const errors = schemaScanner.typeErrors(plan, body, typing);
-                if (!errors.length) errors.push(...schemaScanner.validateWriteForms(forms, body));
+                if (!errors.length) errors.push(...schemaScanner.validateWriteForms(forms, body, partial ? { partial: true, listed: new Set(partial.listed) } : {}));
                 if (errors.length) return { error: errors.join('; ') };
-                return { body: schemaScanner.coerceRecord(plan, body, typing) };
+                if (!partial) return { body: schemaScanner.coerceRecord(plan, body, typing) };
+                const present = Array.from(plan.keys()).filter(n => schemaScanner.getPath(body, n) !== undefined);
+                const coerced = schemaScanner.coerceRecord(plan, body, { ...typing, partial: true });
+                const removed = present.filter(n => schemaScanner.getPath(coerced, n) === undefined);
+                return { body: coerced, removed, plan };
             };
             try {
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
@@ -355,10 +361,27 @@ class EngineServer {
                             if (wantsHtml()) return this.redirectBack(req, res, 'ID required for update');
                             return res.status(400).send('ID required for update');
                         }
-                        const checked = await validateWrite(unflattenedBody);
+                        // PUT is a partial update (#123): submitted fields and the ones listed in data-t-fields but not submitted are rewritten
+                        const marker = req.body['data-t-fields'];
+                        const listed = [];
+                        if (typeof marker === 'string') {
+                            for (const raw of marker.split(',')) {
+                                const n = raw.trim();
+                                if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
+                            }
+                        }
+                        const checked = await validateWrite(unflattenedBody, { listed });
                         if (checked.error) return refuse(400, checked.error);
-                        unflattenedBody = checked.body;
-                        await db.save(entity, updateId, unflattenedBody);
+                        const existing = (await db.find(entity, { id: updateId }))[0] || {};
+                        const merged = this.deepMerge(existing, checked.body);
+                        for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
+                        for (const n of listed) {
+                            if (schemaScanner.getPath(checked.body, n) !== undefined || (checked.removed || []).includes(n)) continue;
+                            const p = checked.plan && checked.plan.get(n);
+                            if (p && p.kind === 'checkbox') schemaScanner.setPath(merged, n, false);
+                            else schemaScanner.deletePath(merged, n);
+                        }
+                        await db.save(entity, updateId, merged);
                         res.redirect(redirect);
                         break;
                     }
@@ -384,13 +407,24 @@ class EngineServer {
             }
         });
 
+        // Deep merge for partial updates: plain objects merge recursively, arrays and scalars are replaced. Returns a new object.
+        this.deepMerge = (base, patch) => {
+            const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+            const out = { ...base };
+            for (const [k, v] of Object.entries(patch || {})) {
+                if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+                out[k] = (isObj(v) && isObj(out[k])) ? this.deepMerge(out[k], v) : v;
+            }
+            return out;
+        };
+
         // Helper to unflatten dot-notation keys from form-urlencoded body
         // Keys with a __proto__/constructor/prototype segment are dropped (prototype pollution, #32)
         this.unflatten = (data) => {
             const result = {};
             const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
             for (const [key, value] of Object.entries(data)) {
-                if (key === 'data-t-redirect') continue;
+                if (key === 'data-t-redirect' || key === 'data-t-fields') continue;
                 const parts = key.split('.');
                 if (parts.some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) continue;
                 let current = result;

@@ -18,16 +18,35 @@ Data operations are performed via HTTP requests, but the response is always a "r
 | Method | Action | Description |
 | :--- | :--- | :--- |
 | `POST` | Create | Creates new data. An `id` that already exists is refused, not overwritten (overwriting is `PUT` only). |
-| `PUT` | Update | **Replaces the whole** record identified by `id` with the submitted data (a record is created if the `id` does not exist). |
+| `PUT` | Update | Rewrites **only the submitted fields** of the record identified by `id` (a partial update: fields that are not submitted are kept; a record is created if the `id` does not exist). |
 | `DELETE`| Delete | Deletes specified data. |
 
 Standard `<form>` elements can only send `GET` / `POST`, so a `POST` with `_method=PUT` or `_method=DELETE` in the query string is handled as that method (e.g. `<form method="POST" action="/_sys/data/article.json?id=1&_method=DELETE">`).
 
-`PUT` requires the target `id` (`?id=` in the query or an `id` field in the form) and is not a partial update. Fields not included in the form are **removed** from the saved record. For values you want to keep, include them in the form as input fields pre-filled with `data-t-scope` (using `type="hidden"` if needed).
-
 A `DELETE` requires at least one data filter (such as `id`). A `DELETE` without a filter (including one with only `_limit` and similar parameters) is rejected with 400 so that it can never wipe the whole entity.
 
 The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fields`), the `_total` count and the `BRACIFY_MAX_LIMIT` cap on `_limit` are described in [System Variables](./system-variables.md).
+
+### Partial update (`PUT`)
+
+`PUT` requires the target `id` (`?id=` in the query or an `id` field in the form). `PUT` is a **partial update**: it rewrites only the submitted fields and keeps the stored value of every field that is not submitted. An edit form only needs the fields you want to change.
+
+```html
+<!-- A button that unpublishes an article. The title and body are not lost -->
+<form method="POST" action="/_sys/data/articles.json?_method=PUT">
+  <input type="hidden" name="id" value="{article.id}">
+  <input type="hidden" name="status" value="draft">
+  <button type="submit">Unpublish</button>
+</form>
+```
+
+- **Clearing a value**: submitting an empty text (or similar) field stores an empty string. Submitting an empty number field (`type="number"` / `"range"`) removes that field.
+- **Unchecked fields**: browsers send nothing for an unchecked `checkbox`, or for a `checkbox` group, `<select multiple>` or `radio` with nothing selected. So Bracify adds an `<input type="hidden" name="data-t-fields">` holding the list of the form's field names to every `?_method=PUT` write form (in SSR and CSR alike; it is not added when the form already has one). A field in that list that was not submitted is treated as cleared: a single `checkbox` becomes `false`, anything else is removed. Fields that `data-t-if` did not render and `disabled` fields are not in the list, so their stored values are kept.
+- **Nested fields**: for dot-notation fields such as `meta.isbn`, only the submitted child fields are rewritten and the other children are kept. Arrays are replaced as a whole.
+- **Submissions without the list**: with JSON, or any submission without `data-t-fields`, every field that is not submitted is kept. To clear a value with JSON, send an empty string for text, an empty string for a number (the field is removed) and `false` for a `checkbox`.
+- **Validation**: only the submitted fields and the fields the list shows as cleared are validated (see [Server-side validation](#server-side-validation)). A field that is neither submitted nor in the list keeps its stored value, so `required` is not checked for it either.
+
+> **Breaking change**: in earlier versions `PUT` replaced the whole record, and fields missing from the form were dropped from the saved record. If you left a field out of a form on purpose to delete it, put it in the form and submit it empty instead (an empty number field, an unchecked `checkbox`).
 
 ### Server-side validation
 
@@ -60,7 +79,7 @@ Values of a `POST` / `PUT` that pass validation are converted to the type of the
 | A `checkbox` group (same name, several boxes) and `<select multiple>` | Always an array of strings (`["x"]` even for one value); nothing selected omits the field | An array of strings (a single string is wrapped into an array) |
 | `text`, `textarea`, `email`, `select`, `radio`, `date` ... | Left as the string | Strings only; numbers and booleans are rejected (`false` / `0` can no longer satisfy `required`). `radio`, `select` and `hidden` also accept finite numbers, stored as given (for relation ids such as `author_id: 1`); booleans are rejected |
 
-- **When an unchecked box becomes `false`**: only if **every** write form of the entity contains that `checkbox`. If any form lacks it, an unsubmitted field is not stored (so that form's data is not clobbered). `PUT` behaves the same: an unchecked box is replaced by `false`.
+- **When an unchecked box becomes `false`**: for `POST` (create), only if **every** write form of the entity contains that `checkbox`. If any form lacks it, an unsubmitted field is not stored (so that form's data is not clobbered). For `PUT` (update), a `checkbox` in the submitting form's `data-t-fields` list becomes `false` when it is unchecked (see [Partial update](#partial-update-put)).
 - **Left unconverted**: fields whose kind differs between forms (e.g. `type="number"` in one form, `type="text"` in another), fields no form declares, `id` (always a string), and entities without a write form are stored as submitted.
 - **Dot notation**: if a field such as `meta.isbn` is declared, sending its parent (`meta`) as a non-object (string, number, boolean, array or `null`) is rejected so that the child's constraints cannot be skipped (so is `meta=str&meta.isbn=x`).
 - `NaN` / `Infinity` are never stored. When validation or the type check fails, nothing is stored.

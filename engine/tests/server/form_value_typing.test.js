@@ -480,7 +480,7 @@ test('PUT (JSON and POST ?_method=PUT form) converts numbers and checkboxes; rej
     const files = { 'index.html': formPage('p', '<input name="title"><input name="price" type="number"><input type="checkbox" name="featured" value="1">') };
     await withProject(files, async ({ postForm, sendJson, row }) => {
         await db.save('p', 'a', { title: 'old', price: 'x', featured: true });
-        assertAccepted(await postForm('p', { title: 'new', price: '9' }, '?id=a&_method=PUT'));
+        assertAccepted(await postForm('p', { title: 'new', price: '9', 'data-t-fields': 'title,price,featured' }, '?id=a&_method=PUT'));
         let r = await row('p', 'a');
         assert.strictEqual(r.price, 9);
         assert.strictEqual(r.featured, false, 'unchecked checkbox on update becomes false');

@@ -377,7 +377,7 @@ Specifies the transition destination URL after a process (such as form submissio
 
 You can create and update data using standard `<form>` tags. Bracify works with browser-standard **postbacks (submissions involving page transitions)** without using asynchronous JavaScript (fetch).
 
-- **Automatic Handling**: Specify the destination in the `action` attribute (e.g., `/_sys/data/xxxxx.json`) and send using `method="POST"` (to update, use `action="/_sys/data/xxxxx.json?_method=PUT"` plus `<input type="hidden" name="id">`; browser `<form>` elements cannot send `PUT`).
+- **Automatic Handling**: Specify the destination in the `action` attribute (e.g., `/_sys/data/xxxxx.json`) and send using `method="POST"` (to update, use `action="/_sys/data/xxxxx.json?_method=PUT"` plus `<input type="hidden" name="id">`; browser `<form>` elements cannot send `PUT`). An update is partial: fields not in the form keep their stored values (see [Partial update](data-api.md#partial-update-put)).
 - **Resolving `action`**: the browser resolves a form's `action` relative to the page. In a page inside a folder (for example `posts/edit.html`), write it from the root as `/_sys/data/<entity>.json`; a relative `_sys/data/...` is posted to `/<folder>/_sys/data/...` and is not found. Unlike `data-t-source`, form submission is a server-mode feature, so the relative form is not needed for `file://`.
 - **Redirect (PRG Pattern)**: Once saved on the server, it automatically redirects to the URL specified by `data-t-redirect` or the original page. This prevents "form resubmission" and allows for safe navigation.
 - **Data Binding (Initial values)**: By specifying `data-t-scope` on the `<form>` tag, you can set existing data as default values for input fields.
