@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/data/projects.json?id={?project}&_limit=1">
+    <link data-t-source="settings" href="_sys/studio/settings.json?project={?project}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <a href="/project.html?id={?project}"
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
+            Project</a>
+
+        <span class="section-label">Settings</span>
+        <h1>{project.name}</h1>
+        <p style="color: var(--text-muted);">Settings saved in this project's <code>_sys/settings.json</code>.</p>
+
+        <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
+        <p data-t-if="_sys.query.saved !_sys.query.error" style="color: #22c55e;">Saved.</p>
+
+        <div class="card">
+            <form data-t-scope="settings" method="POST" action="/_sys/studio/settings?project={?project}"
+                data-t-redirect="/settings.html?project={?project}&saved=1">
+                <div class="form-group">
+                    <label>Max _limit <span style="color: var(--text-muted); font-weight: normal;">(maxLimit)</span></label>
+                    <input type="number" name="maxLimit" min="0" step="1">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        Largest number of records one data source returns. Currently in effect:
+                        {settings.effective.maxLimit}. Default: {settings.defaults.maxLimit}.
+                        0 means no cap. Leave empty to use the default.
+                    </p>
+                    <p data-t-if="settings.env.maxLimit" style="font-size: 0.85rem; color: #f59e0b;">
+                        The environment variable {settings.env.maxLimit} is set, so it is used and the saved value is not.
+                    </p>
+                </div>
+
+                <div style="margin-top: 2rem; display: flex; gap: 1rem;">
+                    <button type="submit" class="btn-primary">Save</button>
+                    <a href="/project.html?id={?project}" class="btn-secondary">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+</body>
+
+</html>

@@ -3,12 +3,13 @@ const path = require('path');
 const db = require('./db/index.cjs');
 const scanner = require('./schema-scanner.cjs');
 const UserError = require('./user-error.cjs');
+const settings = require('./settings.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings)\.json(?:\?(.*))?$/;
 
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o && typeof o === 'object') ? o[k] : undefined, obj);
 
@@ -99,6 +100,7 @@ class StudioData {
         const kind = m[1];
         const q = Object.fromEntries(new URLSearchParams(m[2] || ''));
         try {
+            if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
                     return (await this.loadSchemas(dbm, projectPath)).map(e => ({
@@ -199,6 +201,24 @@ class StudioData {
                 fail(e);
             }
         };
+        // Project settings (#118): validated and written to <project>/_sys/settings.json
+        app.post('/_sys/studio/settings', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            try {
+                const projectPath = await this.resolveProjectPath((req.query || {}).project);
+                const body = req.body || {};
+                // Only registry keys are read from the body; everything else is ignored
+                const input = {};
+                for (const s of settings.REGISTRY) {
+                    if (Object.prototype.hasOwnProperty.call(body, s.key)) input[s.key] = body[s.key];
+                }
+                settings.save(projectPath, input);
+                this.server.redirectBack(req, res, null);
+            } catch (e) {
+                this.logger(`[Studio] settings error: ${e.message}`);
+                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+            }
+        });
         app.post('/_sys/studio/records', handler('create'));
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));

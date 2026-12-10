@@ -72,9 +72,9 @@ To control the number of data items fetched and their order, use reserved parame
 | `_order` | Sort order (`asc`: ascending, `desc`: descending) | `?_order=desc` (default is `asc`) |
 | `_fields` | Comma-separated list of the fields to return. `id` is always kept and unknown names are ignored. The list is applied literally, so a key used by a relation (such as `author_id` for `{book.author.name}`) must be listed too. The embedded page data (`window.__BRACIFY_DATA__`) is projected as well, so fields you do not show stay out of the response. | `?_fields=id,title,price` |
 
-The upper bound of `_limit` can be set with the environment variable `BRACIFY_MAX_LIMIT` (SSR, read on every request). The cap is on by default and is 1000. A larger `_limit` (for example one passed from user input with `?_limit={?_limit}`) is clamped to that value. With `BRACIFY_MAX_LIMIT=1`, a larger `_limit` becomes 1 and the source expands to a single object. A non-numeric or negative `_limit` (`-1`, `abc`) is clamped to the cap as well. A positive integer changes the cap, and `0` disables it. It does not apply to a source that has no `_limit`.
+The upper bound of `_limit` can be changed with "Max `_limit`" on the project's [settings screen](./settings.md) in Studio (an SSR-only setting). The environment variable `BRACIFY_MAX_LIMIT` takes precedence when it is set. The cap is on by default and is 1000. A larger `_limit` (for example one passed from user input with `?_limit={?_limit}`) is clamped to that value. With a cap of 1, a larger `_limit` becomes 1 and the source expands to a single object. A non-numeric or negative `_limit` (`-1`, `abc`) is clamped to the cap as well. A positive integer changes the cap, and `0` disables it (only whole numbers of 0 or more are accepted; an invalid environment variable value is not used, and the server logs a warning). It does not apply to a source that has no `_limit`.
 
-> **Breaking change**: because the cap is now on by default, a page that passes a `_limit` above 1000 gets 1000 records. Raise it with `BRACIFY_MAX_LIMIT` if you need more.
+> **Breaking change**: because the cap is now on by default, a page that passes a `_limit` above 1000 gets 1000 records. Raise it on Studio's settings screen (or with `BRACIFY_MAX_LIMIT`) if you need more.
 
 ### Examples of Control Parameters
 

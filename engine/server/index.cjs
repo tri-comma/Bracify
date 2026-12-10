@@ -9,6 +9,7 @@ const StudioData = require('./studio-data.cjs');
 const Bracify = require('../lib/engine.cjs');
 const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
+const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
@@ -22,6 +23,7 @@ class EngineServer {
     constructor(port, logger, options = {}) {
         this.port = (port !== undefined && port !== null) ? port : 8080;
         this.logger = logger || console.log;
+        settings.setLogger(this.logger);
 
         // Inject dependencies
         if (options.sqlite3) {
@@ -569,10 +571,9 @@ class EngineServer {
                                 // Handle cases where entity might be projects.json in URL
                                 if (entity.endsWith('.json')) entity = entity.replace('.json', '');
 
-                                // _limit cap, read per request: BRACIFY_MAX_LIMIT (positive integer), 0 = no cap, default 1000.
+                                // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118).
                                 // Clamped before the _limit=1 check below.
-                                const envMax = parseInt(process.env.BRACIFY_MAX_LIMIT, 10);
-                                const maxLimit = envMax >= 0 ? envMax : 1000;
+                                const maxLimit = settings.effective(this.currentProjectPath).maxLimit;
                                 // A present _limit that is negative or not a number (-1 = unlimited in SQLite, "abc") is clamped too;
                                 // an empty / unresolved-placeholder _limit is ignored by the DB layer and stays uncapped.
                                 if (maxLimit > 0 && filters._limit !== undefined && filters._limit !== '' && !/[{}]/.test(filters._limit)) {

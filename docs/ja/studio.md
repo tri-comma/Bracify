@@ -43,5 +43,10 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
     - SSR 用データソース（Studio ページ専用の仮想 href）: `_sys/studio/entities.json?project=<id>`、`_sys/studio/records.json?project=<id>&entity=<name>`（Data API と同じ絞り込み・`_sort`・`_limit`・`_offset` に対応）、`_sys/studio/schema.json?project=<id>&entity=<name>`。
   - **Scaffold（開発時のみ）**: `POST /_sys/studio/scaffold?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/index.html`（一覧・削除フォーム）と `<entity>/edit.html`（登録/編集フォーム。スキーマに応じた `type` / `required` / `maxlength` / `pattern` 付き）を生成します。生成物は文書化された Bracify 属性のみで構成され、生成されるフォームはルート絶対の `/_sys/data/<entity>.json` へ送信します。既存ファイルは上書きせずエラーになります。
   - これらの機能は `/_sys/server/*` と同様に、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。`entity` は英数字・`_`・`-` のみ（先頭 `_` 不可）です。
+- **Project Settings**:
+  - プロジェクトごとの設定画面です（`studio/settings.html?project=<id>`。プロジェクト画面の「Settings」から開きます）。[設定一覧](./settings.md)の「利用者が決める設定」を変更し、対象プロジェクトの `_sys/settings.json` に保存します。JavaScript を使わない SSR フォームです。
+  - `POST /_sys/studio/settings?project=<id>`（保存）: 値を検証し、不正なら何も保存せず `?error=メッセージ` を付けて 303 で戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。空欄の項目はファイルから消え、既定値に戻ります。ファイルにある、Bracify が知らない項目は残します。書き込みは一時ファイルからの置き換えで行い、途中で止まっても壊れたファイルを残しません。
+  - SSR 用データソース: `_sys/studio/settings.json?project=<id>`。保存された値（`{settings.maxLimit}`）、実際に使われる値（`{settings.effective.maxLimit}`）、既定値（`{settings.defaults.maxLimit}`）、上書きしている環境変数の名前（`{settings.env.maxLimit}`。無ければ空）を返します。
+  - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **API Monitor**:
   - 通信ログの確認。
