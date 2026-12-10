@@ -174,7 +174,7 @@ Bracify is an early-stage project. Please use it with the following in mind.
 - **Local mode is read-only.** Forms cannot be saved on `file://` ([#56](https://github.com/tri-comma/Bracify/issues/56)).
 - **There is no authentication yet.** On a public server, anyone who can reach the Data API can write data ([#106](https://github.com/tri-comma/Bracify/issues/106)). Be careful when publishing.
 - **File upload is not supported** ([#107](https://github.com/tri-comma/Bracify/issues/107)).
-- **There is no one-step deployment.** Put the static build on a static host, or run server mode on a host that runs Node.js ([#105](https://github.com/tri-comma/Bracify/issues/105)).
+- **Sites are published to a Linux server you can log in to over SSH.** "Publish" in Studio publishes and updates the site on your own server, such as a VPS ([deployment](./docs/en/deployment.md#publishing-from-studio)). There is no support for specific hosting services. A read-only site can also go on a static host as a static build.
 
 ## Documentation
 

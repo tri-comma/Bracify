@@ -4,15 +4,51 @@
 
 ## Deployment
 
-There are two ways to publish a Bracify site. There is no service-specific support (Vercel, Netlify, etc.) and no Zip export.
+There are three ways to publish a Bracify site. There is no service-specific support (Vercel, Netlify, etc.) and no Zip export.
 
+- **Publish to your own server from Studio (recommended)**: from Studio's screens alone, publish and update the site on a Linux server you can log in to over SSH. It works like the preview, form saving included. See [Publishing from Studio](#publishing-from-studio).
 - **Publish as a static site (CLI build)**: `node cli/index.js <input-dir> <output-dir>` (or the `bracify` command, once the `cli` package is installed) writes static HTML with `data-t-include` resolved into the output folder. Folders and files starting with `_` (`_parts`, `_sys`) are not emitted, and `bracify.js` is placed at the top of the output folder so the result also works over `file://`. The output is static and read-only: the Data API (`/_sys/data/*.json`) is not part of it, so forms cannot save data. `data-t-source` data is bound at build time only when a `mock-data.json` exists at the top of the input folder. Any host that can serve static files can publish it.
-- **Publish as a server (server mode)**: start the server with `node engine/start.cjs <project-path> [port]` (see [Starting server mode](#starting-server-mode)). Data is stored in SQLite (`_sys/data.db`), so you need a host that runs Node.js and keeps files on disk. Serverless platforms with an ephemeral file system do not fit.
+- **Run server mode yourself (advanced)**: start the server with `node engine/start.cjs <project-path> [port]` (see [Starting server mode](#starting-server-mode)). Data is stored in SQLite (`_sys/data.db`), so you need a host that runs Node.js and keeps files on disk. Serverless platforms with an ephemeral file system do not fit.
 
 **Known limitations**:
 
-- A one-step deployment feature is planned in [#105](https://github.com/tri-comma/Bracify/issues/105).
 - The Data API has no authentication. Anyone who can reach a public server can create, update and delete data (the only protection today is the [cross-origin protection](security.md#security), which is not authentication; being considered in [#106](https://github.com/tri-comma/Bracify/issues/106)). Keep this in mind before exposing a server.
+
+## Publishing from Studio
+
+### What you need
+
+- A Linux server you can log in to over SSH (a VPS or similar), with an x86_64 or arm64 CPU and the glibc C library (common distributions such as Ubuntu, Debian and AlmaLinux). Servers with musl, such as Alpine Linux, and Windows servers are not supported.
+- The server's address, a user name and a password (or a private key).
+- Internet access from the server (nodejs.org, npm, GitHub).
+- For HTTPS: a domain with DNS pointing it at the server's address, the ability to log in as `root`, and ports 80 and 443 reachable from outside.
+
+### Steps
+
+1. Open the project in Studio and press "Publish".
+2. Enter the server's address, the user name and the password (or a private key). For HTTPS, enter the domain as well.
+3. Press "Publish". Studio diagnoses the server, prepares what is needed and publishes the site. The screen shows the progress (the first time takes a few minutes).
+4. When it finishes, the site's URL is shown.
+
+To update the site, press "Publish" on the same screen. From the second time on, no password is needed.
+
+### What Studio does
+
+- **Diagnosis**: checks the OS (Linux), the CPU, the C library, write access to the home directory, and whether `curl` or `wget`, `tar` and `crontab` exist. With a domain, it also checks that the user is `root` and that ports 80 and 443 are not used by another program. If anything is missing, it stops without changing anything and says why (only a missing `crontab` does not stop it; the screen then says the site will not start automatically after the server restarts).
+- **Node.js**: if the server has no Node.js 20 or later, Studio downloads the official binary, verifies its checksum and puts it in `~/.bracify/node`. The server's system is not touched.
+- **Bracify**: sends the same engine version that Studio runs to `~/.bracify/engine/` and installs the modules it needs.
+- **Project**: sends the project files to `~/.bracify/sites/<project id>/app`. From `_sys` only the settings file (`_sys/settings.json`) and the seed data (`_sys/data/*.json`) are sent; `_sys/data.db`, `node_modules` and folders or files starting with `.` are not. The new files replace the published folder only after they have all arrived, so a failed publish never breaks the published site.
+- **Data**: the server's data lives in `~/.bracify/sites/<project id>/data/data.db`. Only the first publish sends a copy of your local data (`_sys/data.db`). Later publishes never overwrite the server's data.
+- **Running**: keeps the site running, restarts it if it stops, and starts it again after the server restarts (`@reboot` in `crontab`). An update restarts the site. Studio decides the runtime settings (port, data location and so on; see [Starting server mode](#starting-server-mode)).
+- **HTTPS**: with a domain, Studio puts Caddy in `~/.bracify/caddy` to answer on ports 80 and 443 and to obtain and renew the certificate automatically. The site itself then listens on 127.0.0.1 only.
+- **Without a domain**: the site is published at `http://<address>:<port>/` (Studio picks the first free port from 8080 and keeps it across updates). The connection is not encrypted, so use a domain for real use.
+- **Check**: finally, Studio connects to the site on the server and confirms that it answers before showing the URL.
+
+### What is stored and what is not
+
+- The target (address, port, user name, domain) and the fingerprint of the server's key are stored in Studio's own data, not in the project, so they are never published.
+- Passwords and pasted private keys are never stored. They are used for the first connection only, which adds Studio's own key (`.bracify/studio/id_ed25519` in your home folder) to the server's `~/.ssh/authorized_keys`; later connections use that key. The progress log never contains passwords or keys either.
+- Studio refuses to connect to a server whose key differs from the one recorded on the first connection (protection against impersonation). If you rebuilt the server, clear the record with "Forget server" on the screen and publish again with the password.
 
 ## Starting server mode
 

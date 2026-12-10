@@ -33,6 +33,7 @@ When the settings screen saves, it keeps entries Bracify does not know.
 |---|---|---|---|---|
 | Preview server port | Port field on the project screen | First free port from 3000 | None (second argument of `engine/start.cjs`) | Implemented |
 | Cap on `_limit` ([system variables](./system-variables.md)) | "Max `_limit`" on the settings screen (`maxLimit`; `0` removes the cap) | 1000 (fetches without `_limit` are not capped) | `BRACIFY_MAX_LIMIT` (`0` removes the cap) | Implemented |
+| Publish target (server address, port, user name, domain) | The Publish screen ([Publishing from Studio](./deployment.md#publishing-from-studio)) | None | None | Implemented (stored in Studio's own data, not in the project; passwords are not stored) |
 | Admin password | Settings screen (planned in #106) | None (protected writes are refused while unset) | To be decided | Planned in #106 |
 
 ## Runtime settings (users never touch them)
@@ -41,7 +42,7 @@ Values Bracify decides automatically when it sets up a server. Users do not need
 
 | Setting | Decided by | Status |
 |---|---|---|
-| Public server port, data location, listen address, reverse proxy handling | The publishing mechanism (#105), at setup time. Passed to the server as the environment variables `PORT`, `BRACIFY_DATA_DIR`, `BRACIFY_HOST` and `BRACIFY_TRUST_PROXY` (see [Starting server mode](./deployment.md#starting-server-mode)) | Environment variables implemented; the automatic choice is being implemented in #105 |
+| Public server port, data location, listen address, reverse proxy handling | Studio's publishing ([Publishing from Studio](./deployment.md#publishing-from-studio)), at setup time. Passed to the server as the environment variables `PORT`, `BRACIFY_DATA_DIR`, `BRACIFY_HOST` and `BRACIFY_TRUST_PROXY` (see [Starting server mode](./deployment.md#starting-server-mode)) | Implemented |
 
 ## Advanced settings
 

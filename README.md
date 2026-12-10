@@ -174,7 +174,7 @@ Bracify は開発初期のプロジェクトです。次の点を理解した上
 - **ローカルモードは読み取り専用**です。`file://` ではフォームの保存ができません（[#56](https://github.com/tri-comma/Bracify/issues/56)）。
 - **認証機能がまだありません**。公開サーバーでは、Data API に到達できる人なら誰でもデータを書き換えられます（[#106](https://github.com/tri-comma/Bracify/issues/106)）。公開する場合は十分に注意してください。
 - **ファイルアップロードは未対応**です（[#107](https://github.com/tri-comma/Bracify/issues/107)）。
-- **ワンステップのデプロイ機能はありません**。静的ビルドを静的ホスティングに置くか、Node.js が動くホストでサーバーモードを動かします（[#105](https://github.com/tri-comma/Bracify/issues/105)）。
+- **公開先は、SSH でログインできる Linux サーバーです**。Studio の「Publish」で、自分のサーバー（VPS など）に公開・更新できます（[デプロイメント](./docs/ja/deployment.md#studio-から公開する)）。特定のホスティングサービス向けの機能はありません。読み取り専用のサイトなら、静的ビルドを静的ホスティングに置くこともできます。
 
 ## ドキュメント
 

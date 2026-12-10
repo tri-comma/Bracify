@@ -48,5 +48,12 @@ An integrated management screen that consolidates all operations.
   - `POST /_sys/studio/settings?project=<id>` (save): validates the values; on failure nothing is saved and the response is a 303 redirect back with `?error=message`. On success it redirects to `data-t-redirect`, or the Referer. A field saved empty is removed from the file and goes back to its default. Entries in the file that Bracify does not know are kept. The file is written through a temporary file and a rename, so an interrupted save never leaves a broken file.
   - SSR data source: `_sys/studio/settings.json?project=<id>`. It returns the saved values (`{settings.maxLimit}`), the values in effect (`{settings.effective.maxLimit}`), the defaults (`{settings.defaults.maxLimit}`) and the name of an overriding environment variable (`{settings.env.maxLimit}`, empty when none).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
+- **Publish**:
+  - The screen that publishes and updates the project on your own server over SSH (`studio/publish.html?project=<id>`, opened with "Publish" on the project screen). The steps and what Studio does are in [Deployment](./deployment.md#publishing-from-studio). It is a JavaScript-free SSR form; while publishing, the page reloads itself to show the progress.
+  - `POST /_sys/studio/publish?project=<id>` (start publishing; fields `host`, `port`, `user`, `password`, `privateKey`, `passphrase`, `domain`): validates the input, starts publishing in the background and redirects (303) to `publish.html?project=<id>`. If a publish of the same project is running, no new one starts.
+  - `POST /_sys/studio/publish/forget?project=<id>`: clears the recorded fingerprint of the server's key (for a rebuilt server).
+  - SSR data source: `_sys/studio/publish.json?project=<id>`. It returns the target (`{publish.target.host}` and so on) and the state and log of the last publish (`{publish.job.status}`, `publish.job.log`). Passwords and private keys are never returned.
+  - The target and the key fingerprint are stored on Studio's own `projects` record; passwords and pasted private keys are not stored. Studio's own SSH key is created at `.bracify/studio/id_ed25519` in the user's home folder.
+  - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
 - **API Monitor**:
   - Check communication logs.
