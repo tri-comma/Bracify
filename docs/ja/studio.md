@@ -19,7 +19,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
 - **Project Control**:
   - **Open Project**: システムAPI経由でフォルダ選択ダイアログを開き、プロジェクトをロードします。
   - **Start/Stop Server**: ポート番号を指定して、対象プロジェクトのプレビューサーバーを起動します。
-  - **複数プロジェクトの同時起動**: 各プロジェクトは独立した子プロセス（`node engine/start.cjs <path> <port>`）として起動され、複数を同時に実行できます。
+  - **複数プロジェクトの同時起動**: 各プロジェクトは独立した子プロセス（`node engine/start.cjs <path> <port> --dev`。開発モードなので HTML の変更が自動で反映されます）として起動され、複数を同時に実行できます。
     - 起動・停止は JavaScript を使わず、標準の `<form method="POST">`（SSR）で行います。
       - `POST /_sys/server/start`（フィールド: `id` = プロジェクトID）
       - `POST /_sys/server/stop`（フィールド: `id`）

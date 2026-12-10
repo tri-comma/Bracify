@@ -41,7 +41,7 @@ Values Bracify decides automatically when it sets up a server. Users do not need
 
 | Setting | Decided by | Status |
 |---|---|---|
-| Public server port, data location, reverse proxy handling | The publishing mechanism (#105), at setup time | Being designed in #105 |
+| Public server port, data location, listen address, reverse proxy handling | The publishing mechanism (#105), at setup time. Passed to the server as the environment variables `PORT`, `BRACIFY_DATA_DIR`, `BRACIFY_HOST` and `BRACIFY_TRUST_PROXY` (see [Starting server mode](./deployment.md#starting-server-mode)) | Environment variables implemented; the automatic choice is being implemented in #105 |
 
 ## Advanced settings
 
