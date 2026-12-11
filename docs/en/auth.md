@@ -54,7 +54,7 @@ The login screen and the logout button are ordinary forms.
 - **Login state**: kept for 7 days in a signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS).
   - The server creates the signing key itself and stores it as `session.key` in the data folder (`_sys`, or `BRACIFY_DATA_DIR`).
   - You never need to handle it: `_sys` cannot be read from outside, and the key is not sent to the server when publishing.
-  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` and `protection.json` (the [spam protection](#checking-refused-sends) record) in the same folder, if there is none, so the key is not committed when the project is kept in git.
+  - When it creates the key, the server also creates a `.gitignore` excluding `session.key`, `protection.json` (the [spam protection](#checking-refused-sends) record) and `secrets.json` (the [mail password](./notify.md#how-the-password-is-stored)) in the same folder, if there is none, so the key is not committed when the project is kept in git.
 - **What logging out covers**: logging out removes the cookie in that browser. To end the logins in every other browser and device too, change the admin password.
 
 ## Forms anyone can send (`data-t-access="public"`)

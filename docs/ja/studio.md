@@ -42,6 +42,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
     - 登録・更新時は検出したスキーマに基づきサーバー側で検証（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / 型）し、失敗時は `?error=メッセージ` を付けて 303 リダイレクトで戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。更新は Data API の `PUT` と同じく部分更新で、送信されなかった項目（スキーマに無い項目を含む）は保存済みの値が残ります。ただし、スキーマにある `checkbox` が送信されなかった場合は、チェックを外したものとして `false` になります。
     - SSR 用データソース（Studio ページ専用の仮想 href）: `_sys/studio/entities.json?project=<id>`、`_sys/studio/records.json?project=<id>&entity=<name>`（Data API と同じ絞り込み・`_sort`・`_limit`・`_offset` に対応）、`_sys/studio/schema.json?project=<id>&entity=<name>`。
   - **Scaffold（開発時のみ）**: `POST /_sys/studio/scaffold?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/index.html`（一覧・削除フォーム）と `<entity>/edit.html`（登録/編集フォーム。スキーマに応じた `type` / `required` / `maxlength` / `pattern` 付きで、`<label>` と、まとめのエラー `{_sys.query.error}`・項目ごとのエラー `{_sys.errors.項目名}` の表示を含みます）を生成します。生成物は文書化された Bracify 属性のみで構成され、生成されるフォームはルート絶対の `/_sys/data/<entity>.json` へ送信します。既存ファイルは上書きせずエラーになります。
+  - **受信一覧の雛形（開発時のみ）**: `POST /_sys/studio/scaffold/inbox?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/inbox.html`（[受信一覧](./notify.md#受信一覧)）を生成します。`<meta name="bracify-access" content="admin">` 付きで、`received_at` の新しい順に 50 件ずつ、すべての項目と受け付けた時刻、前後のページへのリンク、削除のフォームを表示します。エンティティの画面の「Create inbox page」から使います。既存ファイルは上書きせずエラーになります。
   - これらの機能は `/_sys/server/*` と同様に、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。`entity` は英数字・`_`・`-` のみ（先頭 `_` 不可）です。
 - **Project Settings**:
   - プロジェクトごとの設定画面です（`studio/settings.html?project=<id>`。プロジェクト画面の「Settings」から開きます）。[設定一覧](./settings.md)の「利用者が決める設定」を変更し、対象プロジェクトの `_sys/settings.json` に保存します。JavaScript を使わない SSR フォームです。
@@ -49,6 +50,8 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - SSR 用データソース: `_sys/studio/settings.json?project=<id>`。保存された値（`{settings.maxLimit}`）、実際に使われる値（`{settings.effective.maxLimit}`）、既定値（`{settings.defaults.maxLimit}`）、上書きしている環境変数の名前（`{settings.env.maxLimit}`。無ければ空）を返します。
   - 管理者パスワード（[管理者ログイン](./auth.md#管理者パスワードの設定)）: フォームの `adminPassword`（8〜1024 文字。空なら変更しない）と `removeAdminPassword`（チェックで消す）で保存し、ファイルには `adminPasswordHash`（scrypt のハッシュ）だけを書きます。データソースは設定済みかどうか（`{settings.adminPasswordSet}`）と上書きしている環境変数の名前（`{settings.env.adminPassword}`）だけを返し、ハッシュも元の値も返しません。
   - スパム対策の上限（[誰でも送れるフォームの保護](./auth.md#誰でも送れるフォームの保護スパム対策)）: `publicPerMinute`・`publicPerDay`・`publicMaxRecords`。ほかの設定と同じく、空欄で既定値に戻ります。
+  - メール（[受信一覧と通知](./notify.md#メール通知と自動返信任意)）: `mailService`・`smtpHost`・`smtpPort`・`smtpSecurity`・`smtpUser`・`notifyTo`・`mailFrom`・`autoreplySubject`・`autoreplyText`。パスワードはフォームの `smtpPassword`（空なら変更しない）と `removeSmtpPassword`（チェックで消す）で受け取り、`_sys/secrets.json` に保存します（`_sys/.gitignore` が無ければ作って除外します）。データソースはパスワードを返さず、設定済みかどうか（`{settings.smtpPasswordSet}`）だけを返します。`webhookUrl` のように画面に無い項目は、保存しても残します。
+  - `POST /_sys/studio/settings/test-mail?project=<id>`（テストのメール）: 保存済みの設定で「Notify to」へテストのメールを送り、成功したら `?mail=sent`、失敗したらメールのサーバーが返した理由を `?error=` に付けて、303 で設定画面へ戻ります。
   - プロジェクト画面の「Protection」: プレビューのサーバーが記録した `protection.json`（プロジェクトの `_sys`）から、今日と累計の拒否件数（理由ごと）と、上限の 8 割を超えたエンティティを表示します。SSR 用データソース: `_sys/studio/protection.json?project=<id>`。
   - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **Publish**:

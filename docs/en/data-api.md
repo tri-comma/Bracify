@@ -27,6 +27,8 @@ Standard `<form>` elements can only send `GET` / `POST`, so a `POST` with `_meth
 
 A `DELETE` requires at least one data filter (such as `id`). A `DELETE` without a filter (including one with only `_limit` and similar parameters) is rejected with 400 so that it can never wipe the whole entity.
 
+For the entity of a form with `data-t-notify`, every create gets the server time in `received_at` ([inbox and notifications](./notify.md)).
+
 The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fields`), the `_total` count and the cap on `_limit` ([settings](./settings.md)) are described in [System Variables](./system-variables.md).
 
 ### Partial update (`PUT`)
