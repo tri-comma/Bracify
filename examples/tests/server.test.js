@@ -49,7 +49,8 @@ async function submitForm(doc, formSel, values = {}, headers = {}) {
         headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
         body: params.toString()
     });
-    return { status: res.status, location: res.headers.get('location'), text: await res.text() };
+    const flash = (res.headers.getSetCookie ? res.headers.getSetCookie() : []).find(c => /^bracify_flash=/.test(c));
+    return { status: res.status, location: res.headers.get('location'), text: await res.text(), flash: flash ? flash.split(';')[0] : null };
 }
 /** Follow a redirect target of a form POST (always root-relative in this app). */
 const follow = (r) => page(r.location);
@@ -466,6 +467,64 @@ describe('Bracify Books: server mode (SSR + SQLite over HTTP)', () => {
             assert.ok(!/Recommended|Not for everyone/.test(mine), 'rating 3 is neither >=4 nor <3');
             // hidden book_id (string) still matches the numeric filter on other pages
             assert.strictEqual(texts(await page('index.html'), '.stat b')[2], '9');
+        });
+
+        test('a refused book-new send comes back to the form with the values kept and a message next to each field (#120)', async () => {
+            const doc = await page('book-new.html');
+            const T81 = 'x'.repeat(81);
+            // title too long, no author and no category chosen; the Referer is the page that held the form
+            const res = await submitForm(doc, 'form', { title: T81, year: '2026', stock: '7', status: 'draft', summary: 'kept summary', 'meta.isbn': 'ISBN-KEPT' }, { Referer: url('book-new.html') });
+            assert.strictEqual(res.status, 303);
+            assert.ok(res.location.startsWith('/book-new.html?error='), `back to the form page, not to /books.html?saved=1: ${res.location}`);
+            const summary = new URL(res.location, 'http://x').searchParams.get('error');
+            assert.strictEqual(summary, 'Title must be at most 80 characters. Author is required. Category is required.');
+            assert.ok(res.flash, 'the input is kept for the next view');
+            assert.ok(!decodeURIComponent(res.location).includes(T81) && !res.location.includes('ISBN-KEPT'), 'values are not in the URL');
+
+            const back = await fetch(url(res.location), { headers: { Cookie: res.flash } });
+            assert.strictEqual(back.status, 200);
+            const after = new JSDOM(await back.text()).window.document;
+            const form = after.querySelector('form.card');
+            assert.strictEqual(form.querySelector('[name=title]').value, T81);
+            assert.strictEqual(form.querySelector('[name=year]').value, '2026');
+            assert.strictEqual(form.querySelector('[name=stock]').value, '7');
+            assert.strictEqual(form.querySelector('[name=summary]').value, 'kept summary');
+            assert.strictEqual(form.querySelector('[name="meta.isbn"]').value, 'ISBN-KEPT');
+            assert.strictEqual(form.querySelector('[name=status]:checked').value, 'draft', 'a radio is kept');
+            // the summary and the per-field messages (linked labels, radio groups in a fieldset/legend)
+            const formText = text(form);
+            for (const m of ['Title must be at most 80 characters.', 'Author is required.', 'Category is required.']) {
+                assert.ok(formText.split(m).length - 1 >= 2, `${m} shows as part of the summary and next to its field: ${formText}`);
+            }
+            assert.ok(form.querySelector('label[for]'), 'labels are linked to their controls');
+            const title = form.querySelector('[name=title]');
+            assert.ok(title.id && form.querySelector(`label[for="${title.id}"]`), 'the title has a linked label');
+            assert.ok(form.querySelector('[name=author_id]').closest('fieldset') && form.querySelector('fieldset legend'), 'radio groups are fieldset/legend');
+            // nothing was saved
+            assert.deepStrictEqual(titles(await page('books.html?q=' + 'x'.repeat(30))), []);
+        });
+
+        test('a refused review comes back to book.html?id=N with the error, no "Saved." notice and the input kept (#120)', async () => {
+            const doc = await page('book.html?id=1');
+            await h.sleep(h.TS_MIN_WAIT_MS); // #124: the time stamp must be 2 s old, or the refusal would be "send again"
+            const res = await submitForm(doc, 'form[action="/_sys/data/reviews.json"]',
+                { reviewer: 'r'.repeat(41), rating: '2', comment: 'kept comment' }, { Referer: url('book.html?id=1') });
+            assert.strictEqual(res.status, 303);
+            assert.ok(res.location.startsWith('/book.html?id=1&error='), res.location);
+            assert.ok(!/saved=1/.test(res.location), 'data-t-redirect (saved=1) is for success only');
+            assert.strictEqual(new URL(res.location, 'http://x').searchParams.get('error'), 'Your name must be at most 40 characters.');
+
+            const back = await fetch(url(res.location), { headers: { Cookie: res.flash } });
+            const after = new JSDOM(await back.text()).window.document;
+            assert.ok(!texts(after, '.notice.ok').some(t => /Saved\./.test(t)), 'no Saved. notice');
+            assert.ok(texts(after, '.notice.warn').some(t => /Your name must be at most 40 characters\./.test(t)), 'the error notice');
+            const f = after.querySelector('form[action="/_sys/data/reviews.json"]');
+            assert.strictEqual(f.querySelector('[name=reviewer]').value, 'r'.repeat(41));
+            assert.strictEqual(f.querySelector('[name=rating]').value, '2');
+            assert.strictEqual(f.querySelector('[name=comment]').value, 'kept comment');
+            assert.ok(text(f).includes('Your name must be at most 40 characters.'), 'the message is next to the field');
+            assert.strictEqual(after.querySelectorAll('input[name="data-t-ts"]').length, 1, 'exactly one time stamp');
+            assert.ok(!(await page('book.html?id=1')).querySelector('.reviews').textContent.includes('rrrrrrrrrr'), 'nothing was saved');
         });
 
         test('DELETE (POST + ?_method=DELETE) removes the record', async () => {

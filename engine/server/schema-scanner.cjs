@@ -207,35 +207,56 @@ const isBlank = (x) => x === undefined || x === null || x === '';
 // The non-blank values submitted for a field (an array of blanks is "empty")
 const submittedItems = (v) => Array.isArray(v) ? v.filter(x => !isBlank(x)) : (isBlank(v) ? [] : [v]);
 
+// Structured validation errors (#120): { field, code, params }. The Data API turns them into localized messages
+// (messages.cjs); legacyText() renders the old English string for callers that still need one (Studio).
+const verr = (field, code, params) => ({ field, code, params: params || {} });
+
+const legacyText = (e) => {
+    const n = e.params && e.params.n;
+    switch (e.code) {
+        case 'required': return `${e.field} is required`;
+        case 'maxlength': return `${e.field} must be at most ${n} characters`;
+        case 'minlength': return `${e.field} must be at least ${n} characters`;
+        case 'number': return `${e.field} must be a number`;
+        case 'min': return `${e.field} must be at least ${n}`;
+        case 'max': return `${e.field} must be at most ${n}`;
+        case 'email': return `${e.field} must be a valid email address`;
+        case 'date': return `${e.field} must be a valid date (YYYY-MM-DD)`;
+        case 'choice': return `${e.field} must be one of: ${((e.params && e.params.options) || []).join(', ')}`;
+        case 'pattern': return `${e.field} does not match the required pattern`;
+        default: return `${e.field} ${(e.params && e.params.legacy) || 'has an invalid value'}`;
+    }
+};
+
 // Per-value checks (one element for multi-value fields)
 const checkValue = (f, s, errors) => {
-    if (f.maxlength !== null && f.maxlength !== undefined && s.length > f.maxlength) errors.push(`${f.name} must be at most ${f.maxlength} characters`);
-    if (f.minlength !== null && f.minlength !== undefined && s.length < f.minlength) errors.push(`${f.name} must be at least ${f.minlength} characters`);
+    if (f.maxlength !== null && f.maxlength !== undefined && s.length > f.maxlength) errors.push(verr(f.name, 'maxlength', { n: f.maxlength }));
+    if (f.minlength !== null && f.minlength !== undefined && s.length < f.minlength) errors.push(verr(f.name, 'minlength', { n: f.minlength }));
     if (NUMERIC.has(f.type) || f.type === 'number') {
         const n = Number(s);
-        if (s.trim() === '' || !Number.isFinite(n)) { errors.push(`${f.name} must be a number`); }
+        if (s.trim() === '' || !Number.isFinite(n)) { errors.push(verr(f.name, 'number')); }
         else {
-            if (f.min !== null && f.min !== undefined && n < f.min) errors.push(`${f.name} must be at least ${f.min}`);
-            if (f.max !== null && f.max !== undefined && n > f.max) errors.push(`${f.name} must be at most ${f.max}`);
+            if (f.min !== null && f.min !== undefined && n < f.min) errors.push(verr(f.name, 'min', { n: f.min }));
+            if (f.max !== null && f.max !== undefined && n > f.max) errors.push(verr(f.name, 'max', { n: f.max }));
         }
     } else if (f.type === 'email') {
         // `multiple` email inputs take a comma-separated list
         const parts = f.multiple ? s.split(',').map(x => x.trim()) : [s];
-        if (!parts.every(x => /^[^\s@]+@[^\s@]+$/.test(x))) errors.push(`${f.name} must be a valid email address`);
+        if (!parts.every(x => /^[^\s@]+@[^\s@]+$/.test(x))) errors.push(verr(f.name, 'email'));
     } else if (f.type === 'date') {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) errors.push(`${f.name} must be a valid date (YYYY-MM-DD)`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) errors.push(verr(f.name, 'date'));
     } else if (f.type === 'enum' && Array.isArray(f.options) && f.options.length) {
-        if (!f.options.includes(s)) errors.push(`${f.name} must be one of: ${f.options.join(', ')}`);
+        if (!f.options.includes(s)) errors.push(verr(f.name, 'choice', { options: f.options }));
     }
     if (f.pattern && !(f.patternSkipped || NESTED_QUANTIFIER_RE.test(f.pattern))) {
-        if (s.length > MAX_PATTERN_INPUT) { errors.push(`${f.name} is too long to validate (max ${MAX_PATTERN_INPUT} characters)`); return; }
+        if (s.length > MAX_PATTERN_INPUT) { errors.push(verr(f.name, 'invalid', { legacy: `is too long to validate (max ${MAX_PATTERN_INPUT} characters)` })); return; }
         let re = null;
         try { re = new RegExp('^(?:' + f.pattern + ')$'); } catch (e) { /* invalid pattern: ignore */ }
-        if (re && !re.test(s)) errors.push(`${f.name} does not match the required pattern`);
+        if (re && !re.test(s)) errors.push(verr(f.name, 'pattern'));
     }
 };
 
-const validateRecord = (schema, data) => {
+const validateRecordErrors = (schema, data) => {
     const errors = [];
     for (const f of (schema && schema.fields) || []) {
         if (f.name === 'id') continue;
@@ -244,13 +265,13 @@ const validateRecord = (schema, data) => {
         const items = submittedItems(v).filter(x => !(NUMERIC.has(f.type) && typeof x === 'string' && x.trim() === ''));
         if (!items.length) {
             // Required checkboxes are only enforced when the schema opts in (strictRequired: a single checkbox of a write form)
-            if (f.required && (f.type !== 'checkbox' || f.strictRequired)) errors.push(`${f.name} is required`);
+            if (f.required && (f.type !== 'checkbox' || f.strictRequired)) errors.push(verr(f.name, 'required'));
             continue;
         }
         if (f.type !== 'object') {
             // A scalar field takes one scalar; arrays only for multi-value controls (select[multiple], checkbox groups)
             if (items.some(x => typeof x === 'object') || (Array.isArray(v) && !(f.multiple || f.group))) {
-                errors.push(`${f.name} must be a single value`);
+                errors.push(verr(f.name, 'invalid', { legacy: 'must be a single value' }));
                 continue;
             }
         }
@@ -263,6 +284,8 @@ const validateRecord = (schema, data) => {
     }
     return errors;
 };
+// Old-style strings ("title is required"): Studio and anything that wants a plain message
+const validateRecord = (schema, data) => validateRecordErrors(schema, data).map(legacyText);
 
 // ---- Write-form schema for the public Data API (Issue #53) ----
 // The Data API trusts the project's own forms as the contract: every WRITE form (method POST/PUT whose action is
@@ -323,6 +346,31 @@ const expandIncludes = (root, resolve, wanted, onLayout, depth = 0, stack = []) 
     });
 };
 
+// Text of a <label>: its form controls removed, whitespace collapsed. null when empty or when it holds a placeholder.
+const labelText = (label) => {
+    const copy = label.cloneNode(true);
+    copy.querySelectorAll('input, select, textarea, button').forEach(c => c.remove());
+    const t = copy.textContent.replace(/\s+/g, ' ').trim();
+    return t && t.indexOf('{') === -1 ? t : null;
+};
+
+// The label of a control (#120): <label for> matching its id, else the wrapping <label>; for radio / checkbox groups
+// the <legend> of the nearest enclosing <fieldset> (the wrapping labels there name the options, not the field)
+const controlLabel = (el, grouped) => {
+    if (grouped) {
+        const fieldset = el.closest('fieldset');
+        const legend = fieldset ? Array.from(fieldset.children).find(c => c.tagName === 'LEGEND') || fieldset.querySelector('legend') : null;
+        return legend ? labelText(legend) : null;
+    }
+    const id = el.getAttribute('id');
+    if (id) {
+        const forLabel = Array.from(el.ownerDocument.querySelectorAll('label[for]')).find(l => l.getAttribute('for') === id);
+        if (forLabel) return labelText(forLabel);
+    }
+    const wrapping = el.closest('label');
+    return wrapping ? labelText(wrapping) : null;
+};
+
 /**
  * Per-form field lists of an HTML document.
  * @param {string} html
@@ -330,7 +378,8 @@ const expandIncludes = (root, resolve, wanted, onLayout, depth = 0, stack = []) 
  * @param {(includePath: string) => boolean} [leadsToForm] whether a partial (transitively) contains a <form>; includes
  *   outside forms are expanded (slots filled) only when it says so. Without it only includes inside forms are expanded.
  * @param {(includePath: string) => void} [onLayout] called for each partial that was filled as a layout (it has slots)
- * @param {{includeDelete?: boolean}} [options] includeDelete also lists POST ?_method=DELETE forms (kind 'DELETE'); they are
+ * @param {{includeDelete?: boolean, page?: string}} [options] page: URL path of the page the forms live on (recorded on each form, #120).
+ *   includeDelete also lists POST ?_method=DELETE forms (kind 'DELETE'); they are
  *   never validation forms, but data-t-access (#106) can open them
  * @returns {Array<{entity: string, fields: Map<string, object>, kind: string, access: string}>} one entry per write form;
  *   kind is POST, PUT or DELETE (from the action's _method, else POST); access is the trimmed, lower-cased data-t-access
@@ -339,6 +388,8 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
     let document;
     try { document = new JSDOM(html).window.document; } catch (e) { return []; }
     if (resolveInclude) expandIncludes(document.documentElement, resolveInclude, leadsToForm || (() => false), onLayout || (() => {}));
+    // The <html lang> of the composed document, layouts included (#120: the language of the messages)
+    const lang = document.documentElement.getAttribute('lang') || '';
     const out = [];
     document.querySelectorAll('form').forEach(form => {
         const entity = entityFromHref(form.getAttribute('action'));
@@ -353,14 +404,33 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         else return;
         const access = String(form.getAttribute('data-t-access') || '').trim().toLowerCase();
         const fields = new Map();
+        const labels = Object.create(null), messages = Object.create(null), types = Object.create(null);
         const radios = new Map(); // name -> { field, values }
-        form.querySelectorAll('input, select, textarea').forEach(el => {
+        const controls = Array.from(form.querySelectorAll('input, select, textarea'));
+        const countByName = new Map();
+        for (const c of controls) { const n = c.getAttribute('name'); if (n) countByName.set(n, (countByName.get(n) || 0) + 1); }
+        // Every named password / file control, whatever its name looks like: its value is never kept (#120)
+        const secret = [];
+        for (const c of controls) {
+            const n = c.getAttribute('name');
+            const t = String(c.getAttribute('type') || '').toLowerCase();
+            if (n && c.tagName.toLowerCase() === 'input' && (t === 'password' || t === 'file')) secret.push(n);
+        }
+        controls.forEach(el => {
             const name = el.getAttribute('name');
             if (!name || RESERVED_FIELDS.has(name) || !FIELD_NAME_RE.test(name)) return;
             const type = (el.getAttribute('type') || '').toLowerCase();
             if (['submit', 'button', 'reset', 'image'].includes(type)) return;
             // Disabled controls are never submitted
             if (el.hasAttribute('disabled') || el.closest('fieldset[disabled]')) return;
+            // What the refusal of a send needs (#120): the field's label and message, and its type (password / file are never kept)
+            if (!Object.prototype.hasOwnProperty.call(types, name)) types[name] = el.tagName.toLowerCase() === 'input' ? (type || 'text') : el.tagName.toLowerCase();
+            const grouped = type === 'radio' || (type === 'checkbox' && countByName.get(name) > 1);
+            if (!Object.prototype.hasOwnProperty.call(labels, name)) { const l = controlLabel(el, grouped); if (l) labels[name] = l; }
+            if (!Object.prototype.hasOwnProperty.call(messages, name) && el.hasAttribute('data-t-message')) {
+                const m = el.getAttribute('data-t-message');
+                if (m && m.indexOf('{') === -1) messages[name] = m;
+            }
             const field = fieldFromControl(el);
             if (type === 'checkbox') field.checkValue = el.hasAttribute('value') ? el.getAttribute('value') : 'on';
             if (type === 'hidden') Object.assign(field, { required: false, maxlength: null, minlength: null, min: null, max: null, pattern: null, patternSkipped: false, options: null });
@@ -388,7 +458,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
             const existing = fields.get(name);
             if (existing) mergeField(existing, field); else fields.set(name, field);
         });
-        out.push({ entity, fields, kind, access });
+        out.push({ entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret });
     });
     return out;
 };
@@ -402,9 +472,9 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
  * @param {Array<{fields: Map<string, object>}>} forms write forms of one entity (from scanWriteForms)
  * @param {object} data unflattened record
  * @param {{partial?: boolean, listed?: Set<string>}} [opts] partial: only submitted fields and `listed` ones (data-t-fields) are checked
- * @returns {string[]} error messages (empty = valid); [] when there are no write forms
+ * @returns {Array<{field: string, code: string, params: object}>} structured errors in field order (empty = valid); [] when there are no write forms
  */
-const validateWriteForms = (forms, data, opts = {}) => {
+const validateWriteFormsErrors = (forms, data, opts = {}) => {
     if (!forms || !forms.length) return [];
     const names = new Set();
     for (const f of forms) for (const n of f.fields.keys()) names.add(n);
@@ -415,9 +485,9 @@ const validateWriteForms = (forms, data, opts = {}) => {
         const declaring = forms.filter(f => f.fields.has(name));
         // Fast path: when the first declaring form accepts the value, the loosest-wins result is "accepted"
         // whatever the other forms say, so skip validating against all of them.
-        const probe = validateRecord({ fields: [declaring[0].fields.get(name)] }, data);
+        const probe = validateRecordErrors({ fields: [declaring[0].fields.get(name)] }, data);
         if (!probe.length) continue;
-        const perForm = declaring.map(f => validateRecord({ fields: [f.fields.get(name)] }, data));
+        const perForm = declaring.map(f => validateRecordErrors({ fields: [f.fields.get(name)] }, data));
         const empty = submittedItems(getPath(data, name)).length === 0;
         // An empty value is only an error when every form requires it (a form without the field never does)
         if (empty && declaring.length < forms.length) continue;
@@ -425,6 +495,7 @@ const validateWriteForms = (forms, data, opts = {}) => {
     }
     return errors;
 };
+const validateWriteForms = (forms, data, opts = {}) => validateWriteFormsErrors(forms, data, opts).map(legacyText);
 
 // ---- Value typing (Issue #52) ----
 // Form values arrive as strings. Typing them by the declaring controls keeps `_sort`, comparisons and `data-t-if`
@@ -482,8 +553,9 @@ const buildTypePlan = (forms) => {
  * @param {boolean} [opts.json] the body was JSON (booleans/numbers can occur; a form only submits strings)
  * @returns {string[]}
  */
-const typeErrors = (plan, data, opts = {}) => {
-    const errors = new Set();
+const typeErrorsStructured = (plan, data, opts = {}) => {
+    const errors = new Map();
+    const add = (e) => errors.set(e.field + '\0' + e.code + '\0' + ((e.params && e.params.legacy) || ''), e);
     for (const [name, { kind, required, values, allowNumber }] of plan) {
         if (name.indexOf('.') !== -1) {
             const segs = name.split('.');
@@ -492,7 +564,7 @@ const typeErrors = (plan, data, opts = {}) => {
                 if (!hasOwn(cur, segs[i])) break;
                 const v = cur[segs[i]];
                 if (v === null || typeof v !== 'object' || (Array.isArray(v) && isNaN(segs[i + 1]))) {
-                    errors.add(`${segs.slice(0, i + 1).join('.')} must be an object`);
+                    add(verr(segs.slice(0, i + 1).join('.'), 'invalid', { legacy: 'must be an object' }));
                     break;
                 }
                 cur = v;
@@ -503,24 +575,26 @@ const typeErrors = (plan, data, opts = {}) => {
         if (kind === 'number') {
             const ok = typeof v === 'number' ? Number.isFinite(v)
                 : typeof v === 'string' && (v.trim() === '' || (NUMBER_RE.test(v.trim()) && Number.isFinite(Number(v))));
-            if (!ok) errors.add(`${name} must be a number`);
-            else if (tooLarge(typeof v === 'number' ? v : Number(v.trim()))) errors.add(`${name} is too large`);
+            if (!ok) add(verr(name, 'number'));
+            else if (tooLarge(typeof v === 'number' ? v : Number(v.trim()))) add(verr(name, 'invalid', { legacy: 'is too large' }));
         } else if (kind === 'checkbox') {
             if (opts.json) {
                 const t = typeof v === 'string' ? v.toLowerCase() : v;
                 const known = typeof v === 'boolean' || t === '' || t === 'true' || t === 'false' || t === 'on' || (typeof v === 'string' && values.includes(v));
-                if (!known) errors.add(`${name} must be true or false`);
+                if (!known) add(verr(name, 'invalid', { legacy: 'must be true or false' }));
                 // false means "not checked": it does not satisfy a required checkbox
-                else if (required && (t === false || t === 'false')) errors.add(`${name} is required`);
+                else if (required && (t === false || t === 'false')) add(verr(name, 'required'));
             }
         } else if (kind === 'multi') {
-            if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) errors.add(`${name} must be a list of strings`);
+            if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) add(verr(name, 'invalid', { legacy: 'must be a list of strings' }));
         } else if (typeof v === 'boolean' || (typeof v === 'number' && !(allowNumber && Number.isFinite(v)))) {
-            errors.add(`${name} must be a string`);
+            add(verr(name, 'invalid', { legacy: 'must be a string' }));
         }
     }
-    return Array.from(errors);
+    return Array.from(errors.values());
 };
+const typeErrors = (plan, data, opts = {}) => typeErrorsStructured(plan, data, opts).map(legacyText);
+
 
 const setPath = (obj, name, value) => {
     const segs = name.split('.');
@@ -573,7 +647,7 @@ const coerceRecord = (plan, data, opts = {}) => {
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const inputFor = (f) => {
+const inputFor = (f, withId) => {
     const attrs = [`name="${esc(f.name)}"`];
     if (f.required) attrs.push('required');
     if (f.maxlength !== null && f.maxlength !== undefined) attrs.push(`maxlength="${f.maxlength}"`);
@@ -583,13 +657,23 @@ const inputFor = (f) => {
     if (f.pattern) attrs.push(`pattern="${esc(f.pattern)}"`);
     if (f.type === 'enum') {
         const opts = (f.options || []).map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
-        return `<select ${attrs.join(' ')}>${opts}</select>`;
+        return `<select ${withId ? `id="f-${esc(f.name)}" ` : ''}${attrs.join(' ')}>${opts}</select>`;
     }
-    if (f.type === 'checkbox' || f.type === 'boolean') return `<input type="checkbox" ${attrs.filter(a => a.startsWith('name=')).join(' ')}>`;
+    // A radio group is a fieldset with a legend (#120): the options are the labels, the legend names the field
+    if (f.type === 'radio') {
+        const opts = Array.isArray(f.options) && f.options.length ? f.options : null;
+        const radios = opts
+            ? opts.map(o => `<label><input type="radio" ${attrs.join(' ')} value="${esc(o)}"> ${esc(o)}</label>`).join(' ')
+            : `<input type="radio" ${attrs.join(' ')}>`;
+        return `<fieldset><legend>${esc(f.name)}</legend> ${radios}</fieldset>`;
+    }
+    // id / label for are linked so that an error message can name the field (#120)
+    const idAttr = withId ? `id="f-${esc(f.name)}" ` : '';
+    if (f.type === 'checkbox' || f.type === 'boolean') return `<input type="checkbox" ${idAttr}${attrs.filter(a => a.startsWith('name=')).join(' ')}>`;
     const typeMap = { string: 'text', unknown: 'text', object: 'text' };
     const type = typeMap[f.type] || f.type;
-    if (f.type === 'text' && f.maxlength !== null && f.maxlength > 200) return `<textarea ${attrs.join(' ')}></textarea>`;
-    return `<input type="${esc(type)}" ${attrs.join(' ')}>`;
+    if (f.type === 'text' && f.maxlength !== null && f.maxlength > 200) return `<textarea ${idAttr}${attrs.join(' ')}></textarea>`;
+    return `<input type="${esc(type)}" ${idAttr}${attrs.join(' ')}>`;
 };
 
 // Generates {'<entity>/index.html': ..., '<entity>/edit.html': ...} using only documented Bracify attributes
@@ -630,7 +714,13 @@ const scaffoldFiles = (schema) => {
 </body>
 </html>
 `;
-    const rows = fields.map(f => `        <div><label>${esc(nameOf(f))}</label> ${inputFor(f)}</div>`).join('\n');
+    // Each row: the linked label, the control and the message of that field (_sys.errors.<name>, #120)
+    const rows = fields.map(f => {
+        const err = `<p data-t-if="_sys.errors.${esc(f.name)}" class="error">{_sys.errors.${esc(f.name)}}</p>`;
+        const head = f.type === 'radio' ? '' : `<label for="f-${esc(f.name)}">${esc(nameOf(f))}</label> `;
+        return `        <div>${head}${inputFor(f, true)} ${err}</div>`;
+    }).join('\n');
+    const summary = `<p data-t-if="_sys.query.error" class="error">{_sys.query.error}</p>`;
     const edit = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -644,6 +734,7 @@ const scaffoldFiles = (schema) => {
     <h1>${esc(e)}</h1>
     <!-- Edit: bound to the record given by ?id= (POST never overwrites; PUT updates the record with the hidden id, rewriting only the submitted fields and those listed in data-t-fields) -->
     <form data-t-if="_sys.query.id" data-t-scope="${e}" method="POST" action="/_sys/data/${e}.json?_method=PUT" data-t-redirect="index.html">
+        ${summary}
         <input type="hidden" name="id">
 ${rows}
         <button type="submit">Save</button>
@@ -651,6 +742,7 @@ ${rows}
     </form>
     <!-- Create: empty form (no ?id=) -->
     <form data-t-if="!_sys.query.id" method="POST" action="/_sys/data/${e}.json" data-t-redirect="index.html">
+        ${summary}
 ${rows}
         <button type="submit">Save</button>
         <a href="index.html">Cancel</a>
@@ -661,4 +753,4 @@ ${rows}
     return { [`${e}/index.html`]: index, [`${e}/edit.html`]: edit };
 };
 
-module.exports = { scan, validateRecord, scanWriteForms, validateWriteForms, buildTypePlan, typeErrors, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };
+module.exports = { scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };

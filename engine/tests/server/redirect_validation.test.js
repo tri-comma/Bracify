@@ -167,12 +167,24 @@ test('error PRG with foreign Referer never redirects externally', async () => {
     });
 });
 
-test('error PRG with relative target resolves against Referer and appends ?error=', async () => {
+// #120: a refused send goes back to the page it was sent from (the Referer); data-t-redirect is used only on success, or
+// when there is no (usable) Referer. It used to win over the Referer here.
+test('error PRG goes back to the Referer page (not to data-t-redirect) and appends ?error=', async () => {
     await withServer(async ({ base }) => {
         await withPatched(db, 'save', async () => { throw new Error(SECRET); }, async () => {
             const res = await post(base, { title: 'a', 'data-t-redirect': 'retry.html' }, { Referer: `${base}/sub/form.html` });
             const loc = res.headers.get('location');
-            assert.ok(loc && loc.startsWith('/sub/retry.html?error='), String(loc));
+            assert.ok(loc && loc.startsWith('/sub/form.html?error='), String(loc));
+        });
+    });
+});
+
+test('error PRG without a Referer: the relative data-t-redirect resolves against the site root and appends ?error=', async () => {
+    await withServer(async ({ base }) => {
+        await withPatched(db, 'save', async () => { throw new Error(SECRET); }, async () => {
+            const res = await post(base, { title: 'a', 'data-t-redirect': 'retry.html' });
+            const loc = res.headers.get('location');
+            assert.ok(loc && loc.startsWith('/retry.html?error='), String(loc));
         });
     });
 });

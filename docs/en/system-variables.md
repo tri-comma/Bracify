@@ -9,6 +9,7 @@ A reserved variable named `_sys` is provided to get the overall application cont
 | Variable Name | Description | Example |
 | :--- | :--- | :--- |
 | `_sys.query` | GET query parameters. Gets values such as `?id=123` from the URL. | `{_sys.query.id}` |
+| `_sys.errors` | The per-field validation errors of the form send that was just refused. Available only on the first view after coming back, and empty when there is none ([showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept); server (SSR) only). | `<p data-t-if="_sys.errors.email">{_sys.errors.email}</p>` |
 | `_sys.user.role` | The login state: `admin` when logged in as the administrator, otherwise empty ([admin login](./auth.md#using-the-login-state-_sysuserrole); server (SSR) only). | `<a data-t-if="_sys.user.role" href="/admin/">` |
 
 ### Shorthand `{?xxx}`

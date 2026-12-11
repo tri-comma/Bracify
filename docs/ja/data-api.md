@@ -58,7 +58,7 @@ POST /_sys/data/{entity}.json
 - **対象のフォーム**: `action` がそのエンティティの `_sys/data/<entity>.json` で、`method` が `POST`（または `PUT`）のフォームです。`data-t-include` で読み込んだ部品内の項目も含まれます。レイアウトの `<form>` がページの `data-t-content` スロットを包む構成では、スロットを差し込んだ後のフォームから項目を読み取ります（`<body data-t-include>` でも同様です）。ページがスロットを差し込んで使っているレイアウトのファイルは、単体のフォームとしては数えません。どのページにも使われていないレイアウトや、`{ }` を含む動的な `data-t-include` パスからしか使われないレイアウトは、従来どおりそのファイル自体を 1 つのフォームとして数えます。`GET` フォーム（検索など）と `_method=DELETE` の削除フォームは無視されます。 対象はプロジェクト内のすべての HTML ファイル（`_sys`・`.` で始まるフォルダ・`node_modules` を除く）で、使われなくなった古いコピーがあると検証が緩くなることがあります。 該当するフォームのないエンティティや、どのフォームにもない項目は検証されません。`<option>` / `radio` の値が `{ }` で動的に生成される場合、選択肢の検証は行われません。
 - **複数のフォームが同じエンティティに保存する場合**: 互いの正当な送信を拒否しないよう、最も緩い宣言が優先されます。項目が `required` になるのは、すべての書き込みフォームがその項目を持ち、かつ必須にしている場合だけです。それ以外の制約は、その項目を持つすべてのフォームに違反した場合にだけ拒否されます（どれか 1 つのフォームで制約がなければ制約なし）。
 - **検証されないもの**: `disabled` の項目、`type="hidden"` の制約、`data-t-if` の内側にある項目、および `data-t-list` で繰り返される項目（`radio` を除く）の `required`（表示されない場合があるため。`data-t-list` で生成した `radio` グループの `required` は検証されます）、複数の `checkbox`（同名）の `required`。単一の `checkbox` の `required` は検証されます。値は 1 項目につき 1 つの値のみ受け付けます（配列やオブジェクトは、`<select multiple>`・同名の複数 `checkbox` を除き拒否されます）。`type="email" multiple` はカンマ区切りで各アドレスを検証します。
-- **失敗時**: 何も保存されません。フォーム送信（HTML を要求するリクエスト）は 303 で `data-t-redirect`（なければ `Referer`）へ `?error=` 付きで戻り、JSON クライアントには `400` と `{ "error": "..." }` が返ります。
+- **失敗時**: 何も保存されません。フォーム送信（HTML を要求するリクエスト）は 303 で送信したページ（`Referer`。無ければ `data-t-redirect`）へ `?error=` 付きで戻り、入力内容と項目ごとのエラーが戻ります（[入力エラーの表示](#入力エラーの表示フォームに戻る入力内容を残す)）。JSON クライアントには `400` と `{ "error": "...", "errors": { ... } }` が返ります。
 - **重複 `id`**: `POST` で既に存在する `id`（本文の `id` または `?id=`）を指定すると、同様に拒否されます（JSON では `409`）。`id` が文字列でも数値でもない場合は、`POST` / `PUT` とも 400 で拒否されます。既存レコードの更新には `PUT`（フォームでは `action="...?_method=PUT"` と `<input type="hidden" name="id">`）を使用してください。
 - `DELETE` は検証されません。HTML の編集は再起動なしで反映されます。
 
@@ -69,6 +69,75 @@ POST /_sys/data/{entity}.json
   <button type="submit">登録</button>
 </form>
 ```
+
+### 入力エラーの表示（フォームに戻る・入力内容を残す）
+
+フォームの送信が拒否されたとき（検証エラー、管理者としてログインしていない書き込み、スパム対策による拒否など）は、次のように動きます。宣言や設定は要りません。
+
+- **フォームのページに戻る**: 送信したページ（`Referer`。同じサイトのページだけ）に 303 で戻り、`?error=<メッセージ>` を付けます。`data-t-redirect` は成功したときだけ使います。`Referer` が無いときは `data-t-redirect` に戻ります。戻り先に前回の `error` パラメータが残っていれば置き換えます。
+- **入力内容を残す**: 拒否された送信の値をサーバーが一時保持し、戻った先のページを表示したときに、送信したフォーム（同じエンティティへの同じ操作のフォーム）へ自動で入れます。自動バインドの優先順位では、`data-t-scope` のデータや URL パラメータより先に使います（[フォーム要素の自動バインド](./attributes.md#フォーム要素の自動バインド)）。
+  - 値は URL に入れません（氏名や電話番号を、URL・閲覧履歴・アクセスログに残さないため）。値はサーバーのメモリに置き、ブラウザには一時キーだけを HttpOnly の Cookie（`bracify_flash`。SameSite=Lax、HTTPS では Secure）で渡します。
+  - 入力内容とエラーが戻るのは、送信したページ（同じサイトの `Referer`）に戻るときだけです。`data-t-redirect` に戻るとき（`Referer` が無いときなど）は `?error=` のメッセージだけになります。ほかのサイトから送られた値がフォームに入ることはありません。
+  - 一時保持は 1 回限りです。次にページを表示したときに使って消え、使われなくても 5 分で消えます。サーバーを再起動しても消えます。消えたときは入力が戻らないだけで、`?error=` のメッセージは表示されます。
+  - `type="password"` と `type="file"` の値は戻しません。Bracify が自動で加えた値（`data-t-fields`・スパム対策の値）も戻しません。
+  - 件数とサイズに上限があります（最大 1000 件、1 件 64KB まで。超えた送信の値は残しません）。値を戻したページの応答には `Cache-Control: no-store` を付けます。
+- **項目ごとのエラー**: 検証エラーのメッセージは、項目ごとに `{_sys.errors.項目名}` で参照できます（`meta.isbn` のようなドット記法の項目は `{_sys.errors.meta.isbn}`）。エラーが 1 つでもあるときだけ `_sys.errors` があるので、`data-t-if="_sys.errors"` でまとめの文を出せます。`_sys.errors` も入力内容と同じく、戻った最初の表示でだけ使えます。
+- **まとめのメッセージ**: `{_sys.query.error}` には従来どおり、すべてのメッセージをつないだ文が入ります（検証エラー以外の拒否も含みます）。
+- **メッセージの言語と項目名**: 送信したフォームのページの `<html lang>` が `ja` で始まれば日本語、それ以外は英語の文にします。項目名には、その入力欄の `<label>`（`for` で結びついたもの、または入力欄を囲むもの）の文字列を使います。`radio` と、同じ名前の複数の `checkbox` では、`<label>` は選択肢の名前なので、囲んでいる `<fieldset>` の `<legend>` を使います。どちらも無いとき（または文字列に `{ }` を含むとき）は `name` の値を使います。入力欄に `data-t-message="..."` を書くと、その項目のどの制約違反でもその文を使います。
+- **JSON で送るクライアント**: `{ "error": "<まとめのメッセージ>", "errors": { "email": "..." } }` を返します（`errors` のキーは `meta.isbn` のようなドット記法のままです）。言語の決め方はフォームと同じです（`Referer` のページ、無ければそのエンティティに書き込むフォームのページ）。
+
+```html
+<html lang="ja">
+...
+<form method="POST" action="/_sys/data/contacts.json" data-t-access="public" data-t-redirect="thanks.html">
+  <p data-t-if="_sys.query.error" class="error">{_sys.query.error}</p>
+
+  <label for="email">メールアドレス</label>
+  <input id="email" type="email" name="email" required>
+  <p data-t-if="_sys.errors.email" class="error">{_sys.errors.email}</p>
+
+  <label for="tel">電話番号</label>
+  <input id="tel" name="tel" pattern="[0-9-]+" data-t-message="電話番号は数字とハイフンで入力してください。">
+  <p data-t-if="_sys.errors.tel" class="error">{_sys.errors.tel}</p>
+
+  <button>送信</button>
+</form>
+```
+
+**検証エラーのメッセージ**（`{項目名}` は `<label>` の文字列、無ければ `name`）
+
+| 制約 | 日本語 | 英語 |
+|---|---|---|
+| `required` | {項目名}は必須です。 | {label} is required. |
+| `maxlength` | {項目名}は{n}文字以内で入力してください。 | {label} must be at most {n} characters. |
+| `minlength` | {項目名}は{n}文字以上で入力してください。 | {label} must be at least {n} characters. |
+| 数値（`type="number"` / `"range"`） | {項目名}は数値で入力してください。 | {label} must be a number. |
+| `min` | {項目名}は{n}以上にしてください。 | {label} must be at least {n}. |
+| `max` | {項目名}は{n}以下にしてください。 | {label} must be at most {n}. |
+| `type="email"` | {項目名}の形式が正しくありません。 | {label} must be a valid email address. |
+| `type="date"` | {項目名}は日付（YYYY-MM-DD）で入力してください。 | {label} must be a date (YYYY-MM-DD). |
+| `pattern` | {項目名}の形式が正しくありません。 | {label} is not in the expected format. |
+| 選択肢（`<select>`・`radio`） | {項目名}は選択肢から選んでください。 | {label} must be one of the choices. |
+| そのほか（値の形が正しくない、長すぎて検査できないなど） | {項目名}の値が正しくありません。 | {label} has an invalid value. |
+
+まとめのメッセージは、日本語ではそのまま、英語では空白でつなぎます。
+
+**検証エラー以外の拒否のメッセージ**
+
+| 拒否 | 日本語 | 英語 |
+|---|---|---|
+| 管理者としてログインしていない書き込み（本番モード） | 保存するには管理者としてログインしてください。 | Log in as the administrator to save this. |
+| 同上（管理者パスワードが未設定） | 保存できるのは管理者だけですが、管理者パスワードが設定されていません。 | Saving is limited to the administrator, and no admin password is set. |
+| `POST` で既にある `id` | 同じ ID のデータがすでにあります。 | A record with this id already exists. |
+| `id` が文字列でも数値でもない | ID の値が正しくありません。 | The id is not valid. |
+| `PUT` に `id` が無い | 更新するデータの ID がありません。 | The id of the record to update is missing. |
+| `DELETE` に条件が無い | 削除するデータの条件がありません。 | The record to delete is not specified. |
+| 送信回数の制限 | 送信が多すぎます。しばらくしてから送ってください。 | Too many submissions. Please wait a while and try again. |
+| 送信までの時間（2 秒未満） | もう一度送ってください。 | Please send the form again. |
+| 送信までの時間（署名が無い・不正・24 時間を過ぎた） | ページを読み込み直してから送ってください。 | Please reload the page and send the form again. |
+| 件数の上限 | 受付を停止しています。 | This form is not accepting submissions right now. |
+| 本文の大きさ | 送信内容が大きすぎます。 | The form is too large. |
+| サーバーの内部エラー | 保存できませんでした。時間をおいてもう一度送ってください。 | Could not save. Please try again later. |
 
 ### 保存される値の型
 

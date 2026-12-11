@@ -13,6 +13,8 @@ const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 const auth = require('./auth.cjs');
 const protection = require('./protection.cjs');
+const messages = require('./messages.cjs');
+const { createFlashStore } = require('./flash.cjs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
 // a repeated param resolves to its LAST value, and `a[b]=1` stays a flat key instead of Express/qs nesting (Issue #47).
@@ -64,13 +66,10 @@ function builtInLoginPage(next, error) {
 const PUBLIC_MIN_MS = 2000;
 const PUBLIC_MAX_BYTES = 32768;
 const PUBLIC_MAX_FIELDS = 100;
-const PROTECTION_MSG = {
-    reload: 'Please reload the page and send the form again.',
-    again: 'Please send the form again.',
-    rate: 'Too many submissions. Please wait a while and try again.',
-    cap: 'This form is not accepting submissions right now.',
-    big: 'The form is too large.'
-};
+const FLASH_COOKIE = 'bracify_flash';
+const FLASH_MAX_AGE = 300;
+const PROTO_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
 // Written by the server into public forms; never part of a record
 const PROTECTION_FIELDS = ['data-t-hp', 'data-t-ts'];
 const RESERVED_FIELDS = ['data-t-redirect', 'data-t-fields', ...PROTECTION_FIELDS];
@@ -126,6 +125,8 @@ class EngineServer {
         // publicMinMs (tests only, not documented): the shortest time between rendering a form and sending it.
         this.publicMinMs = Number.isFinite(options.publicMinMs) && options.publicMinMs >= 0 ? options.publicMinMs : PUBLIC_MIN_MS;
         this.sendLimiter = protection.createSendLimiter();
+        // Values and messages of refused form sends, handed over once to the next page view (#120)
+        this.flash = createFlashStore({ now: options.flashNow });
         this.protectionStatsCache = null;
         this.accessWarnedFor = null;
         this.processManager = new ProcessManager(this.logger, {
@@ -171,6 +172,8 @@ class EngineServer {
             const build = (async () => {
                 const byEntity = new Map();
                 const publicAccess = new Map();
+                // Every write form, DELETE ones included, per entity: where a refusal finds its page, language and labels (#120)
+                const allForms = new Map();
                 // Includes are resolved only inside the forms and for layouts whose partial holds a <form> (each partial is
                 // read once per scan); other files are never parsed. This is far cheaper than a full include/layout
                 // render per page.
@@ -215,7 +218,8 @@ class EngineServer {
                         const includes = Array.from(html.matchAll(INCLUDE_RE), m => m[1]);
                         if (!includes.some(p => leadsToForm(p))) continue;
                     }
-                    const forms = schemaScanner.scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true });
+                    const page = '/' + path.relative(rootDir, file).split(path.sep).join('/');
+                    const forms = schemaScanner.scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true, page });
                     if (forms.length) scanned.push({ key: normKey(path.relative(rootDir, file)), forms });
                     // Yield between files so a large project does not stall request handling
                     await new Promise(r => setImmediate(r));
@@ -223,6 +227,8 @@ class EngineServer {
                 for (const { key, forms } of scanned) {
                     if (usedLayouts.has(key)) continue;
                     for (const form of forms) {
+                        if (!allForms.has(form.entity)) allForms.set(form.entity, []);
+                        allForms.get(form.entity).push(form);
                         if (form.access === 'public') {
                             if (!publicAccess.has(form.entity)) publicAccess.set(form.entity, new Set());
                             publicAccess.get(form.entity).add(form.kind);
@@ -233,6 +239,7 @@ class EngineServer {
                     }
                 }
                 byEntity.publicAccess = publicAccess;
+                byEntity.allForms = allForms;
                 return byEntity;
             })();
             this.writeSchemaCache = build;
@@ -408,17 +415,51 @@ class EngineServer {
             };
             // Own properties only: never pick up an inherited `id`
             const ownId = (o) => (o && Object.prototype.hasOwnProperty.call(o, 'id')) ? o.id : undefined;
-            // Refuse a write: form submissions go back with ?error=, API clients get JSON (Issue #53)
-            const refuseJson = (status, message) => res.status(status).json({ error: message });
-            const refuse = (status, message) => {
-                // Form submissions go back with ?error=; without a data-t-redirect / Referer to go back to, answer as JSON
-                if (wantsHtml()) return this.redirectBack(req, res, message, () => refuseJson(status, message));
-                return refuseJson(status, message);
+
+            // --- Refusing a write (#120) ---
+            // Language, labels and messages come from the form of the page the send came from (see refusalContext).
+            let refusalCtx = null;
+            const context = async () => {
+                if (!refusalCtx) refusalCtx = await this.refusalContext(entity, method, req);
+                return refusalCtx;
+            };
+            // Answers a refused write: form sends go back to the form page (?error= summary, input kept in a one-time flash),
+            // API clients get JSON. `errors` ({ dotted field: message }) only for validation errors.
+            const deny = async (status, text, errors) => {
+                const dest = wantsHtml() ? this.formPageTarget(req) : null;
+                if (!dest) return res.status(status).json(errors ? { error: text, errors } : { error: text });
+                const target = dest.path;
+                let flashId = null;
+                // Kept only when the visitor goes back to the page they sent from (a same-origin Referer): a cookie set on a
+                // redirect that came from data-t-redirect alone could be planted by another site
+                try { if (dest.viaReferer) flashId = this.keepFlash(req, entity, method, target, errors, await context()); }
+                catch (e) { this.logger(`[Engine] Could not keep the form input: ${e.message}`); }
+                if (flashId) res.append('Set-Cookie', this.flashCookie(req, flashId, FLASH_MAX_AGE));
+                return res.redirect(303, this.withError(target, text));
+            };
+            // A refusal that is not a validation error
+            const refuse = async (status, key) => {
+                const ctx = await context();
+                return deny(status, messages.refusal(ctx.lang, key), null);
+            };
+            // Validation errors ([{ field, code, params }]): one message per field, the summary joins them in field order
+            const refuseValidation = async (list) => {
+                const ctx = await context();
+                const errors = Object.create(null);
+                const rank = (e) => { const i = ctx.order.indexOf(e.field); return i < 0 ? Infinity : i; };
+                const ordered = list.map((e, i) => ({ e, i })).sort((a, b) => (rank(a.e) - rank(b.e)) || (a.i - b.i) || 0).map(x => x.e);
+                for (const e of ordered) {
+                    if (e.field in errors) continue;
+                    errors[e.field] = Object.prototype.hasOwnProperty.call(ctx.messages, e.field)
+                        ? ctx.messages[e.field]
+                        : messages.validation(ctx.lang, e.code, Object.prototype.hasOwnProperty.call(ctx.labels, e.field) ? ctx.labels[e.field] : e.field, e.params);
+                }
+                return deny(400, messages.join(ctx.lang, Object.values(errors)), { ...errors });
             };
             // An id is a string or a finite number (a boolean/array/object would be coerced by the DB and could hit another record)
             const badId = (...ids) => ids.some(x => x !== undefined && !(typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))));
             // The form attributes of the entity's write forms are the trust boundary (required, maxlength, min/max, pattern ...).
-            // Returns { error } or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
+            // Returns { errors } (structured, see schema-scanner) or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
             // partial (PUT, #123): only submitted fields and `listed` ones (data-t-fields) are validated; coercion never infers
             // false from absence. Also returns `removed` (submitted-but-empty fields that coercion dropped) and `plan`.
             const validateWrite = async (body, partial = null) => {
@@ -432,9 +473,9 @@ class EngineServer {
                 if (!forms) return { body };
                 const plan = schemaScanner.buildTypePlan(forms);
                 const typing = { json: !!req.is('json') };
-                const errors = schemaScanner.typeErrors(plan, body, typing);
-                if (!errors.length) errors.push(...schemaScanner.validateWriteForms(forms, body, partial ? { partial: true, listed: new Set(partial.listed) } : {}));
-                if (errors.length) return { error: errors.join('; ') };
+                const errors = schemaScanner.typeErrorsStructured(plan, body, typing);
+                if (!errors.length) errors.push(...schemaScanner.validateWriteFormsErrors(forms, body, partial ? { partial: true, listed: new Set(partial.listed) } : {}));
+                if (errors.length) return { errors };
                 if (!partial) return { body: schemaScanner.coerceRecord(plan, body, typing) };
                 const present = Array.from(plan.keys()).filter(n => schemaScanner.getPath(body, n) !== undefined);
                 const coerced = schemaScanner.coerceRecord(plan, body, { ...typing, partial: true });
@@ -451,9 +492,7 @@ class EngineServer {
                     const hasCredential = !!this.adminCredential();
                     if (this.enforceAccess) {
                         this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
-                        return refuse(401, hasCredential
-                            ? 'Log in as the administrator to save this.'
-                            : 'Saving is limited to the administrator, and no admin password is set.');
+                        return await refuse(401, hasCredential ? 'adminLogin' : 'adminNoPassword');
                     }
                     this.logger(`[Access] WARNING: anonymous ${method} to "${entity}" is accepted in dev mode; production would refuse it (log in as the administrator, or mark the form data-t-access="public").`);
                 }
@@ -463,9 +502,9 @@ class EngineServer {
                 let capToCheck = null; // set for a public create: the cap that applies
                 if (publicWrite) {
                     const stats = this.getProtectionStats();
-                    const turnAway = (reason, status, message) => { stats.refuse(reason); return refuse(status, message); };
+                    const turnAway = (reason, status, key) => { stats.refuse(reason); return refuse(status, key); };
                     if (Math.max(Number(req.headers['content-length']) || 0, req.bodyBytes || 0) > PUBLIC_MAX_BYTES || countFields(unflattenedBody) > PUBLIC_MAX_FIELDS) {
-                        return turnAway('size', 413, PROTECTION_MSG.big);
+                        return await turnAway('size', 413, 'size');
                     }
                     const trap = req.body['data-t-hp'];
                     if (trap !== undefined && trap !== null && String(trap) !== '') {
@@ -474,30 +513,30 @@ class EngineServer {
                         return res.redirect(redirect);
                     }
                     const verdict = protection.checkToken(auth.loadSessionKey(this.sessionKeyDir()), req.body['data-t-ts'], Date.now(), { minMs: this.publicMinMs });
-                    if (verdict === 'fast') return turnAway('tooFast', 400, PROTECTION_MSG.again);
-                    if (verdict !== 'ok') return turnAway('token', 400, PROTECTION_MSG.reload);
+                    if (verdict === 'fast') return await turnAway('tooFast', 400, 'tooFast');
+                    if (verdict !== 'ok') return await turnAway('token', 400, 'token');
                     const limits = settings.effective(this.currentProjectPath);
                     if (this.sendLimiter.hit(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') {
-                        return turnAway('rate', 429, PROTECTION_MSG.rate);
+                        return await turnAway('rate', 429, 'rate');
                     }
                     if (method === 'POST') {
                         capToCheck = limits.publicMaxRecords;
                         const existingCount = await db.count(entity, {});
-                        if (existingCount >= capToCheck) return turnAway('cap', 429, PROTECTION_MSG.cap);
+                        if (existingCount >= capToCheck) return await turnAway('cap', 429, 'cap');
                         capToCheck = { cap: capToCheck, count: existingCount };
                     }
                 }
                 switch (method) {
                     case 'POST': {
                         const bodyId = ownId(unflattenedBody), queryId = ownId(filters);
-                        if (badId(bodyId, queryId)) return refuse(400, 'id must be a string or a number');
+                        if (badId(bodyId, queryId)) return await refuse(400, 'badId');
                         const checked = await validateWrite(unflattenedBody);
-                        if (checked.error) return refuse(400, checked.error);
+                        if (checked.errors) return await refuseValidation(checked.errors);
                         unflattenedBody = checked.body;
                         // POST only creates: refuse an id that exists (the body id is what db.save writes; ?id= is checked too)
                         for (const candidate of [bodyId, queryId]) {
                             if (candidate === undefined || candidate === '') continue;
-                            if (await db.exists(entity, candidate)) return refuse(409, 'A record with this id already exists (use PUT to overwrite)');
+                            if (await db.exists(entity, candidate)) return await refuse(409, 'duplicateId');
                         }
                         await db.save(entity, null, unflattenedBody);
                         if (capToCheck) this.getProtectionStats().nearCap(entity, capToCheck.count + 1, capToCheck.cap);
@@ -505,12 +544,9 @@ class EngineServer {
                         break;
                     }
                     case 'PUT': {
-                        if (badId(ownId(filters), ownId(req.body))) return refuse(400, 'id must be a string or a number');
+                        if (badId(ownId(filters), ownId(req.body))) return await refuse(400, 'badId');
                         const updateId = ownId(filters) || ownId(req.body);
-                        if (!updateId) {
-                            if (wantsHtml()) return this.redirectBack(req, res, 'ID required for update');
-                            return res.status(400).send('ID required for update');
-                        }
+                        if (!updateId) return await refuse(400, 'putNoId');
                         // PUT is a partial update (#123): submitted fields and the ones listed in data-t-fields but not submitted are rewritten
                         const marker = req.body['data-t-fields'];
                         const listed = [];
@@ -521,7 +557,7 @@ class EngineServer {
                             }
                         }
                         const checked = await validateWrite(unflattenedBody, { listed });
-                        if (checked.error) return refuse(400, checked.error);
+                        if (checked.errors) return await refuseValidation(checked.errors);
                         const existing = (await db.find(entity, { id: updateId }))[0] || {};
                         const merged = this.deepMerge(existing, checked.body);
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
@@ -539,10 +575,7 @@ class EngineServer {
                         // Refuse an unfiltered delete (it would wipe the whole entity); pagination/sort params are not filters.
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
                         const deleteFilters = Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k)));
-                        if (Object.keys(deleteFilters).length === 0) {
-                            if (wantsHtml()) return this.redirectBack(req, res, 'Filter required for delete');
-                            return res.status(400).send('Filter required for delete');
-                        }
+                        if (Object.keys(deleteFilters).length === 0) return await refuse(400, 'deleteNoFilter');
                         await db.remove(entity, deleteFilters);
                         res.redirect(redirect);
                         break;
@@ -552,8 +585,9 @@ class EngineServer {
                 }
             } catch (e) {
                 this.logger(`[Engine] Data Error: ${e.message}`);
-                if (wantsHtml()) return this.redirectBack(req, res, 'Internal Server Error');
-                res.status(500).json({ error: 'Internal Server Error' });
+                if (res.headersSent) return;
+                try { return await refuse(500, 'internal'); }
+                catch (e2) { this.logger(`[Engine] Data Error (answering): ${e2.message}`); res.status(500).json({ error: messages.refusal('en', 'internal') }); }
             }
         });
 
@@ -710,12 +744,34 @@ class EngineServer {
                         this.logger(`[Access] WARNING: ${reqPath} is protected (bracify-access); it is served without login in dev mode, production would ask for the administrator login.`);
                     }
 
+                    // The one-time flash of a refused form send (#120): any GET of a page that carries the cookie clears it and
+                    // takes the entry; it is applied only to the page it was made for. Assets, /bracify.js and /_sys/ never get here.
+                    let flashEntry = null;
+                    if (req.method === 'GET' && this.hasCookieName(req.headers.cookie, FLASH_COOKIE)) {
+                        res.append('Set-Cookie', this.flashCookie(req, '', 0));
+                        const entry = this.flash.take(auth.getCookie(req.headers.cookie, FLASH_COOKIE));
+                        if (entry && entry.path === req.path) flashEntry = entry;
+                    }
+
                     // Prepare Data
                     const _sysData = {
                         query: buildSysQuery(req),
                         params: req.params,
                         user: { role: user ? user.role : '' }
                     };
+                    if (flashEntry) {
+                        // _sys.errors: nested objects (meta.isbn -> { meta: { isbn } }), present only when there is an error.
+                        // _sys.__flash: the values for the forms (the engine fills them, templates cannot read the key).
+                        const nested = {};
+                        let any = false;
+                        for (const [name, message] of Object.entries(flashEntry.errors || {})) {
+                            if (name.split('.').some(p => PROTO_SEGMENTS.has(p))) continue;
+                            schemaScanner.setPath(nested, name, message);
+                            any = true;
+                        }
+                        if (any) _sysData.errors = nested;
+                        if (flashEntry.values) _sysData.__flash = { entity: flashEntry.entity, kind: flashEntry.kind, values: flashEntry.values };
+                    }
 
                     // Prepare full data context for SSR
                     const data = { _sys: _sysData };
@@ -771,9 +827,6 @@ class EngineServer {
                                     Object.defineProperty(results, '_total', { value: total, writable: true, configurable: true });
                                 }
                                 this.logger(`[Bracify] SSR Fetch: ${href} -> ${results ? (Array.isArray(results) ? results.length : 1) : 0} items`);
-                                if (results && results.length > 0) {
-                                    this.logger(`[Bracify] SSR Data Sample: ${JSON.stringify(results[0]).substring(0, 100)}...`);
-                                }
 
                                 // Unwrap single item if limit=1
                                 if (filters._limit === '1' && results && Array.isArray(results) && results.length === 1) {
@@ -811,7 +864,8 @@ class EngineServer {
                     }
                     // The state is one JSON element (read by the engine with JSON.parse, also from a fetched page on SPA navigation);
                     // the small script below publishes it as window._sys / window.__BRACIFY_DATA__ for page scripts.
-                    const stateJson = JSON.stringify({ sys: _sysData, data, totals })
+                    const { _sys: _omitSys, ...stateData } = data; // _sys travels once, as `sys`
+                    const stateJson = JSON.stringify({ sys: _sysData, data: stateData, totals })
                         .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
                     const stateScript = `<script type="application/json" id="__bracify_state__">${stateJson}</script>` +
                         `<script>(function () { var s = JSON.parse(document.getElementById('__bracify_state__').textContent); window._sys = s.sys; window.__BRACIFY_SSR__ = true; var d = window.__BRACIFY_DATA__ = s.data, t = s.totals; for (var k in t) if (d[k] && typeof d[k] === 'object') Object.defineProperty(d[k], '_total', { value: t[k], writable: true, configurable: true }); })();</script>`;
@@ -825,6 +879,7 @@ class EngineServer {
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
                     if (hasProtectedForm) res.set('Cache-Control', 'no-cache');
+                    if (flashEntry) res.set('Cache-Control', 'no-store');
                     if (protectedPage) res.set('Cache-Control', 'private, no-store');
                     res.send(processed);
                 } catch (e) {
@@ -929,6 +984,10 @@ class EngineServer {
             changed = true;
         }
         return changed;
+    }
+
+    hasCookieName(header, name) {
+        return typeof header === 'string' && header.split(';').some(part => part.slice(0, Math.max(part.indexOf('='), 0)).trim() === name && part.indexOf('=') >= 0);
     }
 
     // Whether a data-t-access="public" form of the project opens this kind of write (POST / PUT / DELETE) for the entity.
@@ -1042,7 +1101,8 @@ class EngineServer {
     // Resolve a user-supplied redirect target to a same-origin root-relative path (never an open redirect).
     // Relative values resolve against the same-origin Referer (the page holding the form), else the site root.
     // Invalid / foreign values fall back to the same-origin Referer, then null.
-    safeRedirectTarget(req, value) {
+    // opts.noReferer: resolve as if the request had no Referer (a refusal that must not go back to a /_sys/ page, #120)
+    safeRedirectTarget(req, value, opts = {}) {
         // Compare host[:port] in URL-normalized form (case, default ports, IPv6 brackets). The scheme is deliberately not
         // compared: only a root-relative path is ever returned, and behind a TLS-terminating proxy req.protocol is 'http'
         // while the browser's Referer / absolute target is 'https'.
@@ -1054,7 +1114,7 @@ class EngineServer {
             return (u.pathname + u.search + u.hash).replace(/^\/{2,}/, '/');
         };
         const parse = (v, b) => { try { return new URL(v, b); } catch { return null; } };
-        const referer = req.header('Referer');
+        const referer = opts.noReferer ? undefined : req.header('Referer');
         const refUrl = typeof referer === 'string' && referer ? parse(referer, origin) : null;
         const refPath = refUrl ? toPath(refUrl) : null;
         if (typeof value === 'string' && value && !/[\x00-\x1f\x7f\\]/.test(value)) {
@@ -1063,6 +1123,76 @@ class EngineServer {
             if (p) return p;
         }
         return refPath;
+    }
+
+    // Where a refused Data API form send goes back to (#120): the page it came from (a same-origin Referer outside /_sys/),
+    // else data-t-redirect. null when there is nowhere to go (the caller answers as JSON).
+    formPageTarget(req) {
+        const ref = this.safeRedirectTarget(req, undefined);
+        if (ref) {
+            let pathname = ref.split(/[?#]/)[0];
+            try { pathname = decodeURIComponent(pathname); } catch (e) { /* keep the raw path */ }
+            if (!/^\/_sys(?:\/|$)/i.test(pathname)) return { path: ref, viaReferer: true };
+        }
+        const given = (req.body || {})['data-t-redirect'];
+        const path = this.safeRedirectTarget(req, given, { noReferer: true }) || (given ? '/' : null);
+        return path ? { path, viaReferer: false } : null;
+    }
+
+    // The language, labels and messages of the form a refusal belongs to (#120): among the forms writing this entity with this
+    // kind (POST / PUT / DELETE), the one on the Referer's page, else the first one; English and the field names without any.
+    // `never`: names that are a password or file field in any form of the entity (their values are never kept).
+    async refusalContext(entity, kind, req) {
+        let forms = [];
+        try {
+            const schema = await this.getWriteSchema();
+            forms = (schema.allForms && schema.allForms.get(entity)) || [];
+        } catch (e) { /* no scan: English, field names */ }
+        const ofKind = forms.filter(f => f.kind === kind);
+        const pool = ofKind.length ? ofKind : forms;
+        let refPage = null;
+        const ref = this.safeRedirectTarget(req, undefined);
+        if (ref) {
+            try { refPage = decodeURIComponent(ref.split(/[?#]/)[0]); } catch (e) { refPage = ref.split(/[?#]/)[0]; }
+            if (refPage === '/') refPage = '/index.html';
+        }
+        const chosen = (refPage && pool.find(f => f.page === refPage)) || pool[0] || null;
+        // First path segments of every password / file control of any form of the entity (a.b, c[d] -> a, c): whatever sits
+        // under such a key is never kept. Without a known form nothing is kept (fail closed).
+        const never = new Set();
+        for (const f of forms) for (const name of f.secret || []) never.add(name.split(/[.[]/)[0]);
+        return {
+            known: forms.length > 0,
+            lang: chosen ? messages.lang(chosen.lang) : 'en',
+            labels: chosen ? chosen.labels : Object.create(null),
+            messages: chosen ? chosen.messages : Object.create(null),
+            // The field order of the form, so the summary reads like the form does
+            order: chosen ? Array.from(chosen.fields.keys()) : [],
+            never
+        };
+    }
+
+    // Puts the submitted values and the per-field errors of a refused form send into the one-time store (#120).
+    // Returns the id for the cookie, or null when there is nothing to keep (no values left and no errors).
+    keepFlash(req, entity, kind, target, errors, ctx) {
+        const values = Object.create(null);
+        let count = 0;
+        for (const [name, value] of Object.entries(req.body || {})) {
+            const parts = name.split(/[.[]/);
+            if (!ctx.known || parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p)) || ctx.never.has(parts[0])) continue;
+            values[name] = value;
+            count++;
+        }
+        const hasErrors = !!errors && Object.keys(errors).length > 0;
+        if (!count && !hasErrors) return null;
+        let pathname;
+        try { pathname = new URL(target, 'http://bracify-internal.local').pathname; } catch (e) { return null; }
+        return this.flash.put({ path: pathname, entity, kind, values: count ? { ...values } : null, errors: hasErrors ? { ...errors } : {} });
+    }
+
+    // The Set-Cookie value of the one-time key (maxAge 0 clears it)
+    flashCookie(req, id, maxAge) {
+        return `${FLASH_COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}` + (req.secure ? '; Secure' : '');
     }
 
     // 303 back to data-t-redirect / Referer (with ?error=... on failure)
@@ -1084,7 +1214,7 @@ class EngineServer {
         let url = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
         const hash = hashIdx >= 0 ? base.slice(hashIdx) : '';
         url = url.replace(/([?&])error=[^&]*&?/, '$1').replace(/[?&]$/, '');
-        url += (url.includes('?') ? '&' : '?') + 'error=' + encodeURIComponent(String(error).slice(0, 300));
+        url += (url.includes('?') ? '&' : '?') + 'error=' + encodeURIComponent(Array.from(String(error)).slice(0, 300).join(''));
         return url + hash;
     }
 

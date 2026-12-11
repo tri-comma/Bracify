@@ -143,7 +143,8 @@ const factory = function () {
             if (value === undefined || value === null) break;
 
             // Security: Prevent accessing prototype properties
-            if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+            // __flash (#120) is the internal carrier of the restored form values: a template can never read it
+            if (key === '__proto__' || key === 'constructor' || key === 'prototype' || key === '__flash') {
                 value = undefined;
                 break;
             }
@@ -890,13 +891,78 @@ const factory = function () {
         }
     }
 
+    // --- Restored form values after a refused send (#120) ---
+    // data._sys.__flash = { entity, kind, values }: the values of the refused send, put back into the forms of the same
+    // entity and kind ahead of data-t-scope data and the URL parameters. Never filled: password / file controls and
+    // engine-owned (data-t-*) names.
+    const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    // Controls the flash was applied to: a later pass must not overwrite what the visitor typed since
+    const flashApplied = new WeakSet();
+
+    // The kind ('POST' | 'PUT' | null) and entity of a form that writes to the Data API
+    function dataFormTarget(form) {
+        const action = String(form.getAttribute('action') || '');
+        const m = action.match(/_sys\/data\/([A-Za-z0-9_-]+)\.json(?:\?([^#]*))?(?:#.*)?$/);
+        if (!m) return null;
+        const override = ((m[2] || '').match(/(?:^|&)_method=([A-Za-z]+)(?:&|$)/) || [])[1];
+        const o = override ? override.toUpperCase() : '';
+        const method = String(form.getAttribute('method') || '').toLowerCase();
+        if (o === 'DELETE') return null;
+        if (o === 'PUT' || method === 'put') return { entity: m[1], kind: 'PUT' };
+        if (method === 'post') return { entity: m[1], kind: 'POST' };
+        return null;
+    }
+
+    // The flash values that apply to this control, or null
+    function flashValuesFor(el, data) {
+        const flash = data && data._sys && data._sys.__flash;
+        if (!flash || typeof flash !== 'object' || !flash.values || typeof flash.values !== 'object') return null;
+        let form = el.closest ? el.closest('form') : null;
+        const owner = el.getAttribute('form');
+        if (owner && el.ownerDocument) form = el.ownerDocument.getElementById(owner) || form;
+        if (!form) return null;
+        const target = dataFormTarget(form);
+        return target && target.entity === flash.entity && target.kind === flash.kind ? flash.values : null;
+    }
+
+    // Applies the flash to a control. Returns { done: true } when the control is settled, { val } for a value to bind
+    // through the common path, or null to leave the control to the normal binding.
+    function applyFlash(el, name, values) {
+        const type = el.tagName === 'INPUT' ? String(el.getAttribute('type') || 'text').toLowerCase() : '';
+        if (type === 'password' || type === 'file' || type === 'submit' || type === 'button' || type === 'reset' || type === 'image') return null;
+        if (name.indexOf('data-t-') === 0 || name === '_method') return null;
+        const present = hasOwn(values, name);
+        const raw = present ? values[name] : undefined;
+        const list = Array.isArray(raw) ? raw : (raw === undefined || raw === null ? [] : [raw]);
+        if (type === 'checkbox' || type === 'radio') {
+            const own = el.hasAttribute('value') ? el.getAttribute('value') : 'on';
+            const on = list.some(v => typeof v !== 'object' && String(v) === own);
+            el.checked = on;
+            if (on) el.setAttribute('checked', 'checked'); else el.removeAttribute('checked');
+            return { done: true };
+        }
+        if (!present || raw === null || typeof raw === 'object' && !Array.isArray(raw)) return null;
+        if (el.tagName === 'SELECT' && el.hasAttribute('multiple')) {
+            const picked = list.map(String);
+            el.querySelectorAll('option').forEach(opt => {
+                const v = opt.hasAttribute('value') ? opt.getAttribute('value') : opt.textContent;
+                if (picked.includes(v)) { opt.selected = true; opt.setAttribute('selected', ''); }
+                else { opt.selected = false; opt.removeAttribute('selected'); }
+            });
+            return { done: true };
+        }
+        const last = list.length ? list[list.length - 1] : '';
+        if (typeof last === 'object') return null;
+        return { val: last };
+    }
+
     function applyAutoBindings(el, data, engine, config) {
         const tagName = el.tagName;
         const name = el.getAttribute('name');
 
         // Debugging for hydration mystery
         if (engine && engine.logger && (tagName === 'INPUT' || tagName === 'SELECT' || tagName === 'TEXTAREA')) {
-            engine.logger(`[Engine] applyAutoBindings: name="${name}" inScope=${config?.inScope} requireScope=${config?.requireScope} currentVal="${el.value}"`);
+            engine.logger(`[Engine] applyAutoBindings: name="${name}" inScope=${config?.inScope} requireScope=${config?.requireScope}`);
         }
 
         if (!name || !['INPUT', 'SELECT', 'TEXTAREA'].includes(tagName)) return;
@@ -909,7 +975,16 @@ const factory = function () {
         // data context (global data could collide with its name).
         const strictOutOfScope = !!(config && config.requireScope && !config.inScope);
         let fromQuery = false;
-        let val = strictOutOfScope ? undefined : getNestedValue(data, name, false, true); // form auto-binding never follows relations
+        let flashed = false;
+        let val;
+        // The values of a refused send come first (#120), ahead of scope data and the URL parameters
+        if (flashApplied.has(el)) return;
+        const flashValues = flashValuesFor(el, data);
+        if (flashValues) flashApplied.add(el);
+        const hit = flashValues ? applyFlash(el, name, flashValues) : null;
+        if (hit && hit.done) return;
+        if (hit) { val = hit.val; flashed = true; }
+        else val = strictOutOfScope ? undefined : getNestedValue(data, name, false, true); // form auto-binding never follows relations
         // _sys.query fallback (Issue #47): SSR fills scope-less controls from it, so CSR/local rendering does too.
         // Not when hydrating SSR output (window.__BRACIFY_SSR__, set by the server's state script): the server already
         // applied it, and data-t-scope is stripped from SSR output, so a scoped control would look scope-less here and
@@ -917,14 +992,14 @@ const factory = function () {
         const hydratingSsr = strictOutOfScope && typeof window !== 'undefined' && window.__BRACIFY_SSR__ === true;
         // data-t-bound: set by the CLI build via the markBound option on controls bound from data; like SSR output, they skip the query fallback.
         const builtBound = el.hasAttribute('data-t-bound');
-        if (val === undefined && !hydratingSsr && !builtBound && data._sys && data._sys.query) {
+        if (val === undefined && !flashed && !hydratingSsr && !builtBound && data._sys && data._sys.query) {
             if (Object.prototype.hasOwnProperty.call(data._sys.query, name)) { val = data._sys.query[name]; fromQuery = true; }
-            if (engine && engine.logger) engine.logger(`[Engine] Query Fallback: name="${name}" val="${val}"`);
+            if (engine && engine.logger) engine.logger(`[Engine] Query Fallback: name="${name}"`);
         }
         // Mark data-bound controls (null included, as SSR hydration keeps them). fromQuery only guards a build that carries a query.
         if (config && config.markBound && val !== undefined && !fromQuery) el.setAttribute('data-t-bound', '');
         if (val !== undefined && val !== null) {
-            if (engine && engine.logger) engine.logger(`[Engine] BINDING: name="${name}" val="${val}"`);
+            if (engine && engine.logger) engine.logger(`[Engine] BINDING: name="${name}"`);
             // Property gets the raw value; the attribute gets the escaped form (unescaped by unescapeNodes on the client).
             const escVal = escapeBound(val);
             const doneAttrs = hydratedAttrs.get(el);
@@ -1259,6 +1334,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
         const engine = new BracifyLib.Engine(options);
         await engine.processElement(document.body, { ...data, _sys: window._sys }, { requireScope: true, ...processOptions });
+        // The restored values were applied once (#120): drop them so nothing can re-apply them over later edits
+        if (window._sys && window._sys.__flash) delete window._sys.__flash;
 
         // Final unescape
         unescapeNodes(document.body);
@@ -1638,6 +1715,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             if (!window._sys) window._sys = { query: {}, params: {} };
             // Replace the query object entirely to ensure all observers see it
             window._sys.query = newQuery;
+            // The errors and restored values (#120) belong to the page the server just rendered, never to the previous one
+            const fresh = (ssrState && ssrState.sys) || {};
+            if (fresh.errors) window._sys.errors = fresh.errors; else delete window._sys.errors;
+            if (fresh.__flash) window._sys.__flash = fresh.__flash; else delete window._sys.__flash;
         } catch (e) { }
 
         window.scrollTo(0, 0);

@@ -270,8 +270,9 @@ By using this method, the Bracify template engine and standard browser JavaScrip
 If a `name` attribute is specified for `input`, `select`, or `textarea` elements, `Bracify` automatically binds (displays) the value from the appropriate data source. Users do not need to manually specify `value` or placeholders.
 
 - **Priority for Automatic Binding**:
-    1. **Current data context**: Sets the value from the properties of data specified by `data-t-scope`, etc.
-    2. **URL Parameters (`_sys.query`)**: If there is an item with the same name as `name` in the page URL's query parameters, that value is set. If a parameter is repeated (`?tag=a&tag=b`), the last value is used (in both SSR and CSR).
+    1. **Values of a refused send**: after a form send is refused and the visitor comes back, the values sent are filled in, the first time only (not `type="password"` or `type="file"`; [showing input errors](data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
+    2. **Current data context**: Sets the value from the properties of data specified by `data-t-scope`, etc.
+    3. **URL Parameters (`_sys.query`)**: If there is an item with the same name as `name` in the page URL's query parameters, that value is set. If a parameter is repeated (`?tag=a&tag=b`), the last value is used (in both SSR and CSR).
 
 - **Specifying Data with `data-t-scope`**:
     By writing `data-t-scope="article"` on a container element (`div`, `form`, etc.), you can specify the "default data source" within that element. As a result, the internal `name="title"` will automatically refer to `article.title`.
@@ -370,8 +371,19 @@ Specifies the transition destination URL after a process (such as form submissio
 
 - **Specification**: Specify the relative or absolute path of the destination.
 - **Target Tag**: `form` tag.
-- **Operation**: After the server completes the process, it redirects with a 302 status to the specified path. If not specified, it reloads the current page.
+- **Operation**: After the server completes the process, it redirects with a 302 status to the specified path. If not specified, it reloads the current page. It is not used when a send is refused (an input error and so on): the visitor goes back to the page the form was sent from (it is used only when there is no `Referer`).
 - **Destination rules**: Relative paths are resolved against the page containing the form. Only same-origin destinations are allowed; anything else falls back to the form page, or `/`.
+
+### `data-t-message`
+
+Sets the sentence shown when the server-side validation of a field fails.
+
+- **Target tags**: `input`, `select`, `textarea`.
+- **Operation**: for any violation on that field, this sentence is used instead of Bracify's default one (in both `{_sys.errors.<field>}` and `{_sys.query.error}`).
+
+```html
+<input name="tel" pattern="[0-9-]+" data-t-message="Use digits and hyphens for the phone number.">
+```
 
 ## Forms and Data Saving (Postback)
 
@@ -382,6 +394,6 @@ You can create and update data using standard `<form>` tags. Bracify works with 
 - **Redirect (PRG Pattern)**: Once saved on the server, it automatically redirects to the URL specified by `data-t-redirect` or the original page. This prevents "form resubmission" and allows for safe navigation.
 - **Data Binding (Initial values)**: By specifying `data-t-scope` on the `<form>` tag, you can set existing data as default values for input fields.
 - **Input Items**: The `name` attribute of `<input>` and `<textarea>` becomes the data item name (property).
-- **Server-side validation**: the constraints written in the form (`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / `type="email"` / `type="date"` / `select` and `radio` options) are also enforced on the server (see "[Server-side validation](data-api.md#server-side-validation)" under the [form handler](data-api.md#data-saving-processing-form-handler)). On failure nothing is saved and the user is sent back to `data-t-redirect` (or the originating page) with `?error=message`; show it with `{_sys.query.error}`.
+- **Server-side validation**: the constraints written in the form (`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / `type="email"` / `type="date"` / `select` and `radio` options) are also enforced on the server (see "[Server-side validation](data-api.md#server-side-validation)" under the [form handler](data-api.md#data-saving-processing-form-handler)). On failure nothing is saved and the user is sent back to the page the form was sent from with `?error=message`, with the input kept; show the messages with `{_sys.query.error}` (all of them) and `{_sys.errors.<field>}` (per field) ([showing input errors](data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
 - **Who can write (production mode)**: in production mode, writes are refused unless you are logged in as the administrator. Add `data-t-access="public"` to forms that anyone may send, such as a contact form (`<form method="POST" action="/_sys/data/contacts.json" data-t-access="public">`; see [Admin login and write protection](auth.md#forms-anyone-can-send-data-t-accesspublic)).
 - **Server mode only**: Data is saved only on the server (SSR). Local Development Mode (`file://`) has no write mechanism, so `POST` / `PUT` / `DELETE` forms are not saved (support is under consideration in [#56](https://github.com/tri-comma/Bracify/issues/56)).

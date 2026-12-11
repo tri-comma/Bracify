@@ -178,3 +178,74 @@ test('scaffolded forms submit successfully when the project is served (#133)', a
         }
     });
 });
+
+// Issue #120: a refused send of a scaffolded form comes back to the form with the input kept and the messages shown.
+// The Studio scaffold's labels are the field names, the page is <html lang="en">: "title must be at most 80 characters."
+const T81 = 'x'.repeat(81);
+const flashHeaders = (res) => {
+    const c = (res.headers.getSetCookie ? res.headers.getSetCookie() : []).find(x => /^bracify_flash=/.test(x));
+    return c ? { Cookie: c.split(';')[0] } : {};
+};
+const errorTexts = (doc) => Array.from(doc.querySelectorAll('p.error')).map(p => p.textContent.replace(/\s+/g, ' ').trim());
+
+test('a refused send of the scaffolded create form comes back with the values and the messages (#120)', async () => {
+    const forms = await formsOf('/posts/edit.html');
+    const form = forms[0];
+    const countBefore = (await userRecords('posts')).length;
+    const res = await submit(form, { title: T81, rank: '9' });
+    assert.strictEqual(res.status, 303);
+    const location = res.headers.get('location');
+    assert.ok(location.startsWith('/posts/edit.html?error='), `back to the form page, not to data-t-redirect: ${location}`);
+    assert.strictEqual((await userRecords('posts')).length, countBefore, 'nothing was saved');
+    const headers = flashHeaders(res);
+    assert.ok(headers.Cookie, 'the input is kept');
+
+    const back = await fetch(userBase + location, { headers });
+    assert.strictEqual(back.status, 200);
+    const doc = new JSDOM(await back.text()).window.document;
+    const f = doc.querySelector('form');
+    assert.strictEqual(f.querySelector('[name=title]').value, T81, 'the title is kept');
+    assert.strictEqual(f.querySelector('[name=rank]').value, '9', 'the other fields are kept');
+    const texts = errorTexts(doc);
+    assert.ok(texts.filter(t => t === 'title must be at most 80 characters.').length >= 2, 'the summary and the field message: ' + JSON.stringify(texts));
+    // The message sits next to its field
+    const label = doc.querySelector('label[for="f-title"]');
+    assert.ok(label && f.querySelector('#f-title') === f.querySelector('[name=title]'), 'the label is linked to the control');
+    // The values are not in the URL
+    assert.ok(!decodeURIComponent(location).includes(T81));
+});
+
+test('a refused send of the scaffolded edit form (PUT) comes back to edit.html?id= with its values over the record (#120)', async () => {
+    const forms = await formsOf('/posts/edit.html?id=p1');
+    const form = forms[0];
+    const before = (await userRecords('posts')).find(r => r.id === 'p1');
+    const res = await submit(form, { title: T81, rank: '5' });
+    assert.strictEqual(res.status, 303);
+    const location = res.headers.get('location');
+    assert.ok(location.startsWith('/posts/edit.html?id=p1&error='), location);
+    assert.strictEqual((await userRecords('posts')).find(r => r.id === 'p1').title, before.title, 'nothing was saved');
+
+    const back = await fetch(userBase + location, { headers: flashHeaders(res) });
+    const doc = new JSDOM(await back.text()).window.document;
+    const f = doc.querySelector('form');
+    assert.strictEqual(f.querySelector('[name=title]').value, T81, 'the sent title, not the saved one');
+    assert.strictEqual(f.querySelector('[name=rank]').value, '5');
+    assert.strictEqual(f.querySelector('[name=id]').value, 'p1');
+    assert.ok(errorTexts(doc).filter(t => /title must be at most 80 characters\./.test(t)).length >= 2);
+});
+
+test('the scaffolded edit page has one linked label and id per control once rendered (#120)', async () => {
+    for (const p of ['/posts/edit.html', '/posts/edit.html?id=p1']) {
+        const [form] = await formsOf(p);
+        const res = await fetch(userBase + p);
+        const doc = new JSDOM(await res.text()).window.document;
+        const f = doc.querySelector('form');
+        for (const name of ['title', 'rank']) {
+            const c = f.querySelector(`[name="${name}"]`);
+            assert.strictEqual(c.getAttribute('id'), `f-${name}`, `${p}: id of ${name}`);
+            assert.strictEqual(doc.querySelectorAll(`#f-${name}`).length, 1, `${p}: ids are unique on the rendered page`);
+            assert.strictEqual(doc.querySelectorAll(`label[for="f-${name}"]`).length, 1, `${p}: one label for ${name}`);
+        }
+        assert.ok(form, 'form found');
+    }
+});

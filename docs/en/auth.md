@@ -87,6 +87,7 @@ Writes opened with `data-t-access="public"` (sends by someone not logged in as t
 
 - Behind a reverse proxy, the client address follows [`BRACIFY_TRUST_PROXY`](./deployment.md#starting-server-mode) (set automatically on sites published from Studio). People who share one IP address, such as at a company or school, share the rate limit.
 - The rate-limit state is kept in memory and is lost when the server restarts.
+- The refusal messages follow the `<html lang>` of the form's page (Japanese or English), and the visitor goes back to the form's page with the input kept ([showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
 - The time value is signed with the same key as the login state (`session.key`). A form shown again after an input error, or a reloaded page, gets a new value.
 - Sends from your own JavaScript, or forms that do not go through SSR, have no `data-t-ts` and are refused.
 
