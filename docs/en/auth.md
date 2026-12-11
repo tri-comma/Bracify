@@ -19,10 +19,10 @@ Open the project in Studio, enter the password under "Admin password" on "Settin
 
 - The password is stored in `_sys/settings.json` as a hash (scrypt); the original value is not stored. The settings screen only shows whether a password is set.
 - Saving with the field empty keeps the current password. To remove it, tick "Remove the admin password" and save.
-- Use at least 8 characters (shorter ones cannot be saved).
+- Use 8 to 1024 characters (other lengths cannot be saved).
 - Changing or removing the password logs out every administrator who is logged in.
 - When you publish from Studio, it is sent to the server with the settings file.
-- The environment variable `BRACIFY_ADMIN_PASSWORD` takes precedence when set (an override for engineers). A value shorter than 8 characters is not used, and a warning is logged.
+- The environment variable `BRACIFY_ADMIN_PASSWORD` takes precedence when set (an override for engineers). A value shorter than 8 or longer than 1024 characters is not used, and a warning is logged.
 
 ## Logging in and out
 
@@ -54,6 +54,8 @@ The login screen and the logout button are ordinary forms.
 - **Login state**: kept for 7 days in a signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS).
   - The server creates the signing key itself and stores it as `session.key` in the data folder (`_sys`, or `BRACIFY_DATA_DIR`).
   - You never need to handle it: `_sys` cannot be read from outside, and the key is not sent to the server when publishing.
+  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` in the same folder, if there is none, so the key is not committed when the project is kept in git.
+- **What logging out covers**: logging out removes the cookie in that browser. To end the logins in every other browser and device too, change the admin password.
 
 ## Forms anyone can send (`data-t-access="public"`)
 

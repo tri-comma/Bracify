@@ -34,7 +34,7 @@ When the settings screen saves, it keeps entries Bracify does not know.
 | Preview server port | Port field on the project screen | First free port from 3000 | None (second argument of `engine/start.cjs`) | Implemented |
 | Cap on `_limit` ([system variables](./system-variables.md)) | "Max `_limit`" on the settings screen (`maxLimit`; `0` removes the cap) | 1000 (fetches without `_limit` are not capped) | `BRACIFY_MAX_LIMIT` (`0` removes the cap) | Implemented |
 | Publish target (server address, port, user name, domain) | The Publish screen ([Publishing from Studio](./deployment.md#publishing-from-studio)) | None | None | Implemented (stored in Studio's own data, not in the project; passwords are not stored) |
-| Admin password ([admin login](./auth.md)) | "Admin password" on the settings screen (stored as a hash in `adminPasswordHash`; saving it empty keeps the current value, "Remove the admin password" removes it; at least 8 characters) | None (in production mode, protected writes are refused and nobody can log in) | `BRACIFY_ADMIN_PASSWORD` (at least 8 characters) | Implemented |
+| Admin password ([admin login](./auth.md)) | "Admin password" on the settings screen (stored as a hash in `adminPasswordHash`; saving it empty keeps the current value, "Remove the admin password" removes it; 8 to 1024 characters) | None (in production mode, protected writes are refused and nobody can log in) | `BRACIFY_ADMIN_PASSWORD` (8 to 1024 characters) | Implemented |
 
 ## Runtime settings (users never touch them)
 
