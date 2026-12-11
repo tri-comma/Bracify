@@ -38,6 +38,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   admin-only inbox page generated from the Studio Data screen; optional email notification and `data-t-autoreply`
   through a mail account set on the Studio settings screen (Gmail and iCloud choices, a test mail button; the password
   is kept in `_sys/secrets.json`); an advanced webhook (`webhookUrl` / `BRACIFY_WEBHOOK_URL`).
+- File uploads from forms (#107): `<input type="file">` with `enctype="multipart/form-data"` stores `{url, name, size,
+  type}`; `accept`, `required` and a size limit (Studio settings, default 5 MB) are checked against the content; files
+  are served at `/_sys/files/<id>` with safe headers, and files visitors send through public forms are admin-only.
 
 ### 日本語
 
@@ -68,6 +71,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   管理者だけが見られる受信一覧のページを Studio の Data 画面から作れます。Studio の設定画面でメールのアカウント（Gmail・
   iCloud の選択肢とテストのメール。パスワードは `_sys/secrets.json` に保存）を設定すると、メール通知と `data-t-autoreply` の
   自動返信を送ります。上級者向けの Webhook（`webhookUrl` / `BRACIFY_WEBHOOK_URL`）もあります。
+- フォームからのファイルのアップロード（#107）: `enctype="multipart/form-data"` のフォームの `<input type="file">` で `{url, name, size,
+  type}` を保存します。`accept`・`required`・大きさの上限（Studio の設定画面。既定 5 MB）を中身で確かめ、`/_sys/files/<id>` で
+  安全なヘッダーを付けて配信します。誰でも送れるフォームから訪問者が送ったファイルは、管理者だけが見られます。
 
 ## [0.2.0] - 2026-10-30
 

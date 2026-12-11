@@ -83,7 +83,7 @@ Writes opened with `data-t-access="public"` (sends by someone not logged in as t
 | Honeypot | SSR adds an input hidden from people (`data-t-hp`) to public forms. A value in it marks the send as a bot | Nothing is saved, and the redirect is the same as on success (so bots do not notice) |
 | Time before sending | SSR adds a signed value with the time the page was shown (`data-t-ts`) to public forms. Sends within 2 seconds of showing the page, and sends more than 24 hours later, are refused | Nothing is saved. A form gets `?error=` (within 2 seconds: "Please send the form again."; missing, invalid or older than 24 hours: "Please reload the page and send the form again."), anything else gets 400 |
 | Record cap | Public creates (`POST`) are refused once the entity has reached the cap (default 10,000 records) | Nothing is saved. A form gets `?error=` ("This form is not accepting submissions right now."), anything else gets 429 |
-| Body size | A public write's body is at most 32 KB with at most 100 fields (fixed) | 413 / `?error=` |
+| Body size | A public write's body is at most 32 KB with at most 100 fields (fixed; files sent with it are not counted and fall under the [file upload](./files.md#validation) limit) | 413 / `?error=` |
 
 - Behind a reverse proxy, the client address follows [`BRACIFY_TRUST_PROXY`](./deployment.md#starting-server-mode) (set automatically on sites published from Studio). People who share one IP address, such as at a company or school, share the rate limit.
 - The rate-limit state is kept in memory and is lost when the server restarts.

@@ -151,6 +151,7 @@ Values of a `POST` / `PUT` that pass validation are converted to the type of the
 | A single `checkbox` | `true` if submitted (whatever its `value`), `false` if not | Booleans are kept. Strings are limited to `"true"`, `"on"`, the checkbox's own `value` (all `true`) and `"false"` (`false`), case-insensitive (the declared `value` is matched case-sensitively); any other string (`"no"`, `"0"` ...) or a number is rejected. A required checkbox does not accept `false`. An empty string counts as not submitted |
 | A `checkbox` group (same name, several boxes) and `<select multiple>` | Always an array of strings (`["x"]` even for one value); nothing selected omits the field | An array of strings (a single string is wrapped into an array) |
 | `text`, `textarea`, `email`, `select`, `radio`, `date` ... | Left as the string | Strings only; numbers and booleans are rejected (`false` / `0` can no longer satisfy `required`). `radio`, `select` and `hidden` also accept finite numbers, stored as given (for relation ids such as `author_id: 1`); booleans are rejected |
+| `type="file"` | With `multipart/form-data`, an object `{ "url", "name", "size", "type" }` ([file uploads](./files.md)). A send without that `enctype` is refused | Ignored (the current value stays; files cannot be sent as JSON) |
 
 - **When an unchecked box becomes `false`**: for `POST` (create), only if **every** write form of the entity contains that `checkbox`. If any form lacks it, an unsubmitted field is not stored (so that form's data is not clobbered). For `PUT` (update), a `checkbox` in the submitting form's `data-t-fields` list becomes `false` when it is unchecked (see [Partial update](#partial-update-put)).
 - **Left unconverted**: fields whose kind differs between forms (e.g. `type="number"` in one form, `type="text"` in another), fields no form declares, `id` (always a string), and entities without a write form are stored as submitted.
@@ -158,7 +159,7 @@ Values of a `POST` / `PUT` that pass validation are converted to the type of the
 - `NaN` / `Infinity` are never stored. When validation or the type check fails, nothing is stored.
 - **Existing data is not migrated**: values already stored as strings (`"9"`, `"on"`) stay as they are and keep sorting and comparing as text until the record is saved again.
 
-> **About the File API**: The file management endpoints described in earlier versions (GET/POST/PUT/DELETE on `/_sys/file/{filename}.{ext}`) are **not implemented**. Place static files such as images inside the project and reference them by normal URLs (e.g. `/images/logo.png`).
+> **About files**: files sent from forms (`<input type="file">`, `multipart/form-data`) are saved as described in [file uploads](./files.md). The file management endpoints described in earlier versions (GET/POST/PUT/DELETE on `/_sys/file/{filename}.{ext}`) are **not implemented**. Place static files such as images inside the project and reference them by normal URLs (e.g. `/images/logo.png`).
 
 ## Filtering Data
 
