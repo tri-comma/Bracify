@@ -55,7 +55,7 @@ const createDb = (file) => new Promise((resolve, reject) => {
 });
 
 let projN = 0;
-const makeProject = async ({ withDb = true } = {}) => {
+const makeProject = async ({ withDb = true, secrets = false } = {}) => {
     const dir = path.join(tmpRoot, `proj${projN++}`);
     const w = (rel, content = 'x') => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
     w('index.html', '<html><body>hi</body></html>');
@@ -67,6 +67,8 @@ const makeProject = async ({ withDb = true } = {}) => {
     w('node_modules/m/index.js', 'module.exports=1');
     w('sub/node_modules/m/index.js', 'module.exports=1');
     w('_sys/settings.json', '{"version":1}');
+    // #108: the mail password travels with the settings (the server needs it to send mail); only when the file exists
+    if (secrets) w('_sys/secrets.json', '{"version":1,"smtpPassword":"MAILPASSWORDMARKER-5d1e"}');
     w('_sys/data/items.json', '[{"id":"a"}]');
     w('_sys/data/notes.json', '[]');
     w('_sys/other.txt', 'not part of the site');
@@ -663,4 +665,37 @@ test('#124 publish: the protection read leaks no secret and the connection is st
     const blob = r.logs.join('\n') + JSON.stringify(r.result) + allText(r.fake);
     for (const s of SECRETS) assert.ok(!blob.includes(s), `leaked: ${s}`);
     assert.ok(r.fake.conns.every(c => c.closed));
+});
+
+// #108: _sys/secrets.json (the mail password) is published with _sys/settings.json, and only when it exists
+test('#108 publish sends _sys/secrets.json when the project has one', async (t) => {
+    const r = await run({ project: await makeProject({ secrets: true }) });
+    assert.ifError(r.error);
+    await t.test('it is uploaded with the other project files', () => {
+        assert.deepStrictEqual(appUploads(r.fake, 'p1'), [...EXPECTED_APP_FILES, '_sys/secrets.json'].sort());
+    });
+    await t.test('nothing else under _sys is added (the database, other files and dot files stay out)', () => {
+        const up = appUploads(r.fake, 'p1');
+        for (const bad of ['_sys/other.txt', '_sys/data.db', '_sys/data.db-wal', '_sys/data.db-shm', '_sys/.gitignore', '_sys/session.key', '_sys/protection.json']) assert.ok(!up.includes(bad), bad);
+    });
+    await t.test('the password is not written into the log of the publish', () => {
+        assert.ok(!r.logs.join('\n').includes('MAILPASSWORDMARKER'));
+    });
+});
+
+test('#108 publish without _sys/secrets.json uploads no such file', async () => {
+    const r = await run({ project: await makeProject() });
+    assert.ifError(r.error);
+    assert.deepStrictEqual(appUploads(r.fake, 'p1'), EXPECTED_APP_FILES);
+    assert.ok(!appUploads(r.fake, 'p1').includes('_sys/secrets.json'));
+});
+
+test('#108 a folder named secrets.json is not sent as a file', async () => {
+    const project = await makeProject();
+    fs.mkdirSync(path.join(project, '_sys', 'secrets.json'), { recursive: true });
+    fs.writeFileSync(path.join(project, '_sys', 'secrets.json', 'x.txt'), 'x');
+    const r = await run({ project });
+    assert.ifError(r.error);
+    const up = appUploads(r.fake, 'p1');
+    assert.ok(!up.includes('_sys/secrets.json') && !up.includes('_sys/secrets.json/x.txt'), 'only a file counts');
 });

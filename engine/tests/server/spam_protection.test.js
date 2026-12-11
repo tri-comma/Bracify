@@ -463,7 +463,14 @@ test('#124 rate limit: the default is 5 a minute per client; the 6th is refused 
     });
 });
 
+// The send limiter counts in fixed clock minutes: a test that counts sends within "one minute" must not start in the last seconds of one
+const startOfFreshMinute = async (marginMs = 8000) => {
+    const left = 60000 - (Date.now() % 60000);
+    if (left < marginMs) await sleep(left + 50);
+};
+
 test('#124 rate limit: a change of publicPerMinute in the settings takes effect (up and down)', async () => {
+    await startOfFreshMinute();
     await withServer({ settings: null, trustProxy: true }, async ({ base, dir }) => {
         const tok = await fetchToken(base, '/contact.html');
         const h = { 'X-Forwarded-For': '198.51.100.20' };

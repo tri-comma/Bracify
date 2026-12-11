@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const UserError = require('./user-error.cjs');
 const auth = require('./auth.cjs');
+const SYS_GITIGNORE = require('./sys-gitignore.cjs');
+const { isValidAddress, missingMailSetting } = require('./notify.cjs');
 
 // Project settings (Issue #118): <project>/_sys/settings.json, edited from the Studio settings screen.
 // Priority per setting: valid environment variable > valid value in the file > default.
@@ -34,6 +36,27 @@ const publicSetting = (key, def, max, label) => ({
     message: `${key} must be a whole number from 1 to ${max} (${label})`
 });
 
+// Text settings (#108). No environment variable unless given; an empty value means "absent". The file must hold a string.
+const NO_CONTROL = /^[^\u0000-\u001f\u007f]*$/;
+const stringSetting = (key, { check, message, env = '', envProblem = '', screen = true, normalize = (v) => v.trim() }) => {
+    const parse = (v) => {
+        if (typeof v !== 'string') return undefined;
+        const s = normalize(v);
+        return s !== '' && check(s) ? s : undefined;
+    };
+    return { key, env, default: '', parse, parseFile: parse, message, envProblem, screen };
+};
+const oneOf = (...list) => (v) => list.includes(v);
+const MAIL_PRESETS = {
+    gmail: { host: 'smtp.gmail.com', port: 465, security: 'ssl' },
+    icloud: { host: 'smtp.mail.me.com', port: 587, security: 'starttls' }
+};
+const WEBHOOK_ENV = 'BRACIFY_WEBHOOK_URL';
+const isWebhookUrl = (v) => {
+    if (v.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(v)) return false;
+    try { const u = new URL(v); return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname; } catch (e) { return false; }
+};
+
 const REGISTRY = [
     {
         key: 'maxLimit',
@@ -46,7 +69,23 @@ const REGISTRY = [
     },
     publicSetting('publicPerMinute', 5, 100000, 'public sends per minute'),
     publicSetting('publicPerDay', 100, 100000, 'public sends per day'),
-    publicSetting('publicMaxRecords', 10000, 10000000, 'public record cap')
+    publicSetting('publicMaxRecords', 10000, 10000000, 'public record cap'),
+    // Mail account, notification addresses and the auto-reply (#108). The password is not here: see secrets.json below.
+    stringSetting('mailService', { check: oneOf('gmail', 'icloud', 'other'), message: 'Mail service must be Gmail, iCloud Mail or Other' }),
+    stringSetting('smtpHost', { check: (v) => /^[A-Za-z0-9.-]{1,253}$/.test(v), message: 'SMTP server must be a host name of up to 253 letters, digits, dots and hyphens' }),
+    { key: 'smtpPort', env: '', default: '', ...rangedInt(1, 65535), message: 'Port must be a whole number from 1 to 65535' },
+    stringSetting('smtpSecurity', { check: oneOf('ssl', 'starttls'), message: 'Encryption must be SSL/TLS or STARTTLS' }),
+    stringSetting('smtpUser', { check: (v) => v.length <= 254 && NO_CONTROL.test(v), message: 'User name must be 1 to 254 characters without line breaks' }),
+    stringSetting('notifyTo', { check: isValidAddress, message: 'Notify to must be one email address' }),
+    stringSetting('mailFrom', { check: isValidAddress, message: 'From must be one email address' }),
+    stringSetting('autoreplySubject', { check: (v) => v.length <= 200 && NO_CONTROL.test(v), message: 'Auto-reply subject must be at most 200 characters on one line' }),
+    stringSetting('autoreplyText', {
+        check: (v) => v.length <= 5000 && !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v),
+        normalize: (v) => v.replace(/\r\n?/g, '\n'),
+        message: 'Auto-reply text must be at most 5000 characters'
+    }),
+    // The webhook has no Studio screen (engineers set it in the file or the environment): a screen save never changes it
+    stringSetting('webhookUrl', { env: WEBHOOK_ENV, envProblem: 'is not an http:// or https:// URL of up to 2048 characters', check: isWebhookUrl, message: 'webhookUrl must be an http:// or https:// URL', screen: false })
 ];
 
 const FILE_REL = path.join('_sys', 'settings.json');
@@ -109,7 +148,7 @@ const envValue = (s) => {
     }
     if (warnedEnv.get(s.env) !== raw) {
         warnedEnv.set(s.env, raw);
-        logger(`[Bracify] Settings: ${s.env}=${JSON.stringify(raw)} is not a whole number of 0 or more; it is ignored and the settings file value or the default is used`);
+        logger(`[Bracify] Settings: ${s.env}=${JSON.stringify(raw)} ${s.envProblem || 'is not a whole number of 0 or more'}; it is ignored and the settings file value or the default is used`);
     }
     return undefined;
 };
@@ -141,26 +180,116 @@ const adminCredential = (projectPath) => {
     return hash ? { kind: 'hash', hash } : null;
 };
 
-const effective = (projectPath) => {
+const effective = (projectPath, registry = REGISTRY) => {
     const saved = read(projectPath);
     const out = {};
-    for (const s of REGISTRY) {
+    for (const s of registry) {
         const e = envValue(s);
         out[s.key] = e !== undefined ? e : (saved[s.key] !== undefined ? saved[s.key] : s.default);
     }
     return out;
 };
 
-const describe = (projectPath) => {
+// Mail password (#108): _sys/secrets.json { version: 1, smtpPassword }. Kept apart from settings.json, never shown, never
+// logged. The mail server needs the password as it is, so unlike the admin password it cannot be a hash.
+const SECRETS_REL = path.join('_sys', 'secrets.json');
+const readSecrets = (projectPath) => {
+    if (!projectPath) return {};
+    try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(projectPath, SECRETS_REL), 'utf8'));
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (e) { return {}; }
+};
+const savedSmtpPassword = (projectPath) => {
+    const p = readSecrets(projectPath).smtpPassword;
+    return typeof p === 'string' ? p : '';
+};
+
+// The mail account of a project with the presets applied (Gmail and iCloud fill in the server, port and encryption)
+const mailConfig = (projectPath) => {
     const saved = read(projectPath);
+    const service = saved.mailService || 'other';
+    const preset = MAIL_PRESETS[service];
+    return {
+        service,
+        host: preset ? preset.host : (saved.smtpHost || ''),
+        port: preset ? preset.port : saved.smtpPort,
+        security: preset ? preset.security : (saved.smtpSecurity || ''),
+        user: saved.smtpUser || '',
+        pass: savedSmtpPassword(projectPath),
+        notifyTo: saved.notifyTo || '',
+        mailFrom: saved.mailFrom || '',
+        autoreplySubject: saved.autoreplySubject || '',
+        autoreplyText: saved.autoreplyText || ''
+    };
+};
+
+// The webhook URL: the environment variable wins over the file; an invalid value of either is ignored ('' = none)
+const webhookUrl = (projectPath) => {
+    const s = REGISTRY.find(r => r.key === 'webhookUrl');
+    const e = envValue(s);
+    if (e !== undefined) return e;
+    return read(projectPath).webhookUrl || '';
+};
+
+const describe = (projectPath) => {
+    // Settings that are not on the screen (the webhook URL) are never described: the page state would carry them to the browser
+    const shown = REGISTRY.filter(s => s.screen !== false);
+    const saved = read(projectPath);
+    for (const s of REGISTRY) if (s.screen === false) delete saved[s.key];
     const defaults = {}, env = {};
-    for (const s of REGISTRY) {
+    for (const s of shown) {
         defaults[s.key] = s.default;
         env[s.key] = envValue(s) !== undefined ? s.env : '';
     }
     // Never the hash or the password itself: only whether a saved one exists and whether the env var overrides it (#106)
     env.adminPassword = adminEnvPassword() ? ADMIN_ENV : '';
-    return { ...saved, effective: effective(projectPath), defaults, env, adminPasswordSet: !!savedAdminHash(projectPath) };
+    return {
+        ...saved,
+        effective: effective(projectPath, shown),
+        defaults,
+        env,
+        adminPasswordSet: !!savedAdminHash(projectPath),
+        smtpPasswordSet: !!savedSmtpPassword(projectPath),
+        mailReady: !missingMailSetting(mailConfig(projectPath))
+    };
+};
+
+// Throws a UserError for a mail password that cannot be saved (never echoes it)
+const checkSmtpPassword = (pw) => {
+    if (typeof pw !== 'string' || pw.length < 1 || pw.length > 1024 || /[\u0000-\u001f\u007f]/.test(pw)) {
+        throw new UserError('The mail password must be 1 to 1024 characters without line breaks');
+    }
+};
+
+// Makes sure <_sys>/.gitignore has a secrets.json line: creates the file with the shared content, or appends only that line
+// to an existing one (a newline first when it lacks one). Other lines are never rewritten or reordered.
+const ignoreSecrets = (sysDir) => {
+    const file = path.join(sysDir, '.gitignore');
+    try {
+        fs.mkdirSync(sysDir, { recursive: true });
+        let text;
+        try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+            if (e.code !== 'ENOENT') return;
+            try { fs.writeFileSync(file, SYS_GITIGNORE, { flag: 'wx' }); return; } catch (e2) { if (e2.code !== 'EEXIST') return; text = fs.readFileSync(file, 'utf8'); }
+        }
+        if (text.split(/\r?\n/).some(l => l.trim() === 'secrets.json')) return;
+        fs.appendFileSync(file, (text === '' || /\n$/.test(text) ? '' : '\n') + 'secrets.json\n');
+    } catch (e) { /* not writable: the password is still saved */ }
+};
+
+// Writes a private file next to its final place and renames it over it
+const writeAtomic = (file, content, mode) => {
+    const dir = path.dirname(file);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = path.join(dir, `.${path.basename(file, '.json')}.${process.pid}.${Date.now()}.tmp`);
+    try {
+        fs.writeFileSync(tmp, content, mode ? { encoding: 'utf8', mode } : 'utf8');
+        fs.renameSync(tmp, file);
+    } catch (e) {
+        try { fs.rmSync(tmp, { force: true }); } catch (_) { /* ignore */ }
+        throw e;
+    }
 };
 
 // Throws a UserError for a password that cannot be saved (never echoes it)
@@ -183,6 +312,7 @@ const save = (projectPath, input) => {
 
     const next = { ...current, version: 1 };
     for (const s of REGISTRY) {
+        if (s.screen === false) continue; // not on the screen: kept as it is, whatever the form sends
         if (!Object.prototype.hasOwnProperty.call(input, s.key)) continue;
         const raw = input[s.key];
         if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) { delete next[s.key]; continue; }
@@ -200,18 +330,26 @@ const save = (projectPath, input) => {
         next.adminPasswordHash = (typeof input.adminHash === 'string' && auth.isValidHash(input.adminHash)) ? input.adminHash : auth.hashPassword(input.adminPassword);
     }
 
-    const dir = path.dirname(file);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = path.join(dir, `.settings.${process.pid}.${Date.now()}.tmp`);
-    try {
-        fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8');
-        fs.renameSync(tmp, file);
-    } catch (e) {
-        try { fs.rmSync(tmp, { force: true }); } catch (_) { /* ignore */ }
-        throw e;
-    }
+    // Mail password (#108): removal wins over a new password; an empty field keeps the current one. Checked before anything is written.
+    const removeMailPassword = Object.prototype.hasOwnProperty.call(input, 'removeSmtpPassword');
+    const newMailPassword = !removeMailPassword && input.smtpPassword !== undefined && input.smtpPassword !== null && input.smtpPassword !== '' ? input.smtpPassword : null;
+    if (newMailPassword !== null) checkSmtpPassword(newMailPassword);
+
+    writeAtomic(file, JSON.stringify(next, null, 2) + '\n');
     cache.delete(projectPath);
+
+    const secretsFile = path.join(projectPath, SECRETS_REL);
+    if (newMailPassword !== null) {
+        // Keep the password out of Git: a .gitignore next to it, but never touch an existing one
+        ignoreSecrets(path.dirname(secretsFile));
+        writeAtomic(secretsFile, JSON.stringify({ ...readSecrets(projectPath), version: 1, smtpPassword: newMailPassword }, null, 2) + '\n', 0o600);
+    } else if (removeMailPassword && savedSmtpPassword(projectPath)) {
+        // The file stays (without the password), so that publishing replaces the one on the server
+        const rest = { ...readSecrets(projectPath), version: 1 };
+        delete rest.smtpPassword;
+        writeAtomic(secretsFile, JSON.stringify(rest, null, 2) + '\n', 0o600);
+    }
     return next;
 };
 
-module.exports = { REGISTRY, read, effective, describe, save, setLogger, adminCredential, checkAdminPassword };
+module.exports = { REGISTRY, read, effective, describe, save, setLogger, adminCredential, checkAdminPassword, mailConfig, webhookUrl };

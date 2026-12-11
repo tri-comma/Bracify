@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const REASONS = ['rate', 'honeypot', 'tooFast', 'token', 'cap', 'size'];
-const GITIGNORE = 'session.key\nprotection.json\n';
+const GITIGNORE = require('./sys-gitignore.cjs');
 const MAX_KEYS = 10000;
 const FLUSH_MS = 1000;
 const NEAR_CAP_RATIO = 0.8;

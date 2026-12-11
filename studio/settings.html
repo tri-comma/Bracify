@@ -85,14 +85,115 @@
                         The environment variable {settings.env.adminPassword} is set, so it is used and the saved password is not.
                     </p>
                     <label style="font-weight: normal;">
-                        <input type="checkbox" name="removeAdminPassword"> Remove the admin password
+                        <input type="checkbox" name="removeAdminPassword" style="width: auto; margin: 0 0.5rem 0 0; vertical-align: middle;"> Remove the admin password
                     </label>
+                </div>
+
+                <div style="margin-top: 2.5rem; border-top: 1px solid var(--border, #333); padding-top: 1.5rem;">
+                    <span class="section-label">Email</span>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        The account that sends the notification and the auto-reply of forms marked <code>data-t-notify</code>.
+                        Without a User name no mail is sent. Gmail needs an app password and iCloud Mail needs an app-specific
+                        password: enter that as the Password.
+                    </p>
+                </div>
+
+                <div class="form-group">
+                    <label>Mail service <span style="color: var(--text-muted); font-weight: normal;">(mailService)</span></label>
+                    <select name="mailService">
+                        <option value="">(none)</option>
+                        <option value="gmail">Gmail</option>
+                        <option value="icloud">iCloud Mail</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>SMTP server <span style="color: var(--text-muted); font-weight: normal;">(smtpHost)</span></label>
+                    <input type="text" name="smtpHost" maxlength="253" autocomplete="off">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">Only for Other. Gmail and iCloud Mail fill in the server themselves.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Port <span style="color: var(--text-muted); font-weight: normal;">(smtpPort)</span></label>
+                    <input type="number" name="smtpPort" min="1" max="65535" step="1">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">Only for Other.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Encryption <span style="color: var(--text-muted); font-weight: normal;">(smtpSecurity)</span></label>
+                    <select name="smtpSecurity">
+                        <option value="">(none)</option>
+                        <option value="ssl">SSL/TLS</option>
+                        <option value="starttls">STARTTLS</option>
+                    </select>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">Only for Other. Sending without encryption is not offered.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>User name <span style="color: var(--text-muted); font-weight: normal;">(smtpUser)</span></label>
+                    <input type="text" name="smtpUser" maxlength="254" autocomplete="off">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">Usually the email address. Leave empty to send no mail.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Password</label>
+                    <p style="font-size: 0.85rem;">
+                        Status:
+                        <strong data-t-if="settings.smtpPasswordSet">Password saved</strong>
+                        <strong data-t-if="!settings.smtpPasswordSet">No password saved</strong>
+                    </p>
+                    <input data-t-if="settings.smtpPasswordSet" type="password" name="smtpPassword" autocomplete="new-password"
+                        maxlength="1024" placeholder="Leave empty to keep">
+                    <input data-t-if="!settings.smtpPasswordSet" type="password" name="smtpPassword" autocomplete="new-password"
+                        maxlength="1024">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        Stored in this project's <code>_sys/secrets.json</code>, never shown again and kept out of Git.
+                        Leave empty to keep the current one.
+                    </p>
+                    <label style="font-weight: normal;">
+                        <input type="checkbox" name="removeSmtpPassword" style="width: auto; margin: 0 0.5rem 0 0; vertical-align: middle;"> Remove the mail password
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label>Notify to <span style="color: var(--text-muted); font-weight: normal;">(notifyTo)</span></label>
+                    <input type="email" name="notifyTo" maxlength="254">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">The address that receives the notifications. Empty means the User name.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>From <span style="color: var(--text-muted); font-weight: normal;">(mailFrom)</span></label>
+                    <input type="email" name="mailFrom" maxlength="254">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">Must be an email address. Empty uses the User name, which then has to be an address.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Auto-reply subject <span style="color: var(--text-muted); font-weight: normal;">(autoreplySubject)</span></label>
+                    <input type="text" name="autoreplySubject" maxlength="200">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">For forms marked <code>data-t-autoreply</code>. Empty uses a default in the language of the form's page.</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Auto-reply text <span style="color: var(--text-muted); font-weight: normal;">(autoreplyText)</span></label>
+                    <textarea name="autoreplyText" rows="5" maxlength="5000"
+                        style="width: 100%; box-sizing: border-box; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--card-border); border-radius: 12px; padding: 0.8rem 1rem; color: var(--text-main); font: inherit; font-size: 1rem; resize: vertical;"></textarea>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">Never contains what the visitor sent. Empty uses a default.</p>
                 </div>
 
                 <div style="margin-top: 2rem; display: flex; gap: 1rem;">
                     <button type="submit" class="btn-primary">Save</button>
                     <a href="/project.html?id={?project}" class="btn-secondary">Cancel</a>
                 </div>
+            </form>
+
+            <form method="POST" action="/_sys/studio/settings/test-mail?project={?project}" style="margin-top: 1.5rem;">
+                <p style="font-size: 0.85rem; color: var(--text-muted);">
+                    Save first, then send a test mail to Notify to. When it does not arrive, the reason the mail server gave is shown here.
+                </p>
+                <button type="submit" class="btn-secondary">Send a test mail</button>
+                <p data-t-if="_sys.query.mail=sent" style="color: #22c55e;">Test mail sent. Check the inbox of Notify to.</p>
+                <p data-t-if="_sys.query.mail=failed" style="color: #ef4444;">{_sys.query.error}</p>
             </form>
         </div>
     </div>

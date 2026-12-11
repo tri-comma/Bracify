@@ -15,6 +15,7 @@ const auth = require('./auth.cjs');
 const protection = require('./protection.cjs');
 const messages = require('./messages.cjs');
 const { createFlashStore } = require('./flash.cjs');
+const { createNotifier } = require('./notify.cjs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
 // a repeated param resolves to its LAST value, and `a[b]=1` stays a flat key instead of Express/qs nesting (Issue #47).
@@ -127,6 +128,8 @@ class EngineServer {
         this.sendLimiter = protection.createSendLimiter();
         // Values and messages of refused form sends, handed over once to the next page view (#120)
         this.flash = createFlashStore({ now: options.flashNow });
+        // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
+        this.notifier = createNotifier({ logger: this.logger, transport: options.mailTransport, fetchImpl: options.webhookFetch });
         this.protectionStatsCache = null;
         this.accessWarnedFor = null;
         this.processManager = new ProcessManager(this.logger, {
@@ -533,14 +536,19 @@ class EngineServer {
                         const checked = await validateWrite(unflattenedBody);
                         if (checked.errors) return await refuseValidation(checked.errors);
                         unflattenedBody = checked.body;
+                        // A create to an entity with a data-t-notify form records the time it was received (server time, #108)
+                        const notifyPlan = await this.notifyPlan(entity, req);
+                        if (notifyPlan) unflattenedBody.received_at = new Date().toISOString();
                         // POST only creates: refuse an id that exists (the body id is what db.save writes; ?id= is checked too)
                         for (const candidate of [bodyId, queryId]) {
                             if (candidate === undefined || candidate === '') continue;
                             if (await db.exists(entity, candidate)) return await refuse(409, 'duplicateId');
                         }
-                        await db.save(entity, null, unflattenedBody);
+                        const savedId = await db.save(entity, null, unflattenedBody);
                         if (capToCheck) this.getProtectionStats().nearCap(entity, capToCheck.count + 1, capToCheck.cap);
                         res.redirect(redirect);
+                        // Only now, after the answer: a notification never delays or breaks the save (#108)
+                        if (notifyPlan) this.startNotification(entity, req, notifyPlan, savedId, unflattenedBody);
                         break;
                     }
                     case 'PUT': {
@@ -820,6 +828,12 @@ class EngineServer {
                                 }
 
                                 const results = await db.find(entity, filters);
+                                // Records of an entity that notifies (#108, the inbox): a password / file value that a form sent is never
+                                // handed to a page (it would travel in the page state, even when the page does not show it)
+                                const hidden = await this.hiddenFields(entity);
+                                if (hidden.length && Array.isArray(results)) {
+                                    for (const r of results) for (const name of hidden) schemaScanner.deletePath(r, name);
+                                }
                                 // _total: matches before _limit/_offset (a meta property like _length, not a record field)
                                 if (Array.isArray(results)) {
                                     const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
@@ -1170,6 +1184,69 @@ class EngineServer {
             order: chosen ? Array.from(chosen.fields.keys()) : [],
             never
         };
+    }
+
+    // The page path of a same-origin Referer ('/' is /index.html), or null
+    refererPage(req) {
+        const ref = this.safeRedirectTarget(req, undefined);
+        if (!ref) return null;
+        let page;
+        try { page = decodeURIComponent(ref.split(/[?#]/)[0]); } catch (e) { page = ref.split(/[?#]/)[0]; }
+        return page === '/' ? '/index.html' : page;
+    }
+
+    // Notifications of a create (#108): null when no form of the entity has data-t-notify (or on the Studio server, or without a
+    // scan). Otherwise the form the send came from (the notify form of the Referer's page, else the first one: its language and
+    // labels) and the auto-reply form (that form when it has data-t-autoreply, else the first form of the entity that has it).
+    // `secret` is every password / file field of any form of the entity: never in a mail or a webhook.
+    async notifyPlan(entity, req) {
+        if (this.manageProjects || !this.currentProjectPath) return null;
+        let schema;
+        try { schema = await this.getWriteSchema(); } catch (e) { return null; }
+        const forms = schema.get(entity) || [];
+        const notifyForms = forms.filter(f => f.notify);
+        if (!notifyForms.length) return null;
+        const posts = notifyForms.filter(f => f.kind === 'POST');
+        const pool = posts.length ? posts : notifyForms;
+        const refPage = this.refererPage(req);
+        const form = (refPage && pool.find(f => f.page === refPage)) || pool[0];
+        const autoreplyForm = form.autoreply ? form : (notifyForms.find(f => f.autoreply) || null);
+        const secret = new Set();
+        for (const f of (schema.allForms && schema.allForms.get(entity)) || forms) for (const n of f.secret || []) secret.add(n);
+        return { form: { ...form, secret: Array.from(secret) }, autoreplyForm };
+    }
+
+    // Password / file field names of the forms writing an entity that has a data-t-notify form (else none)
+    async hiddenFields(entity) {
+        if (this.manageProjects || !this.currentProjectPath) return [];
+        try {
+            const schema = await this.getWriteSchema();
+            if (!(schema.get(entity) || []).some(f => f.notify)) return [];
+            const names = new Set();
+            for (const f of (schema.allForms && schema.allForms.get(entity)) || []) for (const n of f.secret || []) names.add(n);
+            return Array.from(names);
+        } catch (e) { return []; }
+    }
+
+    // Hands a saved record to the notifier. Never throws, never logs a value.
+    startNotification(entity, req, plan, savedId, body) {
+        try {
+            const root = this.currentProjectPath;
+            const rest = { ...body };
+            delete rest.id;
+            const id = (typeof savedId === 'string' || typeof savedId === 'number') ? savedId : body.id;
+            this.notifier.notify({
+                entity,
+                record: id === undefined ? rest : { id, ...rest },
+                form: plan.form,
+                autoreplyForm: plan.autoreplyForm,
+                host: req.hostname,
+                cfg: settings.mailConfig(root),
+                webhookUrl: settings.webhookUrl(root)
+            });
+        } catch (e) {
+            this.logger(`[Notify] ${entity}: could not start the notification`);
+        }
     }
 
     // Puts the submitted values and the per-field errors of a refused form send into the one-time store (#120).

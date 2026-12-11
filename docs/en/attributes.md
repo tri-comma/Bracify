@@ -385,6 +385,21 @@ Sets the sentence shown when the server-side validation of a field fails.
 <input name="tel" pattern="[0-9-]+" data-t-message="Use digits and hyphens for the phone number.">
 ```
 
+
+### `data-t-notify`
+
+Tells you about what a form saved ([inbox and notifications](./notify.md)).
+
+- **Target tag**: a `form` tag that saves to `/_sys/data/<entity>.json`
+- **Behavior**: when a create (`POST`) to that entity is saved, the time it was received is recorded in `received_at`, and the email notification and the webhook (when set up) are sent. It works per entity: every create to the entity notifies.
+
+### `data-t-autoreply`
+
+Sends the sender an auto-reply mail ([auto-reply to the sender](./notify.md#auto-reply-to-the-sender-data-t-autoreply)).
+
+- **Target tag**: a `form` tag that also has `data-t-notify`
+- **Behavior**: sends the subject and text chosen on the settings screen to the address sent in the form's first `type="email"` field. It never contains what was sent, and at most 3 go to the same address a day. Without a mail account set up it does nothing.
+
 ## Forms and Data Saving (Postback)
 
 You can create and update data using standard `<form>` tags. Bracify works with browser-standard **postbacks (submissions involving page transitions)** without using asynchronous JavaScript (fetch).

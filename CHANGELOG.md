@@ -34,6 +34,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Input errors that are easy to fix (#120): back to the form with the input kept (never in the URL), per-field
   messages `{_sys.errors.<field>}`, `data-t-message`, an `errors` object for JSON clients, and error display in the
   Studio scaffold and the examples.
+- Inbox and notifications for form sends (#108): `data-t-notify` records `received_at` and announces every create; an
+  admin-only inbox page generated from the Studio Data screen; optional email notification and `data-t-autoreply`
+  through a mail account set on the Studio settings screen (Gmail and iCloud choices, a test mail button; the password
+  is kept in `_sys/secrets.json`); an advanced webhook (`webhookUrl` / `BRACIFY_WEBHOOK_URL`).
 
 ### 日本語
 
@@ -60,6 +64,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   Publish 画面で確かめられます（#124）。
 - 直しやすい入力エラー（#120）: 入力内容を残してフォームに戻る（URL には入れない）、項目ごとのメッセージ
   `{_sys.errors.項目名}`、`data-t-message`、JSON クライアントへの `errors`、Studio の雛形と examples でのエラー表示。
+- フォームの送信の受信一覧と通知（#108）: `data-t-notify` で受け付けた時刻 `received_at` を記録し、作成のたびに知らせます。
+  管理者だけが見られる受信一覧のページを Studio の Data 画面から作れます。Studio の設定画面でメールのアカウント（Gmail・
+  iCloud の選択肢とテストのメール。パスワードは `_sys/secrets.json` に保存）を設定すると、メール通知と `data-t-autoreply` の
+  自動返信を送ります。上級者向けの Webhook（`webhookUrl` / `BRACIFY_WEBHOOK_URL`）もあります。
 
 ## [0.2.0] - 2026-10-30
 
