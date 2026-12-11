@@ -54,7 +54,7 @@ The login screen and the logout button are ordinary forms.
 - **Login state**: kept for 7 days in a signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS).
   - The server creates the signing key itself and stores it as `session.key` in the data folder (`_sys`, or `BRACIFY_DATA_DIR`).
   - You never need to handle it: `_sys` cannot be read from outside, and the key is not sent to the server when publishing.
-  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` in the same folder, if there is none, so the key is not committed when the project is kept in git.
+  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` and `protection.json` (the [spam protection](#checking-refused-sends) record) in the same folder, if there is none, so the key is not committed when the project is kept in git.
 - **What logging out covers**: logging out removes the cookie in that browser. To end the logins in every other browser and device too, change the admin password.
 
 ## Forms anyone can send (`data-t-access="public"`)
@@ -92,7 +92,7 @@ Writes opened with `data-t-access="public"` (sends by someone not logged in as t
 
 ### Checking refused sends
 
-The server records the number of refused sends (per reason) and the entities above 80% of the cap in `protection.json` in the data folder. Bracify writes this file; you do not need to edit it.
+The server records the number of refused sends (per reason) and the entities above 80% of the cap in `protection.json` in the data folder. Bracify writes this file; you do not need to edit it. It is not sent to the server when you publish, and a `.gitignore` excluding it is created in the same folder if there is none.
 
 - **Preview**: the "Protection" part of the Studio project screen shows today's and the total refused sends, and the entities near the cap.
 - **Published site**: each time you publish or update, Studio reads the server's record and shows it on the Publish screen.
