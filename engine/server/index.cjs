@@ -11,12 +11,52 @@ const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
+const auth = require('./auth.cjs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
 // a repeated param resolves to its LAST value, and `a[b]=1` stays a flat key instead of Express/qs nesting (Issue #47).
 function buildSysQuery(req) {
     try { return Object.fromEntries(new URL(req.originalUrl || req.url, "http://bracify-internal.local").searchParams); }
     catch (e) { return {}; }
+}
+
+const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// A <meta name="bracify-access" content="admin"> in a composed document (name and content case-insensitive, any attribute order)
+const META_TAG_RE = /<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const attrOf = (tag, name) => {
+    const m = tag.match(new RegExp('[\\s/]' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s"\'>]+))', 'i'));
+    return m ? String(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3])).trim().toLowerCase() : null;
+};
+function hasAccessMeta(html) {
+    if (typeof html !== 'string') return false;
+    for (const tag of html.match(META_TAG_RE) || []) {
+        if (attrOf(tag, 'name') === 'bracify-access' && attrOf(tag, 'content') === 'admin') return true;
+    }
+    return false;
+}
+
+// A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
+function localPath(value) {
+    if (typeof value !== 'string' || !value || value.length > 2000) return null;
+    if (!/^\/(?![\/\\])/.test(value) || /[\x00-\x1f\x7f\\]/.test(value)) return null;
+    return value;
+}
+
+// Removes every error=... parameter from a path+query (a login error must never end up inside a "next" target)
+const stripError = (url) => String(url).replace(/([?&])error=[^&#]*&?/g, '$1').replace(/[?&](?=#|$)/, '');
+
+// The login page Bracify serves when a protected page is requested and the project has no login.html
+function builtInLoginPage(next, error) {
+    return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">' +
+        '<title>Log in</title><style>body{font-family:system-ui,sans-serif;max-width:22rem;margin:4rem auto;padding:0 1rem}' +
+        'input,button{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem}.err{color:#b91c1c}</style></head><body>' +
+        '<h1>Log in</h1>' +
+        (error ? `<p class="err">${escapeHtml(error)}</p>` : '') +
+        '<form method="POST" action="/_sys/auth/login">' +
+        `<input type="hidden" name="next" value="${escapeHtml(next || '')}">` +
+        '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>' +
+        '<button type="submit">Log in</button></form></body></html>';
 }
 
 class EngineServer {
@@ -35,6 +75,9 @@ class EngineServer {
 
         // Runtime options (Issue #105): watch (default true; start.cjs passes false in production), dataDir, host, trustProxy
         this.watch = options.watch !== false;
+        // Mode (#106): dev (preview, tests) never enforces admin protection and only warns; start.cjs passes dev explicitly.
+        // The constructor default stays "dev" so code that builds a server without options keeps writing freely.
+        this.dev = options.dev !== undefined ? !!options.dev : (options.watch !== false);
         this.dataDir = options.dataDir || null;
         this.host = options.host || null;
 
@@ -46,6 +89,10 @@ class EngineServer {
         // Child-process manager for multi-project execution (Issue #14)
         // Only the system (Studio) server enables it: options.manageProjects
         this.manageProjects = !!options.manageProjects;
+        // Admin protection (writes, protected pages) is enforced on project servers in production only; Studio never enforces
+        this.enforceAccess = !this.dev && !this.manageProjects;
+        this.rateLimiter = auth.createRateLimiter();
+        this.accessWarnedFor = null;
         this.processManager = new ProcessManager(this.logger, {
             onUnexpectedExit: (id) => this.markProjectStopped(id)
         });
@@ -78,6 +125,8 @@ class EngineServer {
     }
 
     // Write forms of the project grouped by entity: Map(entity -> [{ fields }]), cached until an HTML file changes.
+    // The map also carries `publicAccess` (Map(entity -> Set of 'POST' | 'PUT' | 'DELETE')): the kinds opened by
+    // data-t-access="public" forms (#106). Delete forms are scanned for that only; they are not validation forms.
     // Partials included inside a form (data-t-include) are expanded so their fields are seen.
     // A failed scan is logged and NOT cached; callers then skip validation (fail open) rather than block every write.
     async getWriteSchema() {
@@ -86,6 +135,7 @@ class EngineServer {
             const root = this.currentProjectPath;
             const build = (async () => {
                 const byEntity = new Map();
+                const publicAccess = new Map();
                 // Includes are resolved only inside the forms and for layouts whose partial holds a <form> (each partial is
                 // read once per scan); other files are never parsed. This is far cheaper than a full include/layout
                 // render per page.
@@ -130,7 +180,7 @@ class EngineServer {
                         const includes = Array.from(html.matchAll(INCLUDE_RE), m => m[1]);
                         if (!includes.some(p => leadsToForm(p))) continue;
                     }
-                    const forms = schemaScanner.scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)));
+                    const forms = schemaScanner.scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true });
                     if (forms.length) scanned.push({ key: normKey(path.relative(rootDir, file)), forms });
                     // Yield between files so a large project does not stall request handling
                     await new Promise(r => setImmediate(r));
@@ -138,10 +188,16 @@ class EngineServer {
                 for (const { key, forms } of scanned) {
                     if (usedLayouts.has(key)) continue;
                     for (const form of forms) {
+                        if (form.access === 'public') {
+                            if (!publicAccess.has(form.entity)) publicAccess.set(form.entity, new Set());
+                            publicAccess.get(form.entity).add(form.kind);
+                        }
+                        if (form.kind === 'DELETE') continue;
                         if (!byEntity.has(form.entity)) byEntity.set(form.entity, []);
                         byEntity.get(form.entity).push(form);
                     }
                 }
+                byEntity.publicAccess = publicAccess;
                 return byEntity;
             })();
             this.writeSchemaCache = build;
@@ -252,6 +308,12 @@ class EngineServer {
             next();
         });
 
+        // The logged-in administrator of this request (#106): { role: 'admin' } or null
+        this.app.use((req, res, next) => {
+            req.bracifyUser = this.resolveUser(req);
+            next();
+        });
+
         // The client engine at one URL for every mode (Issue #55). Always the server's own copy (a same-named project file
         // never replaces it), so SSR and the browser run the same version. Root only; Express adds ETag / HEAD / 304.
         this.app.get('/bracify.js', (req, res, next) => this.serveEngine(req, res, next));
@@ -343,6 +405,19 @@ class EngineServer {
                 return { body: coerced, removed, plan };
             };
             try {
+                // Write protection (#106): the administrator, or a data-t-access="public" form of the same kind, may write.
+                // Everyone else is refused in production and only warned about in dev. The Studio server is exempt.
+                if (!this.manageProjects && (method === 'POST' || method === 'PUT' || method === 'DELETE') && !req.bracifyUser
+                    && !(await this.isPublicWrite(entity, method))) {
+                    const hasCredential = !!this.adminCredential();
+                    if (this.enforceAccess) {
+                        this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
+                        return refuse(401, hasCredential
+                            ? 'Log in as the administrator to save this.'
+                            : 'Saving is limited to the administrator, and no admin password is set.');
+                    }
+                    this.logger(`[Access] WARNING: anonymous ${method} to "${entity}" is accepted in dev mode; production would refuse it (log in as the administrator, or mark the form data-t-access="public").`);
+                }
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
                 let unflattenedBody = this.unflatten(req.body);
 
@@ -488,15 +563,24 @@ class EngineServer {
         if (this.manageProjects) this.studioData.register(this.app);
 
         // --- System API ---
-        this.app.post('/_sys/api/open-project', (req, res) => {
-            if (this.openProjectHandler) this.openProjectHandler(req, res);
-            else res.status(501).json({ error: 'Handler not configured' });
-        });
+        // Studio only (#106): a published project server must not let anyone close or switch its project
+        if (this.manageProjects) {
+            this.app.post('/_sys/api/open-project', (req, res) => {
+                if (this.openProjectHandler) this.openProjectHandler(req, res);
+                else res.status(501).json({ error: 'Handler not configured' });
+            });
 
-        this.app.post('/_sys/api/close-project', async (req, res) => {
-            await this.setCurrentProjectPath(null);
-            res.json({ ok: true });
-        });
+            this.app.post('/_sys/api/close-project', async (req, res) => {
+                await this.setCurrentProjectPath(null);
+                res.json({ ok: true });
+            });
+        }
+
+        // --- Admin login / logout (#106, project servers only) ---
+        if (!this.manageProjects) {
+            this.app.post('/_sys/auth/login', (req, res) => { this.handleLogin(req, res).catch(() => { if (!res.headersSent) res.status(500).send('Internal Server Error'); }); });
+            this.app.post('/_sys/auth/logout', (req, res) => this.handleLogout(req, res));
+        }
 
         // --- Project Static & SSR ---
         this.app.use(async (req, res, next) => {
@@ -526,22 +610,43 @@ class EngineServer {
             if (filePath.toLowerCase().endsWith('.html')) {
                 try {
                     let htmlContent;
+                    let composed; // the page with its includes / layouts resolved (no data): what the protection check reads
                     const cacheKey = filePath;
+                    const renderer = await this.getRenderer();
 
                     if (this.templateCache.has(cacheKey)) {
-                        htmlContent = this.templateCache.get(cacheKey);
+                        htmlContent = composed = this.templateCache.get(cacheKey);
                     } else {
                         // Load and resolve SSI for the first time
                         htmlContent = fs.readFileSync(filePath, 'utf-8');
                         this.logger(`[Bracify] SSR Cache Miss: ${reqPath}`);
+                        // Resolve the includes / layouts once (no data, no bindings) and cache the result (avoid binding current
+                        // data into the cache). The page protection below needs the composed document, and nothing may be
+                        // rendered or fetched before that decision. The first render still starts from the raw file.
+                        try {
+                            composed = await renderer.processHTML(htmlContent, { _sys: { query: {}, params: {} } }, async (includePath) => this.resolveInclude(includePath), async () => null, null, { processBindings: false });
+                            this.templateCache.set(cacheKey, composed);
+                        } catch (e) {
+                            this.logger(`[Bracify] Cache Warning Error: ${e.message}`);
+                            composed = htmlContent;
+                        }
                     }
 
-                    const renderer = await this.getRenderer();
+                    // Page protection (#106): <meta name="bracify-access" content="admin"> in the page, a layout or a part.
+                    // login.html at the site root is never protected (a shared layout would otherwise loop the redirect).
+                    const isLoginPage = loc.segments.length === 1 && loc.segments[0].toLowerCase() === 'login.html';
+                    const user = req.bracifyUser;
+                    let protectedPage = !isLoginPage && hasAccessMeta(composed);
+                    if (protectedPage && !user) {
+                        if (this.enforceAccess) return this.denyPage(req, res);
+                        this.logger(`[Access] WARNING: ${reqPath} is protected (bracify-access); it is served without login in dev mode, production would ask for the administrator login.`);
+                    }
 
                     // Prepare Data
                     const _sysData = {
                         query: buildSysQuery(req),
-                        params: req.params
+                        params: req.params,
+                        user: { role: user ? user.role : '' }
                     };
 
                     // Prepare full data context for SSR
@@ -613,6 +718,16 @@ class EngineServer {
                         return null;
                     }, this.logger);
 
+                    // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
+                    // decide before anything is sent
+                    if (!protectedPage && !isLoginPage && hasAccessMeta(processed)) {
+                        protectedPage = true;
+                        if (!user) {
+                            if (this.enforceAccess) return this.denyPage(req, res);
+                            this.logger(`[Access] WARNING: ${reqPath} is protected (bracify-access); it is served without login in dev mode, production would ask for the administrator login.`);
+                        }
+                    }
+
                     // Inject Client State Script
                     // window._sys provides context (query/params)
                     // window.__BRACIFY_DATA__ provides pre-fetched sources to avoid double-fetching
@@ -636,19 +751,9 @@ class EngineServer {
                         processed = stateScript + processed;
                     }
 
-                    // Cache the resolved template if not already cached (avoid binding current data into cache)
-                    if (!this.templateCache.has(cacheKey)) {
-                        try {
-                            const rawHtml = fs.readFileSync(filePath, 'utf-8');
-                            // Resolve SSI only phase (with empty data context)
-                            const resolvedSSI = await renderer.processHTML(rawHtml, { _sys: { query: {}, params: {} } }, async (includePath) => this.resolveInclude(includePath), async () => null, null, { processBindings: false });
-                            this.templateCache.set(cacheKey, resolvedSSI);
-                        } catch (e) {
-                            this.logger(`[Bracify] Cache Warning Error: ${e.message}`);
-                        }
-                    }
-
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
+                    res.vary('Cookie');
+                    if (protectedPage) res.set('Cache-Control', 'private, no-store');
                     res.send(processed);
                 } catch (e) {
                     this.logger(`[Bracify] SSR Error: ${e.message}`);
@@ -672,6 +777,132 @@ class EngineServer {
             if (st === 500) return res.status(500).send('Internal Server Error');
             res.status(st === 413 ? 413 : (st === 403 ? 403 : 400)).send(st === 413 ? 'Payload Too Large' : (st === 403 ? 'Forbidden' : 'Bad Request'));
         });
+    }
+
+    // --- Admin login (#106, docs/ja/auth.md) ---
+
+    // { kind: 'hash', hash } | { kind: 'env', password } | null; read per request, so a changed password applies at once
+    adminCredential() {
+        return this.currentProjectPath ? settings.adminCredential(this.currentProjectPath) : null;
+    }
+
+    // What the session signatures are bound to: changing or removing the password invalidates every cookie
+    credentialId(cred) {
+        return cred.kind === 'hash' ? cred.hash : 'env:' + crypto.createHash('sha256').update(cred.password).digest('hex');
+    }
+
+    // Folder of session.key: the data folder (BRACIFY_DATA_DIR), else <project>/_sys (never served: the underscore guard)
+    sessionKeyDir() {
+        return this.dataDir ? path.resolve(this.dataDir) : path.join(this.currentProjectPath, '_sys');
+    }
+
+    // { role: 'admin' } when the request carries a valid session cookie for the current credential, else null
+    resolveUser(req) {
+        if (!this.currentProjectPath || this.manageProjects) return null;
+        const value = auth.getCookie(req.headers.cookie, auth.COOKIE_NAME);
+        if (!value) return null;
+        try {
+            const cred = this.adminCredential();
+            if (!cred) return null;
+            const key = auth.loadSessionKey(this.sessionKeyDir(), false);
+            return key && auth.verifySession(key, this.credentialId(cred), value) ? { role: 'admin' } : null;
+        } catch (e) {
+            this.logger(`[Access] Session check failed: ${e.message}`);
+            return null;
+        }
+    }
+
+    // Whether a data-t-access="public" form of the project opens this kind of write (POST / PUT / DELETE) for the entity.
+    // Fails closed: a failed scan opens nothing.
+    async isPublicWrite(entity, kind) {
+        try {
+            const kinds = (await this.getWriteSchema()).publicAccess.get(entity);
+            return !!kinds && kinds.has(kind);
+        } catch (e) { return false; }
+    }
+
+    // Logs once per project (when the server is listening and the project is known, in either order of start() and
+    // setCurrentProjectPath()) that production writes and protected pages cannot work without an admin password
+    warnNoAdminPassword() {
+        if (!this.enforceAccess || !this.server || !this.currentProjectPath) return;
+        if (this.accessWarnedFor === this.currentProjectPath || this.adminCredential()) return;
+        this.accessWarnedFor = this.currentProjectPath;
+        this.logger('[Access] WARNING: no admin password is set. Data API writes (except forms marked data-t-access="public") and pages with bracify-access are refused, and nobody can log in. Set one in the Studio settings screen (Admin password) or with BRACIFY_ADMIN_PASSWORD.');
+    }
+
+    // A protected page was requested without the admin login: redirect to login.html (with ?next=) when the project has one,
+    // else serve the built-in login page. Nothing of the protected page has been rendered at this point.
+    denyPage(req, res) {
+        res.set('Cache-Control', 'no-store');
+        res.vary('Cookie');
+        const original = stripError(req.originalUrl || req.url || '/');
+        const loginLoc = this.locateProjectFile('login.html');
+        if (loginLoc && loginLoc.segments.length === 1 && fs.statSync(loginLoc.file).isFile()) {
+            return res.redirect(303, '/login.html?next=' + encodeURIComponent(original));
+        }
+        return this.sendBuiltInLogin(res, original, buildSysQuery(req).error);
+    }
+
+    sendBuiltInLogin(res, next, error) {
+        res.status(401).type('html').send(builtInLoginPage(next, error));
+    }
+
+    async handleLogin(req, res) {
+        const body = req.body || {};
+        res.set('Cache-Control', 'no-store');
+        const referer = (() => { try { return new URL(String(req.header('Referer') || '')); } catch (e) { return null; } })();
+        // Where a failed login goes: the form's own page (the Referer, which keeps ?next=), else data-t-redirect
+        // A protected page sent the visitor here: next (body, else the Referer's ?next=) is where to go after the login
+        const next = (() => {
+            const n = localPath(typeof body.next === 'string' ? body.next : '') || localPath(referer ? referer.searchParams.get('next') : '');
+            return n ? (localPath(stripError(n)) || '/') : null;
+        })();
+        const hasLoginPage = () => {
+            const l = this.locateProjectFile('login.html');
+            return !!(l && l.segments.length === 1 && fs.statSync(l.file).isFile());
+        };
+        const fail = (message) => {
+            // With a next the error goes to the login page (or, without a login.html, to next itself, which is protected and
+            // shows the built-in login page with the error); never to the page the SPA left in the address bar
+            if (next) return res.redirect(303, this.withError(hasLoginPage() ? '/login.html?next=' + encodeURIComponent(next) : next, message));
+            const back = this.safeRedirectTarget(req, undefined) || this.safeRedirectTarget(req, body['data-t-redirect']);
+            if (!back) return this.sendBuiltInLogin(res, localPath(body.next) || '', message);
+            res.redirect(303, this.withError(back, message));
+        };
+        try {
+            if (!this.currentProjectPath) return res.status(404).send('Not Found');
+            const cred = this.adminCredential();
+            if (!cred) return fail('No admin password is set.');
+            const ip = auth.clientKey(req.ip);
+            if (this.rateLimiter.isBlocked(ip)) return fail('Too many failed logins. Try again later.');
+            // Counted before the (slow) check and cleared on success, so parallel guesses cannot outrun the limit
+            this.rateLimiter.recordFailure(ip);
+            const given = body.password;
+            let ok = false;
+            if (typeof given === 'string' && given.length <= auth.MAX_PASSWORD) {
+                if (cred.kind === 'hash') ok = await auth.verifyPasswordAsync(given, cred.hash);
+                else {
+                    const sha = (v) => crypto.createHash('sha256').update(v).digest();
+                    ok = crypto.timingSafeEqual(sha(given), sha(cred.password));
+                }
+            }
+            if (!ok) return fail('Wrong password.');
+            this.rateLimiter.reset(ip);
+            const key = auth.loadSessionKey(this.sessionKeyDir());
+            const value = auth.signSession(key, this.credentialId(cred), Math.floor(Date.now() / 1000) + auth.SESSION_SECONDS);
+            res.setHeader('Set-Cookie', auth.sessionCookie(value, { secure: req.secure }));
+            res.redirect(303, next || localPath(body['data-t-redirect']) || '/');
+        } catch (e) {
+            this.logger(`[Access] Login error: ${e.message}`);
+            fail('Internal Server Error');
+        }
+    }
+
+    handleLogout(req, res) {
+        const body = req.body || {};
+        res.set('Cache-Control', 'no-store');
+        res.setHeader('Set-Cookie', auth.sessionCookie('', { secure: req.secure, maxAge: 0 }));
+        res.redirect(303, localPath(body['data-t-redirect']) || '/');
     }
 
     // CSRF: reject cross-origin form posts. Returns false (and responds 403) when rejected.
@@ -725,12 +956,17 @@ class EngineServer {
             return error ? res.status(400).send('Bad Request') : res.redirect(303, '/');
         }
         if (!error) return res.redirect(303, base);
+        res.redirect(303, this.withError(base, error));
+    }
+
+    // base with ?error=<message> (an existing error parameter is replaced; a #fragment stays at the end)
+    withError(base, error) {
         const hashIdx = base.indexOf('#');
         let url = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
         const hash = hashIdx >= 0 ? base.slice(hashIdx) : '';
         url = url.replace(/([?&])error=[^&]*&?/, '$1').replace(/[?&]$/, '');
         url += (url.includes('?') ? '&' : '?') + 'error=' + encodeURIComponent(String(error).slice(0, 300));
-        res.redirect(303, url + hash);
+        return url + hash;
     }
 
     setOpenProjectHandler(handler) {
@@ -796,6 +1032,7 @@ class EngineServer {
                 this.logger(`[Bracify] Watch error: ${e.message}`);
             }
             this.warmWriteSchema();
+            this.warnNoAdminPassword();
         } else {
             await db.close();
         }
@@ -811,6 +1048,7 @@ class EngineServer {
                 const actualPort = this.server.address().port;
                 this.port = actualPort;
                 this.logger(`[Bracify] Server started at http://localhost:${this.port}`);
+                this.warnNoAdminPassword();
                 resolve(this.port);
             };
             this.server = (this.host ? this.app.listen(this.port, this.host, onListening) : this.app.listen(this.port, onListening))

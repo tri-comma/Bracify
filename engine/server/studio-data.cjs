@@ -4,6 +4,7 @@ const db = require('./db/index.cjs');
 const scanner = require('./schema-scanner.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
+const auth = require('./auth.cjs');
 const StudioPublish = require('./studio-publish.cjs');
 
 // Studio Data Manager server side (Issue #9).
@@ -215,6 +216,16 @@ class StudioData {
                 for (const s of settings.REGISTRY) {
                     if (Object.prototype.hasOwnProperty.call(body, s.key)) input[s.key] = body[s.key];
                 }
+                // Admin password (#106): the plain text goes in once, settings.save stores only its hash. The hash is never read from the body.
+                if (Object.prototype.hasOwnProperty.call(body, 'adminPassword')) {
+                    input.adminPassword = body.adminPassword;
+                    // Hash without blocking the event loop (removal wins, so no work in that case)
+                    if (typeof body.adminPassword === 'string' && body.adminPassword !== '' && !Object.prototype.hasOwnProperty.call(body, 'removeAdminPassword')) {
+                        settings.checkAdminPassword(body.adminPassword);
+                        input.adminHash = await auth.hashPasswordAsync(body.adminPassword);
+                    }
+                }
+                if (Object.prototype.hasOwnProperty.call(body, 'removeAdminPassword')) input.removeAdminPassword = body.removeAdminPassword;
                 settings.save(projectPath, input);
                 this.server.redirectBack(req, res, null);
             } catch (e) {

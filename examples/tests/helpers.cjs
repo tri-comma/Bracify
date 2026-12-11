@@ -51,12 +51,13 @@ function freePort() {
 }
 
 /**
- * Start `node engine/start.cjs <appDir> <port>` as a child process (the documented way to run an app).
+ * Start `node engine/start.cjs <appDir> <port> --dev` as a child process (the documented way to run an app). --dev (the default here; pass mode = [] for production): production refuses
+ * anonymous writes (#106), and these tests write without logging in.
  * Resolves { port, base, stop, logs } once the server prints "Server ready".
  */
-async function startServer(appDir) {
+async function startServer(appDir, mode = ['--dev']) {
     const port = await freePort();
-    const child = spawn(process.execPath, [START, appDir, String(port)], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [START, appDir, String(port), ...mode], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let logs = '';
     child.stdout.on('data', d => { logs += d; });
     child.stderr.on('data', d => { logs += d; });

@@ -1559,7 +1559,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             // Must use FULL path including query for SSR to work on server
             const res = await (controller ? fetch(path, { signal: controller.signal }) : fetch(path));
             if (isStale()) return;
-            if (res.ok) html = await res.text();
+            if (!res.ok) {
+                // A refusal (a protected page without login, a 4xx/5xx page): let the browser show the real response
+                // instead of leaving the current page in place with nothing happening
+                try { window.location.assign(path); } catch (e) { /* no navigation available */ }
+                return;
+            }
+            // A redirect (a protected page sends the visitor to login.html?next=...) ends on another URL: the address bar must
+            // show it, not the URL that was clicked. Same-origin targets only.
+            if (res.redirected && res.url) {
+                try {
+                    const finalUrl = new URL(res.url, window.location.href);
+                    if (finalUrl.origin === window.location.origin) {
+                        const hash = path.indexOf('#') >= 0 ? path.slice(path.indexOf('#')) : '';
+                        path = finalUrl.pathname + finalUrl.search + (finalUrl.hash || hash);
+                    }
+                } catch (e) { /* keep the requested path */ }
+            }
+            html = await res.text();
         }
         if (isStale()) return;
 

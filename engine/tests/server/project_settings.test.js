@@ -414,7 +414,7 @@ test('#118 Studio SSR data source _sys/studio/settings.json', async (t) => {
             assert.strictEqual(s.maxLimit, undefined);
             assert.deepStrictEqual(s.effective, { maxLimit: 1000 });
             assert.deepStrictEqual(s.defaults, { maxLimit: 1000 });
-            assert.deepStrictEqual(s.env, { maxLimit: '' });
+            assert.deepStrictEqual(s.env, { maxLimit: '', adminPassword: '' });
         });
 
         await t.test('saved value is reported and effective', async () => {

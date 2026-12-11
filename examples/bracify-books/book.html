@@ -82,7 +82,8 @@
             </ul>
 
             <h3>Write a review</h3>
-            <form class="card" method="POST" action="/_sys/data/reviews.json">
+            <!-- data-t-access="public": anyone may post a review without logging in (every other write needs the admin login) -->
+            <form class="card" method="POST" action="/_sys/data/reviews.json" data-t-access="public">
                 <input type="hidden" name="data-t-redirect" value="/book.html?id={book.id}&saved=1">
                 <input type="hidden" name="book_id" value="{book.id}">
                 <div class="field row">

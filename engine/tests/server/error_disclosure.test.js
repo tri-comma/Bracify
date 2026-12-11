@@ -103,7 +103,7 @@ test('malformed JSON on system API -> 400 with no disclosure', async () => {
         const text = await res.text();
         assert.strictEqual(res.status, 400, text.slice(0, 300));
         assertNoLeak(text, { dir });
-    });
+    }, { manageProjects: true });
 });
 
 test('body limit is configurable (options.bodyLimit)', async () => {
@@ -156,7 +156,7 @@ test('system API POST with no body does not 500 / leak', async () => {
         const text = await res.text();
         assert.ok(res.status < 500, `status ${res.status}: ${text.slice(0, 300)}`);
         assertNoLeak(text, { dir });
-    });
+    }, { manageProjects: true });
 });
 
 // ---------- SSR errors ----------

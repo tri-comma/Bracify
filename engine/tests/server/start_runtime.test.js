@@ -164,6 +164,9 @@ test('BRACIFY_DATA_DIR: data.db goes to that folder (created if missing); seeds 
     // Direct GET under /_sys is 403 by design, so the seed is checked through SSR
     fs.writeFileSync(path.join(dir, 'x.html'),
         '<html><head><link data-t-source="s" href="_sys/data/x.json?_limit=1"></head><body><p id="n">{s.name}</p></body></html>');
+    // Production refuses anonymous writes (#106): a public form opens this one
+    fs.writeFileSync(path.join(dir, 'notes.html'),
+        '<html><body><form method="POST" action="/_sys/data/notes.json" data-t-access="public"><input name="text"></form></body></html>');
     const dataDir = path.join(tmpRoot, 'does', 'not', 'exist', 'yet');
     const s = await run([dir, '0'], { env: { BRACIFY_DATA_DIR: dataDir } });
     const port = s.port;
