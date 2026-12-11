@@ -24,6 +24,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 
 - Admin login: password on the Studio settings screen (stored as a hash), `POST /_sys/auth/login` / `logout`,
   `data-t-access="public"`, `<meta name="bracify-access" content="admin">` and `{_sys.user.role}` (#106).
+- Spam protection for forms anyone can send, with no external service: a per-client rate limit, a honeypot, a minimum
+  time before sending, a per-entity record cap and a body size limit; limits on the Studio settings screen and refused
+  counts on the project and Publish screens (#124).
 
 ### 日本語
 
@@ -41,6 +44,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 
 - 管理者ログイン: Studio の設定画面でのパスワード設定（ハッシュで保存）、`POST /_sys/auth/login` / `logout`、
   `data-t-access="public"`、`<meta name="bracify-access" content="admin">`、`{_sys.user.role}`（#106）。
+- 外部サービスを使わない、誰でも送れるフォームのスパム対策: 送信元ごとの回数の制限、ハニーポット、送信までの時間、
+  エンティティごとの件数の上限、本文の大きさの上限。上限は Studio の設定画面で変え、拒否件数はプロジェクト画面と
+  Publish 画面で確かめられます（#124）。
 
 ## [0.2.0] - 2026-10-30
 
