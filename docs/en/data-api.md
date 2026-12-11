@@ -141,6 +141,47 @@ The summary message joins the messages as they are in Japanese, and with a space
 | Body size | 送信内容が大きすぎます。 | The form is too large. |
 | Internal server error | 保存できませんでした。時間をおいてもう一度送ってください。 | Could not save. Please try again later. |
 
+### Confirmation page
+
+Add `data-t-confirm` to the input page's form to show a confirmation page before saving. The three screens "input → confirm → done", common for contact, application and booking forms, need only HTML.
+
+```html
+<!-- contact.html (input) -->
+<form method="POST" action="/_sys/data/contacts.json" data-t-access="public"
+      data-t-confirm="contact-confirm.html" data-t-redirect="thanks.html">
+  <label for="name">Name</label><input id="name" name="name" required>
+  <label for="message">Message</label><textarea id="message" name="message" required></textarea>
+  <button>Review</button>
+</form>
+
+<!-- contact-confirm.html (confirm) -->
+<p data-t-if="_sys.query.error">{_sys.query.error}</p>
+<dl>
+  <dt>Name</dt><dd>{_sys.form.name}</dd>
+  <dt>Message</dt><dd>{_sys.form.message}</dd>
+</dl>
+<form method="POST" action="/_sys/data/contacts.json?_confirm=1">
+  <button>Send</button>
+</form>
+<a href="contact.html">Edit</a>
+```
+
+1. When the input page's form is sent, the server only runs the [validation](#server-side-validation) and, for forms anyone can send, the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) checks. Nothing is saved.
+   - With an error, the visitor [goes back to the input page](#showing-input-errors-back-to-the-form-with-the-input-kept) as usual.
+   - Without one, the input is kept on the server for up to 30 minutes and the visitor goes to the `data-t-confirm` page. The input never goes into the URL.
+2. The confirmation page (the page named in `data-t-confirm`) shows the input with `{_sys.form.<field>}`. Reloading keeps it. On other pages `{_sys.form}` is empty.
+3. Sending the confirmation page's form (whose `action` has `?_confirm=1`) saves the input kept on the server. The confirmation form's own content is not used, so exactly what was confirmed is saved. After saving, the visitor goes to the input form's `data-t-redirect`. [Notifications](./notify.md) are sent then, once.
+4. Going back to the input page with "Edit" shows the form filled in with the input (except password and file fields). Sending it again updates the confirmation page too.
+
+- **Sending twice**: sending the confirmation page again after saving (a double click, the back button) does not save twice; the visitor goes to the done page.
+- **Expiry**: pressing "Send" more than 30 minutes after the input, or after a server restart, saves nothing and goes back to the input page with "Your input has expired. Please fill in the form again." (on Japanese pages, "入力内容の有効期限が切れました。もう一度入力してください。") in `{_sys.query.error}`.
+- **Opening the confirmation page directly**: there is no input, so `{_sys.form.<field>}` is empty.
+- **Choices**: `{_sys.form.<field>}` shows the value that was sent (`value`). For a `<select>`, radio buttons or checkboxes, use `{_sys.formLabel.<field>}` to show the text the visitor saw (the `<option>` text or the `<label>` text). Several chosen items become one text joined with ", " ("、" on Japanese pages). For a field that is not a choice, `{_sys.formLabel.<field>}` is the same as `{_sys.form.<field>}`.
+- **The confirmation form**: it needs neither `data-t-access` nor any fields. Whether anyone can send and the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) are taken from the checks on the input page's form.
+- **One per browser**: the server keeps one input per browser. Sending another form with a confirmation page replaces the earlier input.
+- **Which forms**: create (`POST`) forms only. It cannot be used on forms that send files (`<input type="file">`): `data-t-confirm` is ignored there, with a warning in the server log.
+- **How the input is handled**: as with [input kept after an input error](#showing-input-errors-back-to-the-form-with-the-input-kept), it never goes into URLs, the history or the server log. The browser gets only a temporary key in an HttpOnly cookie.
+
 ### Stored value types
 
 Values of a `POST` / `PUT` that pass validation are converted to the type of the form's input before they are stored (Studio's record create/update follows the same rules). Form values are strings by nature, and storing them as such makes `_sort` order text and lets `"false"` count as true in `data-t-if`.

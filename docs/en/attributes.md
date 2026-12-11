@@ -371,8 +371,16 @@ Specifies the transition destination URL after a process (such as form submissio
 
 - **Specification**: Specify the relative or absolute path of the destination.
 - **Target Tag**: `form` tag.
-- **Operation**: After the server completes the process, it redirects with a 302 status to the specified path. If not specified, it reloads the current page. It is not used when a send is refused (an input error and so on): the visitor goes back to the page the form was sent from (it is used only when there is no `Referer`).
+- **Operation**: After the server completes the process, it redirects with a 302 status to the specified path. If not specified, it reloads the current page. It is not used when a send is refused (an input error and so on): the visitor goes back to the page the form was sent from (it is used only when there is no `Referer`). On a form with `data-t-confirm`, it is used after the confirmation page saves.
 - **Destination rules**: Relative paths are resolved against the page containing the form. Only same-origin destinations are allowed; anything else falls back to the form page, or `/`.
+
+### `data-t-confirm`
+
+Shows a confirmation page before saving ([confirmation page](./data-api.md#confirmation-page)).
+
+- **Specification**: the relative or absolute path of the confirmation page (resolved like `data-t-redirect`, same origin only).
+- **Target Tag**: a create (`POST`) `form` whose destination is `/_sys/data/<entity>.json`.
+- **Operation**: the send is only validated, the input is kept on the server for up to 30 minutes, and the visitor goes to the confirmation page. Saving happens when the confirmation page's `?_confirm=1` form is sent, followed by `data-t-redirect`. Ignored on forms that send files.
 
 ### `data-t-message`
 
