@@ -14,6 +14,7 @@ const EngineServer = require('../../server/index.cjs');
 const db = require('../../server/db/index.cjs');
 const auth = require('../../server/auth.cjs');
 const sqlite3 = require('sqlite3').verbose();
+const { fetchToken } = require('../helpers/protection.cjs');
 
 const ENV = 'BRACIFY_ADMIN_PASSWORD';
 const savedEnv = process.env[ENV];
@@ -80,9 +81,10 @@ async function withServer(opts, fn) {
         fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
         fs.writeFileSync(path.join(dir, name), content);
     }
-    if (password) writeSettings(dir, { version: 1, adminPasswordHash: password === true ? HASH : password });
+    // #124: public writes are rate limited per client; the limits are raised so that these tests are not about them
+    writeSettings(dir, { version: 1, publicPerMinute: 100000, publicPerDay: 100000, ...(password ? { adminPasswordHash: password === true ? HASH : password } : {}) });
     const logs = [];
-    const server = new EngineServer(0, (m) => logs.push(String(m)), { sqlite3, dev: false, ...serverOpts });
+    const server = new EngineServer(0, (m) => logs.push(String(m)), { sqlite3, dev: false, publicMinMs: 0, ...serverOpts });
     let port;
     if (startFirst) { port = await server.start(); await server.setCurrentProjectPath(dir); }
     else { await server.setCurrentProjectPath(dir); port = await server.start(); }
@@ -103,6 +105,8 @@ const jsonWrite = (base, entity, method, qs, body, headers = {}) => raw(api(base
 const formWrite = (base, entity, qs, fields, headers = {}) => raw(api(base, entity, qs), {
     method: 'POST', headers: { ...FORM_H, ...headers }, body: new URLSearchParams({ 'data-t-redirect': '/thanks.html', ...fields }).toString()
 });
+// #124: anonymous writes to a public form carry the data-t-ts token SSR put into the form (valid for 24 hours, reusable)
+const tsOf = (base) => fetchToken(base, '/contact.html');
 const loc = (r) => r.headers.get('location') || '';
 const errOf = (r) => new URL(loc(r), 'http://x').searchParams.get('error');
 const accepted = (r, msg = '') => {
@@ -212,8 +216,9 @@ test('#106 write guard: password set, not logged in -> refused; logged in -> POS
 test('#106 data-t-access="public": opens exactly the kind of that form, for that entity', async (t) => {
     await withServer({ password: true }, async ({ base }) => {
         await t.test('public create form: anonymous POST works; PUT and DELETE of the same entity are refused', async () => {
-            accepted(await jsonWrite(base, 'contacts', 'POST', '', { id: 'c1', name: 'Ann' }), 'POST');
-            accepted(await formWrite(base, 'contacts', '', { name: 'Bob' }), 'form POST');
+            const ts = await tsOf(base);
+            accepted(await jsonWrite(base, 'contacts', 'POST', '', { id: 'c1', name: 'Ann', 'data-t-ts': ts }), 'POST');
+            accepted(await formWrite(base, 'contacts', '', { name: 'Bob', 'data-t-ts': ts }), 'form POST');
             assert.strictEqual((await db.find('contacts', {})).length, 2);
             await refusedJson(await jsonWrite(base, 'contacts', 'PUT', '?id=c1', { name: 'Zed' }), null, 'PUT');
             refusedForm(await formWrite(base, 'contacts', '?_method=PUT&id=c1', { name: 'Zed' }));
@@ -230,9 +235,10 @@ test('#106 data-t-access="public": opens exactly the kind of that form, for that
 
         await t.test('public PUT form opens PUT only', async () => {
             await db.save('pubput', 'p1', { v: 'old' });
-            accepted(await formWrite(base, 'pubput', '?_method=PUT&id=p1', { v: 'new' }), 'form PUT');
+            const ts = await tsOf(base);
+            accepted(await formWrite(base, 'pubput', '?_method=PUT&id=p1', { v: 'new', 'data-t-ts': ts }), 'form PUT');
             assert.strictEqual((await db.find('pubput', { id: 'p1' }))[0].v, 'new');
-            accepted(await jsonWrite(base, 'pubput', 'PUT', '?id=p1', { v: 'newer' }), 'JSON PUT');
+            accepted(await jsonWrite(base, 'pubput', 'PUT', '?id=p1', { v: 'newer', 'data-t-ts': ts }), 'JSON PUT');
             await refusedJson(await jsonWrite(base, 'pubput', 'POST', '', { v: 'x' }), null, 'POST');
             await refusedJson(await jsonWrite(base, 'pubput', 'DELETE', '?id=p1'), null, 'DELETE');
             assert.strictEqual((await db.find('pubput', { id: 'p1' })).length, 1);
@@ -242,12 +248,12 @@ test('#106 data-t-access="public": opens exactly the kind of that form, for that
             await db.save('pubdel', 'd1', { v: 1 });
             await refusedJson(await jsonWrite(base, 'pubdel', 'POST', '', { v: 2 }), null, 'POST');
             await refusedJson(await jsonWrite(base, 'pubdel', 'PUT', '?id=d1', { v: 3 }), null, 'PUT');
-            accepted(await jsonWrite(base, 'pubdel', 'DELETE', '?id=d1'), 'DELETE');
+            accepted(await formWrite(base, 'pubdel', '?_method=DELETE&id=d1', { 'data-t-ts': await tsOf(base) }), 'DELETE');
             assert.strictEqual((await db.find('pubdel', {})).length, 0);
         });
 
         await t.test('a public form in an included part counts', async () => {
-            accepted(await jsonWrite(base, 'partpub', 'POST', '', { v: 'hi' }), 'POST');
+            accepted(await jsonWrite(base, 'partpub', 'POST', '', { v: 'hi', 'data-t-ts': await tsOf(base) }), 'POST');
             assert.strictEqual((await db.find('partpub', {})).length, 1);
             await refusedJson(await jsonWrite(base, 'partpub', 'DELETE', '?id=zz'), null, 'DELETE');
         });
@@ -255,18 +261,20 @@ test('#106 data-t-access="public": opens exactly the kind of that form, for that
         await t.test('any value other than public (other) opens nothing; the value is trimmed and case-insensitive', async () => {
             await refusedJson(await jsonWrite(base, 'other', 'POST', '', { v: 'x' }), null, 'other');
             assert.strictEqual((await db.find('other', {})).length, 0);
-            accepted(await jsonWrite(base, 'loose', 'POST', '', { v: 'x' }), '" Public "');
+            accepted(await jsonWrite(base, 'loose', 'POST', '', { v: 'x', 'data-t-ts': await tsOf(base) }), '" Public "');
         });
 
         await t.test('validation still applies to public writes', async () => {
-            const json = await jsonWrite(base, 'contacts', 'POST', '', { name: 'x'.repeat(50) });
+            const ts = await tsOf(base);
+            const json = await jsonWrite(base, 'contacts', 'POST', '', { name: 'x'.repeat(50), 'data-t-ts': ts });
             assert.strictEqual(json.status, 400, 'JSON: validation error, not 401');
-            const missing = await jsonWrite(base, 'contacts', 'POST', '', {});
+            assert.ok(!/reload/i.test((await json.json()).error), 'the validation error, not the token one');
+            const missing = await jsonWrite(base, 'contacts', 'POST', '', { 'data-t-ts': ts });
             assert.strictEqual(missing.status, 400, 'required field missing');
-            const r = await formWrite(base, 'contacts', '', { name: 'x'.repeat(50) });
+            const r = await formWrite(base, 'contacts', '', { name: 'x'.repeat(50), 'data-t-ts': ts });
             assert.strictEqual(r.status, 303);
             assert.ok(errOf(r), loc(r));
-            assert.ok(!/log in|admin password/i.test(errOf(r)), 'the error is the validation one: ' + errOf(r));
+            assert.ok(!/log in|admin password|reload/i.test(errOf(r)), 'the error is the validation one: ' + errOf(r));
             assert.ok(!(await db.find('contacts', {})).some(c => String(c.name).length > 10));
         });
     });
@@ -274,7 +282,7 @@ test('#106 data-t-access="public": opens exactly the kind of that form, for that
 
 test('#106 public forms work with no admin password set (contact forms need no login)', async () => {
     await withServer({ password: false }, async ({ base }) => {
-        accepted(await jsonWrite(base, 'contacts', 'POST', '', { name: 'Ann' }));
+        accepted(await jsonWrite(base, 'contacts', 'POST', '', { name: 'Ann', 'data-t-ts': await tsOf(base) }));
         await refusedJson(await jsonWrite(base, 'notes', 'POST', '', { text: 'x' }), /no admin password/i);
     });
 });
@@ -315,7 +323,7 @@ test('#106 modes: dev (explicit and constructor default) allows writes and warns
 
     await t.test('dev writes allowed by a public form do not warn', async () => {
         await withServer({ password: true, server: { dev: true } }, async ({ base, logs }) => {
-            accepted(await jsonWrite(base, 'contacts', 'POST', '', { name: 'Ann' }));
+            accepted(await jsonWrite(base, 'contacts', 'POST', '', { name: 'Ann', 'data-t-ts': await tsOf(base) }));
             assert.ok(!logs.some(l => l.includes('[Access]') && l.includes('contacts')), logs.join('\n'));
         });
     });

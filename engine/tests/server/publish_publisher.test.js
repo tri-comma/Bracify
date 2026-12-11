@@ -492,3 +492,175 @@ test('#105 every secret marker is absent from all outputs in a full domain publi
     const blob = r.logs.join('\n') + allText(r.fake);
     for (const s of SECRETS) assert.ok(!blob.includes(s), s);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Issue #124: after the verification, the publisher reads the remote protection.json (refused sends)
+//   one exec reading ~/.bracify/sites/<id>/data/protection.json (the fake answers unknown commands with code 0 and empty
+//   output: empty output means "none"); the result gets `protection` (validated: numbers only, entity names
+//   ^[A-Za-z0-9_-]+$, at most 50 entities) and one log line:
+//   "Refused sends on the server: N in total, M today" or "No refused sends recorded on the server".
+//   Whatever the file holds, the publish never fails because of it.
+// ---------------------------------------------------------------------------------------------
+const PROT = {
+    version: 1, since: '2026-12-01T00:00:00.000Z',
+    today: { date: '2026-12-11', rate: 1, honeypot: 1, tooFast: 0, token: 1, cap: 0, size: 0 },
+    total: { rate: 5, honeypot: 3, tooFast: 1, token: 2, cap: 1, size: 0 },
+    nearCap: { contacts: { count: 8500, cap: 10000, at: '2026-12-10T10:00:00.000Z' } }
+};
+const protRule = (content) => ({ match: 'protection.json', result: { code: 0, stdout: typeof content === 'string' ? content : JSON.stringify(content) } });
+const protExecs = (fake) => fake.execs().filter(e => /protection\.json/.test(e.cmd + '\n' + (e.stdin || '')));
+const entityCount = (p) => !p || !p.nearCap ? 0 : (Array.isArray(p.nearCap) ? p.nearCap.length : Object.keys(p.nearCap).length);
+const nothingToShow = (p) => {
+    if (!p) return true;
+    if (typeof p !== 'object') return false;
+    if (Object.keys(p).length === 0) return true;
+    const sum = (o) => Object.entries(o || {}).filter(([k]) => k !== 'date').reduce((a, [, v]) => a + (Number(v) || 0), 0);
+    return sum(p.total) === 0 && sum(p.today) === 0 && entityCount(p) === 0;
+};
+
+test('#124 publish reads the remote protection.json after the verification and reports it', async (t) => {
+    const r = await run({ fakeOpts: { rules: [protRule(PROT)] } });
+    assert.ifError(r.error);
+    const { fake, result, logs } = r;
+
+    await t.test('one read of <site>/data/protection.json, after the site was verified, changing nothing', () => {
+        const execs = protExecs(fake);
+        assert.strictEqual(execs.length, 1, 'a single exec');
+        assert.match(execs[0].cmd, /\.bracify\/sites\/p1\/data\/protection\.json/);
+        assert.ok(!/\b(rm|mv|tee|touch|chmod|sed -i)\b|>\s*[^&\/\s]/.test(execs[0].cmd.replace(/2>\s*&1|2>\s*\/dev\/null|>\s*\/dev\/null/g, '')), 'a read only: ' + execs[0].cmd);
+        const readAt = fake.events.indexOf(execs[0]);
+        const verify = lastIdxOf(fake, isExec(/127\.0\.0\.1:8080/));
+        assert.ok(readAt > verify, 'after the verification');
+        assert.ok(fake.events.slice(readAt).every(e => e.type !== 'put'), 'no upload after it');
+    });
+
+    await t.test('the result carries the validated numbers and the near-cap entity', () => {
+        const p = result.protection;
+        assert.ok(p && typeof p === 'object', 'result.protection');
+        assert.strictEqual(p.total.rate, 5);
+        assert.strictEqual(p.total.honeypot, 3);
+        assert.strictEqual(p.total.tooFast, 1);
+        assert.strictEqual(p.total.token, 2);
+        assert.strictEqual(p.total.cap, 1);
+        assert.strictEqual(p.total.size, 0);
+        assert.strictEqual(p.today.rate, 1);
+        assert.strictEqual(p.today.token, 1);
+        const s = JSON.stringify(p);
+        assert.ok(s.includes('contacts') && s.includes('8500') && s.includes('10000'), s);
+        assert.strictEqual(entityCount(p), 1);
+    });
+
+    await t.test('the usual result fields are unchanged', () => {
+        assert.strictEqual(result.url, 'http://203.0.113.10:8080/');
+        assert.strictEqual(result.appPort, 8080);
+        assert.strictEqual(result.keyInstalled, true);
+    });
+
+    await t.test('one log line with the totals (12 in total, 3 today)', () => {
+        const lines = logs.filter(l => /Refused sends on the server/.test(l));
+        assert.strictEqual(lines.length, 1, logs.join('\n'));
+        assert.match(lines[0], /Refused sends on the server: 12 in total, 3 today/);
+        assert.ok(!logs.some(l => /No refused sends recorded/.test(l)));
+    });
+});
+
+test('#124 publish: an empty answer or a missing file means nothing to show', async () => {
+    const r = await run();
+    assert.ifError(r.error);
+    assert.ok(nothingToShow(r.result.protection), JSON.stringify(r.result.protection));
+    assert.ok(r.logs.some(l => /No refused sends recorded/.test(l)), r.logs.join('\n'));
+    assert.ok(!r.logs.some(l => /Refused sends on the server/.test(l)));
+    assert.strictEqual(protExecs(r.fake).length, 1, 'the file is still asked for');
+});
+
+test('#124 publish: an update (stored fingerprint, Studio key) reads it too', async () => {
+    const fp = 'SHA256:STOREDFPaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const r = await run({
+        keyStore: createKeyStore(),
+        fakeOpts: {
+            fingerprint: fp, studioKeyAuthorized: true, runPidAlive: true, rules: [protRule(PROT)],
+            existing: [/\.bracify\/engine\/[0-9a-f]{12}(\/.*)?$/, /\.bracify\/sites\/p1\/data\/data\.db$/]
+        },
+        target: baseTarget({ fingerprint: fp, appPort: 8090 }), auth: {}
+    });
+    assert.ifError(r.error);
+    assert.strictEqual(r.result.protection.total.rate, 5);
+    assert.ok(r.logs.some(l => /Refused sends on the server: 12 in total, 3 today/.test(l)));
+});
+
+test('#124 publish: a file that cannot be read never fails the publish, and invalid JSON or shapes are ignored', async (t) => {
+    const junk = ['{ not json', '[', '[]', 'null', '"text"', '123', 'true', '{}', '{"total":"x"}', '{"total":[1,2],"today":7,"nearCap":"z"}', '<html>not json</html>', 'x'.repeat(200000)];
+    for (const content of junk) {
+        await t.test(`file content ${JSON.stringify(content).slice(0, 40)}`, async () => {
+            const r = await run({ fakeOpts: { rules: [protRule(content)] } });
+            assert.ifError(r.error);
+            assert.strictEqual(r.result.url, 'http://203.0.113.10:8080/');
+            assert.ok(nothingToShow(r.result.protection), JSON.stringify(r.result.protection));
+            assert.ok(!r.logs.some(l => /NaN|undefined|\[object/.test(l)), r.logs.join('\n'));
+            assert.ok(!r.logs.some(l => /Refused sends on the server: [1-9]/.test(l)), 'no invented counts');
+        });
+    }
+    await t.test('the read fails (exit code 1 with an error text)', async () => {
+        const r = await run({ fakeOpts: { rules: [{ match: 'protection.json', result: { code: 1, stdout: 'partial', stderr: 'cat: Permission denied' } }] } });
+        assert.ifError(r.error);
+        assert.ok(nothingToShow(r.result.protection));
+        assert.ok(!r.logs.some(l => /Refused sends on the server: [1-9]/.test(l)));
+    });
+    await t.test('the read throws (the connection drops)', async () => {
+        const r = await run({ fakeOpts: { rules: [{ match: 'protection.json', result: () => { throw new Error('connection reset'); } }] } });
+        assert.ifError(r.error);
+        assert.strictEqual(r.result.url, 'http://203.0.113.10:8080/');
+        assert.ok(nothingToShow(r.result.protection));
+    });
+});
+
+test('#124 publish: hostile or odd values are dropped (numbers only, entity names validated, at most 50 entities)', async (t) => {
+    await t.test('bad entity names and non-numbers never reach the result or the log', async () => {
+        const evil = {
+            version: 1,
+            today: { date: '2026-12-11', rate: 2, honeypot: '<script>alert(1)</script>', token: 'many', cap: 0 },
+            total: { rate: 4, honeypot: 1, size: { x: 1 }, tooFast: null, token: -5, cap: 1.5 },
+            nearCap: {
+                'ok_1': { count: 8, cap: 10, at: '2026-12-10T10:00:00.000Z' },
+                '../../etc/passwd': { count: 1, cap: 2 },
+                'a b': { count: 1, cap: 2 },
+                '<b>x</b>': { count: 1, cap: 2 },
+                'bad-count': { count: 'x-evil-count', cap: 10 },
+                'bad-cap': { count: 1, cap: '<img src=x>' },
+                '': { count: 1, cap: 2 },
+                'semi;rm': { count: 1, cap: 2 }
+            }
+        };
+        const r = await run({ fakeOpts: { rules: [protRule(evil)] } });
+        assert.ifError(r.error);
+        const s = JSON.stringify(r.result.protection || {});
+        for (const bad of ['<script', '<b>', '<img', '..', 'passwd', 'a b', 'x-evil-count', 'semi;rm', 'many']) assert.ok(!s.includes(bad), `leaked ${bad}: ${s}`);
+        for (const bad of ['<script', '<b>', '<img', 'passwd', 'x-evil-count']) assert.ok(!r.logs.join('\n').includes(bad), `leaked into the log: ${bad}`);
+        assert.ok(r.result.protection && s.includes('ok_1'), 'a valid entity is kept');
+    });
+
+    await t.test('more than 50 entities: at most 50 are kept', async () => {
+        const nearCap = {};
+        for (let i = 0; i < 80; i++) nearCap['entity_' + i] = { count: 9, cap: 10, at: '2026-12-10T10:00:00.000Z' };
+        const r = await run({ fakeOpts: { rules: [protRule({ ...PROT, nearCap })] } });
+        assert.ifError(r.error);
+        const n = entityCount(r.result.protection);
+        assert.ok(n >= 1 && n <= 50, `kept ${n} entities`);
+        assert.strictEqual(r.result.protection.total.rate, 5, 'the counts are kept');
+    });
+
+    await t.test('the near-cap list as an array or with extra keys does not break it', async () => {
+        const r = await run({ fakeOpts: { rules: [protRule({ ...PROT, nearCap: [{ entity: 'a', count: 1, cap: 2 }], extra: { deep: [1, 2, 3] }, __proto__: { polluted: 1 } })] } });
+        assert.ifError(r.error);
+        assert.strictEqual(({}).polluted, undefined);
+        assert.ok(!JSON.stringify(r.result.protection || {}).includes('deep'), 'unknown keys are not passed on');
+    });
+});
+
+test('#124 publish: the protection read leaks no secret and the connection is still closed', async () => {
+    const r = await run({ fakeOpts: { rules: [protRule(PROT)] } });
+    assert.ifError(r.error);
+    const blob = r.logs.join('\n') + JSON.stringify(r.result) + allText(r.fake);
+    for (const s of SECRETS) assert.ok(!blob.includes(s), `leaked: ${s}`);
+    assert.ok(r.fake.conns.every(c => c.closed));
+});

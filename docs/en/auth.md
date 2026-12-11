@@ -54,7 +54,7 @@ The login screen and the logout button are ordinary forms.
 - **Login state**: kept for 7 days in a signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS).
   - The server creates the signing key itself and stores it as `session.key` in the data folder (`_sys`, or `BRACIFY_DATA_DIR`).
   - You never need to handle it: `_sys` cannot be read from outside, and the key is not sent to the server when publishing.
-  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` in the same folder, if there is none, so the key is not committed when the project is kept in git.
+  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` and `protection.json` (the [spam protection](#checking-refused-sends) record) in the same folder, if there is none, so the key is not committed when the project is kept in git.
 - **What logging out covers**: logging out removes the cookie in that browser. To end the logins in every other browser and device too, change the admin password.
 
 ## Forms anyone can send (`data-t-access="public"`)
@@ -71,6 +71,31 @@ The login screen and the logout button are ordinary forms.
 - Forms are read the same way as the forms used for [server-side validation](./data-api.md#server-side-validation), including `data-t-include` parts and layouts.
 - Opened writes are still validated against the constraints derived from the forms.
 - A value of `data-t-access` other than `public` opens nothing.
+- Opened writes get [spam protection](#protecting-forms-anyone-can-send-spam-protection) automatically.
+
+## Protecting forms anyone can send (spam protection)
+
+Writes opened with `data-t-access="public"` (sends by someone not logged in as the administrator) get the protections below automatically. Nothing needs to be declared, and no external service is used. They do not apply to writes by a logged-in administrator. They work the same in development mode (the Studio preview), so you can see them in action there.
+
+| Protection | What it does | Response when it refuses |
+|---|---|---|
+| Rate limit | Limits writes from the same client (IP address) per minute and per day (defaults: 5 a minute, 100 a day; see [Settings](./settings.md)) | Nothing is saved. A form gets `?error=` ("Too many submissions. Please wait a while and try again."), anything else gets 429 |
+| Honeypot | SSR adds an input hidden from people (`data-t-hp`) to public forms. A value in it marks the send as a bot | Nothing is saved, and the redirect is the same as on success (so bots do not notice) |
+| Time before sending | SSR adds a signed value with the time the page was shown (`data-t-ts`) to public forms. Sends within 2 seconds of showing the page, and sends more than 24 hours later, are refused | Nothing is saved. A form gets `?error=` (within 2 seconds: "Please send the form again."; missing, invalid or older than 24 hours: "Please reload the page and send the form again."), anything else gets 400 |
+| Record cap | Public creates (`POST`) are refused once the entity has reached the cap (default 10,000 records) | Nothing is saved. A form gets `?error=` ("This form is not accepting submissions right now."), anything else gets 429 |
+| Body size | A public write's body is at most 32 KB with at most 100 fields (fixed) | 413 / `?error=` |
+
+- Behind a reverse proxy, the client address follows [`BRACIFY_TRUST_PROXY`](./deployment.md#starting-server-mode) (set automatically on sites published from Studio). People who share one IP address, such as at a company or school, share the rate limit.
+- The rate-limit state is kept in memory and is lost when the server restarts.
+- The time value is signed with the same key as the login state (`session.key`). A form shown again after an input error, or a reloaded page, gets a new value.
+- Sends from your own JavaScript, or forms that do not go through SSR, have no `data-t-ts` and are refused.
+
+### Checking refused sends
+
+The server records the number of refused sends (per reason) and the entities above 80% of the cap in `protection.json` in the data folder. Bracify writes this file; you do not need to edit it. It is not sent to the server when you publish, and a `.gitignore` excluding it is created in the same folder if there is none.
+
+- **Preview**: the "Protection" part of the Studio project screen shows today's and the total refused sends, and the entities near the cap.
+- **Published site**: each time you publish or update, Studio reads the server's record and shows it on the Publish screen.
 
 ## Protecting pages (`<meta name="bracify-access">`)
 

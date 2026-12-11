@@ -42,6 +42,33 @@
                 </div>
 
                 <div class="form-group">
+                    <label>Public sends per minute <span style="color: var(--text-muted); font-weight: normal;">(publicPerMinute)</span></label>
+                    <input type="number" name="publicPerMinute" min="1" max="100000" step="1">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        How many times one visitor may send a public form per minute. Currently in effect: {settings.effective.publicPerMinute}. Default: {settings.defaults.publicPerMinute}.
+                        Leave empty to use the default.
+                    </p>
+                </div>
+
+                <div class="form-group">
+                    <label>Public sends per day <span style="color: var(--text-muted); font-weight: normal;">(publicPerDay)</span></label>
+                    <input type="number" name="publicPerDay" min="1" max="100000" step="1">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        How many times one visitor may send a public form per day. Currently in effect: {settings.effective.publicPerDay}. Default: {settings.defaults.publicPerDay}.
+                        Leave empty to use the default.
+                    </p>
+                </div>
+
+                <div class="form-group">
+                    <label>Public record cap <span style="color: var(--text-muted); font-weight: normal;">(publicMaxRecords)</span></label>
+                    <input type="number" name="publicMaxRecords" min="1" max="10000000" step="1">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        Most records one list may hold before public forms stop adding more. Currently in effect: {settings.effective.publicMaxRecords}. Default: {settings.defaults.publicMaxRecords}.
+                        Leave empty to use the default.
+                    </p>
+                </div>
+
+                <div class="form-group">
                     <label>Admin password</label>
                     <p style="font-size: 0.85rem;">
                         Status:

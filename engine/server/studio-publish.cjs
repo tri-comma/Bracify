@@ -14,6 +14,18 @@ const UserError = require('./user-error.cjs');
 const MAX_LOG_LINES = 500;
 const JOB_DEADLINE_MS = 45 * 60 * 1000;
 
+// The refused-sends summary of the last publish for publish.html: sums for the screen, or null when there is nothing to show
+const sumReasons = (o) => (o && typeof o === 'object' ? Object.entries(o).reduce((a, [k, v]) => a + (k !== 'date' && typeof v === 'number' && Number.isFinite(v) ? v : 0), 0) : 0);
+const summarizeProtection = (p) => {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    const near = p.nearCap && typeof p.nearCap === 'object' && !Array.isArray(p.nearCap)
+        ? Object.entries(p.nearCap).filter(([, v]) => v && Number.isFinite(v.count) && Number.isFinite(v.cap)).map(([entity, v]) => ({ entity, count: v.count, cap: v.cap }))
+        : [];
+    const total = sumReasons(p.total), today = sumReasons(p.today);
+    if (!total && !today && !near.length) return null;
+    return { ...p, totalSum: total, todaySum: today, nearCapList: near, hasNearCap: near.length > 0 };
+};
+
 const str = (v) => (typeof v === 'string' ? v : '');
 const pageUrl = (id, extra = '') => `/publish.html?project=${encodeURIComponent(id)}${extra}`;
 
@@ -62,7 +74,8 @@ class StudioPublish {
                 log: job.log.map(line => ({ line })),
                 url: job.url
             } : null,
-            keyPath
+            keyPath,
+            protection: summarizeProtection(rec.publish_protection)
         };
     }
 
@@ -111,7 +124,9 @@ class StudioPublish {
                     publish_fingerprint: str(result && result.fingerprint),
                     publish_app_port: result && result.appPort,
                     publish_url: job.url,
-                    publish_at: new Date().toISOString()
+                    publish_at: new Date().toISOString(),
+                    // Refused sends the server recorded (#124); a server with none clears the old summary
+                    publish_protection: result && result.protection && typeof result.protection === 'object' ? result.protection : {}
                 });
                 job.status = 'done';
             } catch (e) {

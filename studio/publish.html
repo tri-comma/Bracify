@@ -92,6 +92,20 @@
             </form>
         </div>
 
+        <div class="card" data-t-if="publish.protection">
+            <h3>Refused sends on the server</h3>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">
+                Read from the server when you last published. Sends to public forms that were turned away as spam.
+            </p>
+            <p>Today: <strong>{publish.protection.todaySum}</strong> &nbsp; In total: <strong>{publish.protection.totalSum}</strong></p>
+            <div data-t-if="publish.protection.hasNearCap">
+                <p style="font-size: 0.9rem; color: #f59e0b;">Close to the record limit:</p>
+                <ul>
+                    <li data-t-list="publish.protection.nearCapList">{publish.protection.nearCapList.entity}: {publish.protection.nearCapList.count} / {publish.protection.nearCapList.cap}</li>
+                </ul>
+            </div>
+        </div>
+
         <div class="card" data-t-if="publish.target.hasFingerprint">
             <span class="section-label">Server</span>
             <p style="font-size: 0.85rem; color: var(--text-muted); overflow-wrap: anywhere;">

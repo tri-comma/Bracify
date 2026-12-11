@@ -11,7 +11,17 @@ const StudioPublish = require('./studio-publish.cjs');
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish|protection)\.json(?:\?(.*))?$/;
+
+// Plain-language names of the refusal reasons (#124); the internal keys never reach the screen
+const PROTECTION_LABELS = [
+    ['rate', 'Too many sends from one visitor'],
+    ['honeypot', 'Caught by the hidden field'],
+    ['tooFast', 'Sent too quickly after the page opened'],
+    ['token', 'Page opened too long ago, or not opened at all'],
+    ['cap', 'Record limit reached'],
+    ['size', 'Form too large']
+];
 
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o && typeof o === 'object') ? o[k] : undefined, obj);
 
@@ -96,6 +106,29 @@ class StudioData {
         return schemas.find(s => s.entity === entity) || null;
     }
 
+    // The "Protection" card (#124): what the preview server recorded in <project>/_sys/protection.json, ready for the template.
+    // Never throws: a missing project, a missing file or a broken one all give the empty state.
+    async describeProtection(id) {
+        const empty = { empty: true, hasNearCap: false, rows: [], nearCap: [], todaySum: 0, totalSum: 0 };
+        try {
+            const projectPath = await this.resolveProjectPath(id);
+            const doc = JSON.parse(fs.readFileSync(path.join(projectPath, '_sys', 'protection.json'), 'utf8'));
+            if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return empty;
+            const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+            const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+            const today = obj(doc.today), total = obj(doc.total);
+            const rows = PROTECTION_LABELS.map(([key, label]) => ({ label, today: num(today[key]), total: num(total[key]) }));
+            const nearCap = Object.entries(obj(doc.nearCap))
+                .filter(([name, v]) => /^[A-Za-z0-9_-]+$/.test(name) && v && typeof v === 'object' && Number.isFinite(v.count) && Number.isFinite(v.cap))
+                .map(([entity, v]) => ({ entity, count: v.count, cap: v.cap }));
+            const todaySum = rows.reduce((a, r) => a + r.today, 0), totalSum = rows.reduce((a, r) => a + r.total, 0);
+            if (!totalSum && !todaySum && !nearCap.length) return empty;
+            return { empty: false, hasNearCap: nearCap.length > 0, rows, nearCap, todaySum, totalSum };
+        } catch (e) {
+            return empty;
+        }
+    }
+
     // SSR data fetcher for virtual hrefs (returns undefined when href is not a studio href)
     async fetch(href) {
         const m = String(href).match(STUDIO_HREF);
@@ -105,6 +138,7 @@ class StudioData {
         try {
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             if (kind === 'publish') return await this.publish.describe(q.project);
+            if (kind === 'protection') return await this.describeProtection(q.project);
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
                     return (await this.loadSchemas(dbm, projectPath)).map(e => ({

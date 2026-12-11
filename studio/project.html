@@ -7,6 +7,7 @@
     <title>Project Details | Bracify Studio</title>
     <!-- Data Source: Fetch single project if ID exists -->
     <link data-t-source="project" href="_sys/data/projects.json?id={?id}&_limit=1">
+    <link data-t-source="protection" href="_sys/studio/protection.json?project={?id}">
     <link rel="stylesheet" href="common.css">
     <script src="bracify.js"></script>
 </head>
@@ -104,6 +105,40 @@
                         <span style="font-size: 0.85rem; color: var(--text-muted);">Current Status:</span>
                         <span class="status-dot {project.status}"></span>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" data-t-if="project.id" style="margin-top: 2rem;">
+            <span class="section-label">Protection</span>
+            <h3>Refused sends</h3>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">
+                Sends to public forms that this project's preview server turned away as spam.
+            </p>
+            <p data-t-if="protection.empty">No refused sends recorded yet.</p>
+            <div data-t-if="!protection.empty">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>Reason</th><th style="text-align: right;">Today</th><th style="text-align: right;">Total</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr data-t-list="protection.rows">
+                            <td>{protection.rows.label}</td>
+                            <td style="text-align: right;">{protection.rows.today}</td>
+                            <td style="text-align: right;">{protection.rows.total}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>All reasons</strong></td>
+                            <td style="text-align: right;"><strong>{protection.todaySum}</strong></td>
+                            <td style="text-align: right;"><strong>{protection.totalSum}</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div data-t-if="protection.hasNearCap" style="margin-top: 1rem;">
+                    <p style="font-size: 0.9rem; color: #f59e0b;">Close to the record limit:</p>
+                    <ul>
+                        <li data-t-list="protection.nearCap">{protection.nearCap.entity}: {protection.nearCap.count} / {protection.nearCap.cap}</li>
+                    </ul>
                 </div>
             </div>
         </div>

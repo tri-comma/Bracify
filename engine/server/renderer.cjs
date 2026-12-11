@@ -16,7 +16,8 @@ async function processHTML(html, data, includeResolver, dataFetcher, logger, opt
     const engine = new Engine({ includeResolver, dataFetcher, logger });
 
     // Process the entire document
-    await engine.processElement(document.documentElement, data, { stripAttributes: true, ...options });
+    const { beforeSerialize, ...engineOptions } = options;
+    await engine.processElement(document.documentElement, data, { stripAttributes: true, ...engineOptions });
 
     // Optimization: Remove CSR fallback scripts during SSR
     // Since we inject window.__BRACIFY_DATA__, the static scripts like _sys/data/xxx.js are not needed.
@@ -38,6 +39,9 @@ async function processHTML(html, data, includeResolver, dataFetcher, logger, opt
             }
         }
     });
+
+    // Last chance to change the finished document (the server's spam protection fields, #124)
+    if (typeof beforeSerialize === 'function') beforeSerialize(document);
 
     return '<!DOCTYPE html>' + document.documentElement.outerHTML;
 }

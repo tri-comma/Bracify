@@ -35,6 +35,8 @@ Bracify で利用者が変えられる設定の一覧です。[コンセプト](
 | `_limit` の上限（[システム予約変数](./system-variables.md)） | 設定画面の「Max `_limit`」（`maxLimit`。`0` で上限なし） | 1000（`_limit` を書かない取得は上限なし） | `BRACIFY_MAX_LIMIT`（`0` で上限なし） | 実装済み |
 | 公開先（サーバーのアドレス・ポート・ユーザー名・ドメイン） | Publish 画面（[Studio から公開する](./deployment.md#studio-から公開する)） | なし | なし | 実装済み（プロジェクトではなく Studio 自身のデータに保存。パスワードは保存しない） |
 | 管理者パスワード（[管理者ログイン](./auth.md)） | 設定画面の「Admin password」（`adminPasswordHash` にハッシュで保存。空のまま保存すると今の値を残し、「Remove the admin password」で消す。8〜1024 文字） | なし（本番モードでは、保護された書き込みを拒否し、ログインもできない） | `BRACIFY_ADMIN_PASSWORD`（8〜1024 文字） | 実装済み |
+| 誰でも送れる書き込みの回数の上限（[スパム対策](./auth.md#誰でも送れるフォームの保護スパム対策)） | 設定画面の「Public sends per minute」「Public sends per day」（`publicPerMinute`・`publicPerDay`。1〜100000 の整数） | 1 分に 5 回・1 日に 100 回（同じ送信元ごと） | なし | 実装済み |
+| 誰でも送れる作成で受け付けるレコード数の上限（[スパム対策](./auth.md#誰でも送れるフォームの保護スパム対策)） | 設定画面の「Public record cap」（`publicMaxRecords`。1〜10000000 の整数） | 10000（エンティティごと） | なし | 実装済み |
 
 ## 実行環境の設定（利用者は触らない）
 
