@@ -1,0 +1,100 @@
+# Admin login and write protection
+
+[← Documentation](./README.md) | Language: [日本語](../ja/auth.md) | **English**
+
+This limits data writes and admin pages of a published site to the administrator. It is stage 1 of authentication; accounts for ordinary users are [#112](https://github.com/tri-comma/Bracify/issues/112). It works with HTML and the Studio screens only.
+
+## Default behaviour
+
+- **In production mode, only the administrator can write.** In production mode ([Starting server mode](./deployment.md#starting-server-mode); a site published from Studio also runs in production mode), Data API writes (`POST` / `PUT` / `DELETE`) are refused unless you are logged in as the administrator. Forms that anyone may send, such as a contact form, are opened with [`data-t-access="public"`](#forms-anyone-can-send-data-t-accesspublic).
+- **When no admin password is set**, every protected write is refused and nobody can log in. A warning is logged when the server starts.
+- **Development mode (`--dev`, the Studio preview)** does not enforce the protection. A warning is logged for each write that production mode would refuse. Page protection (`bracify-access`) is not enforced either. Logging in and out work as in production, so you can check the login screen and `{_sys.user.role}` in the preview.
+- **Local mode (`file://`) and the static build** have no server, so there is no login and no protection (and no writes).
+
+> **Breaking change**: in earlier versions anyone could write in production mode. From this version, add `data-t-access="public"` to the forms that anyone may send. Other writes (editing and deleting from admin pages, for example) need an admin password to be set and a login.
+
+## Setting the admin password
+
+Open the project in Studio, enter the password under "Admin password" on "Settings", and press "Save" ([Settings](./settings.md)).
+
+- The password is stored in `_sys/settings.json` as a hash (scrypt); the original value is not stored. The settings screen only shows whether a password is set.
+- Saving with the field empty keeps the current password. To remove it, tick "Remove the admin password" and save.
+- Use 8 to 1024 characters (other lengths cannot be saved).
+- Changing or removing the password logs out every administrator who is logged in.
+- When you publish from Studio, it is sent to the server with the settings file.
+- The environment variable `BRACIFY_ADMIN_PASSWORD` takes precedence when set (an override for engineers). A value shorter than 8 or longer than 1024 characters is not used, and a warning is logged.
+
+## Logging in and out
+
+The login screen and the logout button are ordinary forms.
+
+```html
+<!-- login.html -->
+<form method="POST" action="/_sys/auth/login" data-t-redirect="/admin/index.html">
+  <p data-t-if="_sys.query.error">{_sys.query.error}</p>
+  <input type="hidden" name="next" value="{_sys.query.next}">
+  <input type="password" name="password" required>
+  <button type="submit">Log in</button>
+</form>
+
+<!-- Log out -->
+<form method="POST" action="/_sys/auth/logout" data-t-redirect="/">
+  <button type="submit">Log out</button>
+</form>
+```
+
+- **`POST /_sys/auth/login`**: when `password` is correct, it logs in and redirects (303) to the first of:
+  1. `next`, the page you came from when a protected page sent you to the login screen (sent with the hidden field in the example above);
+  2. `data-t-redirect`;
+  3. `/`.
+
+  Only paths inside this site (starting with `/`) are used; values that point to another site are ignored. When the password is wrong, it goes back to the form page with `?error=` (`?next=` is kept).
+- **`POST /_sys/auth/logout`**: logs out and redirects to `data-t-redirect`, or to `/` when there is none.
+- **Attempt limit**: after 10 failures from the same client within 15 minutes, logins from that client are refused for 15 minutes.
+- **Login state**: kept for 7 days in a signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS).
+  - The server creates the signing key itself and stores it as `session.key` in the data folder (`_sys`, or `BRACIFY_DATA_DIR`).
+  - You never need to handle it: `_sys` cannot be read from outside, and the key is not sent to the server when publishing.
+  - When it creates the key, the server also creates a `.gitignore` excluding `session.key` in the same folder, if there is none, so the key is not committed when the project is kept in git.
+- **What logging out covers**: logging out removes the cookie in that browser. To end the logins in every other browser and device too, change the admin password.
+
+## Forms anyone can send (`data-t-access="public"`)
+
+```html
+<form method="POST" action="/_sys/data/contacts.json" data-t-access="public">
+  ...
+</form>
+```
+
+- When an HTML file in the project has a write form with `data-t-access="public"`, writes of the same kind to that entity are accepted without a login.
+  - The kinds are create (`POST`), update (`?_method=PUT`) and delete (`?_method=DELETE`).
+  - For example, opening only a create form keeps updates and deletes admin-only.
+- Forms are read the same way as the forms used for [server-side validation](./data-api.md#server-side-validation), including `data-t-include` parts and layouts.
+- Opened writes are still validated against the constraints derived from the forms.
+- A value of `data-t-access` other than `public` opens nothing.
+
+## Protecting pages (`<meta name="bracify-access">`)
+
+```html
+<head>
+  <meta name="bracify-access" content="admin">
+</head>
+```
+
+- The page is shown only to a logged-in administrator. Anyone else is redirected to `/login.html?next=<the page>`. It also works when written in a layout or a part (`data-t-include`).
+- When the project has no `login.html`, Bracify shows a simple login screen of its own.
+- Data API `GET` was already closed to outside requests (403). Data is therefore protected for reading by protecting the pages that show it.
+- Only HTML pages are protected. Images, CSS and other files are not.
+
+## Using the login state (`{_sys.user.role}`)
+
+When you are logged in as the administrator, `{_sys.user.role}` is `admin`. It is empty when you are not logged in.
+
+```html
+<a data-t-if="_sys.user.role" href="/admin/index.html">Admin</a>
+```
+
+## Safety mechanisms
+
+- Write protection works together with the existing [cross-origin protection](./security.md), which refuses sends whose `Origin` differs from `Host`. The cookie is `SameSite=Lax`, so form submissions from other sites do not carry the login.
+- Passwords are compared in a way that does not reveal anything through timing.
+- A refused write sent from a form goes back to its page with `?error=`. Any other refused write (JSON, for example) gets a 401.

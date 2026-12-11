@@ -41,6 +41,27 @@
                     </p>
                 </div>
 
+                <div class="form-group">
+                    <label>Admin password</label>
+                    <p style="font-size: 0.85rem;">
+                        Status:
+                        <strong data-t-if="settings.adminPasswordSet">Set</strong>
+                        <strong data-t-if="!settings.adminPasswordSet">Not set</strong>
+                    </p>
+                    <input type="password" name="adminPassword" autocomplete="new-password" minlength="8">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        Needed to save data and to open protected pages on the published site. It is stored only as a
+                        hash. At least 8 characters. Leave empty to keep the current one. Changing or removing it logs
+                        every administrator out.
+                    </p>
+                    <p data-t-if="settings.env.adminPassword" style="font-size: 0.85rem; color: #f59e0b;">
+                        The environment variable {settings.env.adminPassword} is set, so it is used and the saved password is not.
+                    </p>
+                    <label style="font-weight: normal;">
+                        <input type="checkbox" name="removeAdminPassword"> Remove the admin password
+                    </label>
+                </div>
+
                 <div style="margin-top: 2rem; display: flex; gap: 1rem;">
                     <button type="submit" class="btn-primary">Save</button>
                     <a href="/project.html?id={?project}" class="btn-secondary">Cancel</a>

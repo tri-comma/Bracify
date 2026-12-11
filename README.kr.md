@@ -172,7 +172,7 @@ Studio는 HTML에서 엔티티와 스키마를 자동으로 수집하여 레코�
 Bracify는 초기 단계의 프로젝트입니다. 다음 사항을 이해하고 사용해 주세요.
 
 - **로컬 모드는 읽기 전용**입니다. `file://`에서는 폼을 저장할 수 없습니다([#56](https://github.com/tri-comma/Bracify/issues/56)).
-- **아직 인증 기능이 없습니다.** 공개 서버에서는 Data API에 접근할 수 있는 누구나 데이터를 쓸 수 있습니다([#106](https://github.com/tri-comma/Bracify/issues/106)). 공개할 때는 충분히 주의하세요.
+- **인증은 관리자 로그인뿐입니다.** 공개한 사이트(프로덕션 모드)에서는 관리자만 데이터를 쓸 수 있고, 누구나 보낼 수 있는 폼은 `data-t-access="public"`으로 엽니다([관리자 로그인, 영어](./docs/en/auth.md)). 일반 사용자 계정은 아직 없습니다([#112](https://github.com/tri-comma/Bracify/issues/112)).
 - **파일 업로드는 지원하지 않습니다**([#107](https://github.com/tri-comma/Bracify/issues/107)).
 - **사이트는 SSH로 로그인할 수 있는 Linux 서버에 공개합니다.** Studio의 "Publish"로 자신의 서버(VPS 등)에 사이트를 공개하고 갱신할 수 있습니다([배포, 영어](./docs/en/deployment.md#publishing-from-studio)). 특정 호스팅 서비스를 위한 기능은 없습니다. 읽기 전용 사이트라면 정적 빌드를 정적 호스팅에 올릴 수도 있습니다.
 

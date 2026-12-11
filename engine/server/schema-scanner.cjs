@@ -328,16 +328,28 @@ const expandIncludes = (root, resolve, wanted, onLayout, depth = 0, stack = []) 
  * @param {(includePath: string) => boolean} [leadsToForm] whether a partial (transitively) contains a <form>; includes
  *   outside forms are expanded (slots filled) only when it says so. Without it only includes inside forms are expanded.
  * @param {(includePath: string) => void} [onLayout] called for each partial that was filled as a layout (it has slots)
- * @returns {Array<{entity: string, fields: Map<string, object>}>} one entry per write form
+ * @param {{includeDelete?: boolean}} [options] includeDelete also lists POST ?_method=DELETE forms (kind 'DELETE'); they are
+ *   never validation forms, but data-t-access (#106) can open them
+ * @returns {Array<{entity: string, fields: Map<string, object>, kind: string, access: string}>} one entry per write form;
+ *   kind is POST, PUT or DELETE (from the action's _method, else POST); access is the trimmed, lower-cased data-t-access
  */
-const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout) => {
+const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {}) => {
     let document;
     try { document = new JSDOM(html).window.document; } catch (e) { return []; }
     if (resolveInclude) expandIncludes(document.documentElement, resolveInclude, leadsToForm || (() => false), onLayout || (() => {}));
     const out = [];
     document.querySelectorAll('form').forEach(form => {
         const entity = entityFromHref(form.getAttribute('action'));
-        if (!entity || !isWriteForm(form)) return;
+        if (!entity) return;
+        const action = form.getAttribute('action') || '';
+        const override = (action.match(/[?&]_method=([A-Za-z]+)(?:[&#]|$)/) || [])[1];
+        const overrideKind = override ? override.toUpperCase() : '';
+        const method = (form.getAttribute('method') || '').toLowerCase();
+        let kind;
+        if (isWriteForm(form)) kind = overrideKind === 'PUT' || (method === 'put' && overrideKind !== 'DELETE') ? 'PUT' : 'POST';
+        else if (options.includeDelete && method === 'post' && overrideKind === 'DELETE') kind = 'DELETE';
+        else return;
+        const access = String(form.getAttribute('data-t-access') || '').trim().toLowerCase();
         const fields = new Map();
         const radios = new Map(); // name -> { field, values }
         form.querySelectorAll('input, select, textarea').forEach(el => {
@@ -374,7 +386,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout) => {
             const existing = fields.get(name);
             if (existing) mergeField(existing, field); else fields.set(name, field);
         });
-        out.push({ entity, fields });
+        out.push({ entity, fields, kind, access });
     });
     return out;
 };

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log in | Bracify Books</title>
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <span data-t-content="page-title">Log in</span>
+
+    <div data-t-content="main-body">
+        <p class="notice ok" data-t-if="_sys.user.role">You are logged in as the administrator.</p>
+        <p class="notice warn" data-t-if="_sys.query.error">{_sys.query.error}</p>
+
+        <!-- Posts the admin password. next (set when a protected page sent you here) is where to go afterwards; data-t-redirect is the fallback. -->
+        <form class="card" method="POST" action="/_sys/auth/login">
+            <input type="hidden" name="data-t-redirect" value="/index.html">
+            <input type="hidden" name="next" value="{_sys.query.next}">
+            <div class="field"><label>Admin password</label><input type="password" name="password" required autocomplete="current-password"></div>
+            <button type="submit">Log in</button>
+        </form>
+    </div>
+</body>
+
+</html>

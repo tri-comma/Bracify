@@ -7,6 +7,8 @@ import { createRequire } from 'module';
 
 // Regression tests for Issue #33: legacy System API (/_sys/api/*, /_sys/server/*)
 // lacked the checkOrigin CSRF guard, and cors() granted `Access-Control-Allow-Origin: *`.
+// Issue #106: /_sys/api/open-project and close-project exist on the Studio server only (manageProjects), so the tests of
+// those routes run on a Studio server; admin_login.test.js checks that they are 404 on project servers.
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
@@ -70,7 +72,7 @@ test('POST /_sys/api/close-project: cross-origin is 403 and project stays served
         assert.strictEqual(res.status, 403);
         assert.ok(server.currentProjectPath, 'currentProjectPath was cleared');
         assert.strictEqual(await projectStatus(base), 200);
-    });
+    }, { manageProjects: true });
 });
 
 test('POST /_sys/api/open-project: cross-origin is 403 and handler is not invoked', async () => {
@@ -78,7 +80,7 @@ test('POST /_sys/api/open-project: cross-origin is 403 and handler is not invoke
         const res = await openReq(base, { Origin: EVIL });
         assert.strictEqual(res.status, 403);
         assert.deepStrictEqual(opened, [], 'open-project handler ran for a cross-origin request');
-    });
+    }, { manageProjects: true });
 });
 
 test('POST /_sys/server/start|stop: cross-origin is 403 (system server)', async (t) => {
@@ -106,7 +108,7 @@ test('Origin "null" (sandboxed iframe / file://) and lookalike hosts are rejecte
                 assert.strictEqual(await projectStatus(base), 200);
             });
         }
-    });
+    }, { manageProjects: true });
 });
 
 test('Cross-origin simple (form content-type) request is rejected', async () => {
@@ -118,7 +120,7 @@ test('Cross-origin simple (form content-type) request is rejected', async () => 
         });
         assert.strictEqual(res.status, 403);
         assert.ok(server.currentProjectPath);
-    });
+    }, { manageProjects: true });
 });
 
 // ---------- CORS ----------
@@ -156,7 +158,7 @@ test('CORS: actual cross-origin responses carry no ACAO * / echo', async () => {
             assert.notStrictEqual(acao, '*');
             assert.notStrictEqual(acao, EVIL);
         }
-    });
+    }, { manageProjects: true });
 });
 
 // ---------- Regression guards (must pass before and after the fix) ----------
@@ -176,7 +178,7 @@ test('Guard: same-origin requests still work', async () => {
         res = await closeReq(base, sameOrigin);
         assert.strictEqual(res.status, 200);
         assert.strictEqual(server.currentProjectPath, null);
-    });
+    }, { manageProjects: true });
 });
 
 test('Guard: requests without Origin (CLI/curl/tests) still work', async () => {
@@ -192,7 +194,7 @@ test('Guard: requests without Origin (CLI/curl/tests) still work', async () => {
         res = await closeReq(base);
         assert.strictEqual(res.status, 200);
         assert.strictEqual(server.currentProjectPath, null);
-    });
+    }, { manageProjects: true });
 });
 
 test('Guard: same-origin / no-Origin server control is not blocked by the Origin check', async () => {

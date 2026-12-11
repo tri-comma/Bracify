@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const UserError = require('./user-error.cjs');
+const auth = require('./auth.cjs');
 
 // Project settings (Issue #118): <project>/_sys/settings.json, edited from the Studio settings screen.
 // Priority per setting: valid environment variable > valid value in the file > default.
@@ -51,6 +52,10 @@ const readFile = (projectPath) => {
     if (!problem) {
         const bad = REGISTRY.filter(s => Object.prototype.hasOwnProperty.call(data, s.key) && s.parseFile(data[s.key]) === undefined).map(s => s.key);
         if (bad.length) problem = `invalid value for ${bad.join(', ')}`;
+        // adminPasswordHash (#106) is not in the registry: it is never posted in, only written by the Studio route
+        if (!problem && Object.prototype.hasOwnProperty.call(data, 'adminPasswordHash') && !auth.isValidHash(data.adminPasswordHash)) {
+            problem = 'invalid adminPasswordHash (treated as no admin password)';
+        }
     }
     // One warning per change of the file, not per request
     if (problem) logger(`[Bracify] Settings: ${file}: ${problem}; using defaults for the affected settings`);
@@ -88,6 +93,33 @@ const envValue = (s) => {
     return undefined;
 };
 
+// Admin password (#106). The saved value is a scrypt hash; BRACIFY_ADMIN_PASSWORD (plain text, at least 8 characters)
+// takes precedence. Both are read per request, so changes apply without a restart.
+const ADMIN_ENV = 'BRACIFY_ADMIN_PASSWORD';
+let warnedAdminEnv;
+const adminEnvPassword = () => {
+    const raw = process.env[ADMIN_ENV];
+    if (raw === undefined || raw === '') { warnedAdminEnv = undefined; return ''; }
+    if (raw.length >= auth.MIN_PASSWORD && raw.length <= auth.MAX_PASSWORD) { warnedAdminEnv = undefined; return raw; }
+    if (warnedAdminEnv !== raw) {
+        warnedAdminEnv = raw;
+        logger(`[Bracify] Settings: ${ADMIN_ENV} must be ${auth.MIN_PASSWORD} to ${auth.MAX_PASSWORD} characters; it is ignored`);
+    }
+    return '';
+};
+const savedAdminHash = (projectPath) => {
+    if (!projectPath) return '';
+    const h = readFile(projectPath).adminPasswordHash;
+    return auth.isValidHash(h) ? h : '';
+};
+// { kind: 'env', password } | { kind: 'hash', hash } | null
+const adminCredential = (projectPath) => {
+    const env = adminEnvPassword();
+    if (env) return { kind: 'env', password: env };
+    const hash = savedAdminHash(projectPath);
+    return hash ? { kind: 'hash', hash } : null;
+};
+
 const effective = (projectPath) => {
     const saved = read(projectPath);
     const out = {};
@@ -105,9 +137,19 @@ const describe = (projectPath) => {
         defaults[s.key] = s.default;
         env[s.key] = envValue(s) !== undefined ? s.env : '';
     }
-    return { ...saved, effective: effective(projectPath), defaults, env };
+    // Never the hash or the password itself: only whether a saved one exists and whether the env var overrides it (#106)
+    env.adminPassword = adminEnvPassword() ? ADMIN_ENV : '';
+    return { ...saved, effective: effective(projectPath), defaults, env, adminPasswordSet: !!savedAdminHash(projectPath) };
 };
 
+// Throws a UserError for a password that cannot be saved (never echoes it)
+const checkAdminPassword = (pw) => {
+    if (typeof pw !== 'string') throw new UserError('Invalid admin password');
+    if (pw.length < auth.MIN_PASSWORD) throw new UserError(`The admin password must be at least ${auth.MIN_PASSWORD} characters`);
+    if (pw.length > auth.MAX_PASSWORD) throw new UserError(`The admin password must be at most ${auth.MAX_PASSWORD} characters`);
+};
+
+// input.adminPassword (plain, hashed here synchronously) or input.adminHash (already hashed by the caller, see studio-data)
 const save = (projectPath, input) => {
     if (!projectPath) throw new UserError('Project path is required');
     input = input || {};
@@ -128,6 +170,15 @@ const save = (projectPath, input) => {
         next[s.key] = v;
     }
 
+    // Admin password (#106): removal wins over a new password; an empty field keeps the current hash; nothing is written
+    // when the new password is too short
+    if (Object.prototype.hasOwnProperty.call(input, 'removeAdminPassword')) {
+        delete next.adminPasswordHash;
+    } else if (input.adminPassword !== undefined && input.adminPassword !== null && input.adminPassword !== '') {
+        checkAdminPassword(input.adminPassword);
+        next.adminPasswordHash = (typeof input.adminHash === 'string' && auth.isValidHash(input.adminHash)) ? input.adminHash : auth.hashPassword(input.adminPassword);
+    }
+
     const dir = path.dirname(file);
     fs.mkdirSync(dir, { recursive: true });
     const tmp = path.join(dir, `.settings.${process.pid}.${Date.now()}.tmp`);
@@ -142,4 +193,4 @@ const save = (projectPath, input) => {
     return next;
 };
 
-module.exports = { REGISTRY, read, effective, describe, save, setLogger };
+module.exports = { REGISTRY, read, effective, describe, save, setLogger, adminCredential, checkAdminPassword };

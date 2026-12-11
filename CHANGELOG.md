@@ -6,6 +6,42 @@ while the version is `0.x`, minor releases may contain breaking changes.
 Bracify の主な変更をここに記録します。バージョンは [Semantic Versioning](https://semver.org/lang/ja/) に従います。
 `0.x` の間は、マイナーリリースにも互換性のない変更が含まれる場合があります。
 
+## [Unreleased]
+
+### English
+
+#### Breaking changes
+
+- In production mode (`node engine/start.cjs` without `--dev`, and every site published from Studio), Data API writes
+  need an admin login (#106). To migrate:
+  1. Add `data-t-access="public"` to the write forms that anyone may send (contact forms, comments, ...).
+  2. Set an admin password on the Studio settings screen, and add a login page (`/_sys/auth/login`) for admin pages.
+  3. Protect admin pages with `<meta name="bracify-access" content="admin">`.
+  Development mode (`--dev`, the Studio preview) only logs a warning.
+- `/_sys/api/open-project` and `/_sys/api/close-project` exist only on the Studio server; elsewhere they are 404 (#106).
+
+#### Features
+
+- Admin login: password on the Studio settings screen (stored as a hash), `POST /_sys/auth/login` / `logout`,
+  `data-t-access="public"`, `<meta name="bracify-access" content="admin">` and `{_sys.user.role}` (#106).
+
+### 日本語
+
+#### 互換性のない変更
+
+- 本番モード（`--dev` なしの `node engine/start.cjs`、および Studio から公開したサイト）では、Data API への書き込みに
+  管理者ログインが必要になりました（#106）。移行手順:
+  1. 誰でも送れる書き込みフォーム（お問い合わせ、コメントなど）に `data-t-access="public"` を付けます。
+  2. Studio の設定画面で管理者パスワードを設定し、管理用のページのためにログイン画面（`/_sys/auth/login`）を用意します。
+  3. 管理用のページを `<meta name="bracify-access" content="admin">` で保護します。
+  開発モード（`--dev`、Studio のプレビュー）では警告をログに出すだけです。
+- `/_sys/api/open-project` と `/_sys/api/close-project` は Studio のサーバーだけにあり、それ以外では 404 になります（#106）。
+
+#### 機能
+
+- 管理者ログイン: Studio の設定画面でのパスワード設定（ハッシュで保存）、`POST /_sys/auth/login` / `logout`、
+  `data-t-access="public"`、`<meta name="bracify-access" content="admin">`、`{_sys.user.role}`（#106）。
+
 ## [0.2.0] - 2026-10-30
 
 Server-side validation, typed form values and a single engine URL. / サーバー側の入力検証、フォーム値の型付け、エンジン読み込みの一本化。

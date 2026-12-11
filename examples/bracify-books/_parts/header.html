@@ -6,4 +6,10 @@
     <a href="pipes.html">Playground</a>
     <a href="about.html">About</a>
     <a class="btn" href="book-new.html">Add book</a>
+    <!-- _sys.user.role is "admin" while the administrator is logged in (docs: auth.md) -->
+    <a data-t-if="!_sys.user.role" href="login.html">Log in</a>
+    <form class="inline" data-t-if="_sys.user.role" method="POST" action="/_sys/auth/logout">
+        <input type="hidden" name="data-t-redirect" value="/index.html">
+        <button type="submit" class="link">Log out</button>
+    </form>
 </nav>

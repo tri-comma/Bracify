@@ -383,4 +383,5 @@ Bracify のプレースホルダー `{ }` は、HTML 属性やテキストノー
 - **データバインド（初期値）**: `<form>` タグに `data-t-scope` を指定することで、既存データを入力欄の初期値としてセットできます（更新画面などで有用）。
 - **入力項目**: `<input>` や `<textarea>` の `name` 属性が、データの項目名（プロパティ）になります。
 - **サーバー側バリデーション**: フォームに書いた制約（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / `type="email"` / `type="date"` / `select`・`radio` の選択肢）はサーバーでも検証されます（詳細は「[データ保存処理](data-api.md#データ保存処理-form-handler)」の「[サーバー側バリデーション](data-api.md#サーバー側バリデーション)」）。失敗時は保存されず、`data-t-redirect`（なければ送信元）へ `?error=メッセージ` を付けて戻ります。ページ側は `{_sys.query.error}` で表示できます。
+- **書き込みできる人（本番モード）**: 本番モードでは、書き込みは管理者としてログインしていなければ拒否されます。お問い合わせフォームのように誰でも送れるフォームには `data-t-access="public"` を付けます（`<form method="POST" action="/_sys/data/contacts.json" data-t-access="public">`。[管理者ログインと書き込みの保護](auth.md#誰でも送れるフォームdata-t-accesspublic)）。
 - **サーバーモード専用**: データの保存はサーバー（SSR）でのみ行われます。ローカル開発モード（`file://`）には書き込みの仕組みがなく、`POST` / `PUT` / `DELETE` のフォームは保存されません（[#56](https://github.com/tri-comma/Bracify/issues/56) で対応を検討中）。

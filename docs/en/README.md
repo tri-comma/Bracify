@@ -15,4 +15,5 @@ This is the Bracify reference. The Japanese version is the master copy: [docs/ja
 - [Local Development Mode](./local-mode.md): True Zero Server Mode over `file://` and its limitations
 - [Database Configuration](./database.md): Choosing connections through the `config` table and routing
 - [Deployment and Development Flow](./deployment.md): How to publish (static build / server mode) and how to work today
-- [Security](./security.md): Built-in protections (escaping, URL sanitization, underscore guard, cross-origin protection)
+- [Security](./security.md): Built-in protections (escaping, URL sanitization, underscore guard, cross-origin protection, write protection)
+- [Admin login and write protection](./auth.md): admin password, logging in and out, forms anyone can send (`data-t-access`), page protection, `{_sys.user.role}`

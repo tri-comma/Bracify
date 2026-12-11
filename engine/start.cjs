@@ -37,7 +37,7 @@ console.log(`  Port:    ${port}`);
 console.log(`  Mode:    ${dev ? 'development (watching files)' : 'production'}`);
 
 // Production (default) does not watch files; --dev does
-const server = new EngineServer(port, console.log, { sqlite3, watch: dev, dataDir, host, trustProxy });
+const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, dataDir, host, trustProxy });
 
 const shutdown = () => {
     server.stop().catch(() => { }).then(() => process.exit(0));
