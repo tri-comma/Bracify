@@ -30,6 +30,7 @@ Add `data-t-notify` to the forms whose sends you want to be told about.
 - Email notifications and the webhook are sent only when a create to that entity is saved. Sends refused by an input error or the spam protection, updates (`PUT`) and deletes send nothing.
 - Notifications are sent after saving. A failed notification leaves the save as it is, and the failure is logged on the server (`[Notify]`).
 - `data-t-notify` works per entity: when any form writing to an entity has it, every create to that entity notifies.
+- For an entity with `data-t-notify`, the values of `type="password"` and `type="file"` fields are never handed to pages as data (the inbox does not show them either).
 
 ## Inbox
 
@@ -53,6 +54,8 @@ Set the account that sends mail under "Email" on the project's settings screen i
 
 Saving with an empty "User name" stops all mail.
 
+The Studio preview sends real mail too, auto-replies included, when a form is sent. Use your own address when you try it there.
+
 The saved settings are published to the server with the project ([publishing from Studio](./deployment.md#publishing-from-studio)).
 
 ### How the password is stored
@@ -62,7 +65,7 @@ The mail "Password" has to be given to the mail server as it is, so it cannot be
 - It is stored in the project's `_sys/secrets.json` (never in `_sys/settings.json`).
 - The settings screen never shows it. Saving with the field empty keeps the current one; "Remove the mail password" removes it.
 - `_sys` cannot be read from outside (403), so the site never serves it.
-- `_sys/.gitignore` keeps it out of Git (when there is no such file, Bracify creates it on saving).
+- To keep it out of Git, saving adds a `secrets.json` line to `_sys/.gitignore` (creating the file when there is none; other lines are left as they are).
 - Publish sends it to the server together with `_sys/settings.json`, so that the server can send mail.
 
 ### Notifying you
@@ -88,7 +91,7 @@ Add `data-t-autoreply` to a `data-t-notify` form as well to send the sender an a
 
 ### Sending limits
 
-At most 100 mails an hour are sent (notifications and auto-replies together; fixed). Mails over the limit are not sent and are logged. Forms anyone can send also get the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection).
+At most 100 mails an hour are sent (notifications and auto-replies together; fixed). Of those, at most 50 are auto-replies, so many auto-replies never stop the notifications to you. Mails over the limit are not sent and are logged. Forms anyone can send also get the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection).
 
 ## Webhook (advanced)
 
