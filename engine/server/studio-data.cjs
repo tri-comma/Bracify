@@ -129,6 +129,30 @@ class StudioData {
         }
     }
 
+    // The notify form of an entity (its page's language and its labels) for the inbox page (#108): the first form with
+    // data-t-notify, else the first form of the entity; English and no labels without any. Includes are read from the project.
+    inboxContext(projectPath, entity) {
+        const root = path.resolve(projectPath);
+        const resolve = (includePath) => {
+            const f = path.resolve(root, String(includePath));
+            if (f !== root && !f.startsWith(root + path.sep)) return null;
+            try { return fs.readFileSync(f, 'utf-8'); } catch (e) { return null; }
+        };
+        let fallback = null;
+        for (const file of scanner.walkHtml(root)) {
+            let html;
+            try { html = fs.readFileSync(file, 'utf-8'); } catch (e) { continue; }
+            if (!/<form[\s>]/i.test(html)) continue;
+            const page = '/' + path.relative(root, file).split(path.sep).join('/');
+            for (const f of scanner.scanWriteForms(html, resolve, null, null, { page })) {
+                if (f.entity !== entity || f.kind === 'DELETE') continue;
+                if (f.notify) return { lang: f.lang, labels: f.labels };
+                if (!fallback) fallback = { lang: f.lang, labels: f.labels };
+            }
+        }
+        return fallback || { lang: 'en', labels: {} };
+    }
+
     // SSR data fetcher for virtual hrefs (returns undefined when href is not a studio href)
     async fetch(href) {
         const m = String(href).match(STUDIO_HREF);
@@ -248,8 +272,12 @@ class StudioData {
                 // Only registry keys are read from the body; everything else is ignored
                 const input = {};
                 for (const s of settings.REGISTRY) {
+                    if (s.screen === false) continue; // not a screen setting (the webhook URL): never taken from the form
                     if (Object.prototype.hasOwnProperty.call(body, s.key)) input[s.key] = body[s.key];
                 }
+                // Mail password (#108): goes to _sys/secrets.json, never to settings.json
+                if (Object.prototype.hasOwnProperty.call(body, 'smtpPassword')) input.smtpPassword = body.smtpPassword;
+                if (Object.prototype.hasOwnProperty.call(body, 'removeSmtpPassword')) input.removeSmtpPassword = body.removeSmtpPassword;
                 // Admin password (#106): the plain text goes in once, settings.save stores only its hash. The hash is never read from the body.
                 if (Object.prototype.hasOwnProperty.call(body, 'adminPassword')) {
                     input.adminPassword = body.adminPassword;
@@ -267,11 +295,49 @@ class StudioData {
                 this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
             }
         });
+        // Test mail (#108): sends with the saved settings, then goes back to the settings screen with a notice or the reason
+        app.post('/_sys/studio/settings/test-mail', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            const id = (req.query || {}).project;
+            const back = (tail) => res.redirect(303, `/settings.html?project=${encodeURIComponent(String(id || ''))}${tail}`);
+            const fail = (reason) => back('&mail=failed&error=' + encodeURIComponent(`Could not send the test mail: ${reason}`));
+            try {
+                const projectPath = await this.resolveProjectPath(id);
+                const result = await this.server.notifier.sendTestMail(settings.mailConfig(projectPath));
+                if (result.ok) return back('&mail=sent');
+                this.logger('[Studio] test mail was not sent');
+                fail(result.error);
+            } catch (e) {
+                this.logger('[Studio] test mail error');
+                fail(e.userSafe ? e.message : 'Internal Server Error');
+            }
+        });
         this.publish.register(app);
         app.post('/_sys/studio/records', handler('create'));
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));
         app.post('/_sys/studio/scaffold', handler('scaffold'));
+        // Inbox page (#108): <entity>/inbox.html, never overwritten. Reads the project's HTML only (no database is opened, so
+        // no _sys folder appears) and needs no bracify.js copy: it is a server (SSR) page.
+        app.post('/_sys/studio/scaffold/inbox', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            const q = req.query || {};
+            try {
+                this.checkEntity(q.entity);
+                const projectPath = await this.resolveProjectPath(q.project);
+                const schema = scanner.scan(projectPath).find(e => e.entity === q.entity);
+                if (!schema) throw new UserError(`Unknown entity: ${q.entity}`);
+                const target = path.join(projectPath, q.entity, 'inbox.html');
+                if (fs.existsSync(target)) throw new UserError(`File already exists: ${q.entity}/inbox.html`);
+                const html = scanner.inboxFile(schema, this.inboxContext(projectPath, q.entity));
+                fs.mkdirSync(path.join(projectPath, q.entity), { recursive: true });
+                fs.writeFileSync(target, html, { encoding: 'utf-8', flag: 'wx' });
+                this.server.redirectBack(req, res, null);
+            } catch (e) {
+                this.logger(`[Studio] inbox error: ${e.message}`);
+                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+            }
+        });
     }
 }
 

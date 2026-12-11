@@ -30,7 +30,7 @@ let seq = 0;
 test('session.key: a .gitignore listing it is created next to it, an existing .gitignore is never modified', () => {
     const d1 = path.join(tmpRoot, 'k' + (++seq));
     auth.loadSessionKey(d1);
-    assert.deepStrictEqual(fs.readFileSync(path.join(d1, '.gitignore'), 'utf8').trim().split(/\r?\n/).sort(), ['protection.json', 'session.key']);
+    assert.deepStrictEqual(fs.readFileSync(path.join(d1, '.gitignore'), 'utf8').trim().split(/\r?\n/).sort(), ['protection.json', 'secrets.json', 'session.key']);
     const d2 = path.join(tmpRoot, 'k' + (++seq));
     fs.mkdirSync(d2, { recursive: true });
     fs.writeFileSync(path.join(d2, '.gitignore'), 'mine\n');

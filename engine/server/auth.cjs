@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const SYS_GITIGNORE = require('./sys-gitignore.cjs');
 
 // Admin login (Issue #106, docs/ja/auth.md): password hashing, the session key, the signed session cookie and a
 // per-address rate limiter. No dependencies besides Node's crypto.
@@ -93,7 +94,7 @@ const loadSessionKey = (dir, create = true) => {
             fs.writeFileSync(file, fresh.toString('hex') + '\n', { flag: 'wx', mode: 0o600 });
             key = fresh;
             // Keep the key out of version control: a .gitignore next to it, but never touch an existing one
-            try { fs.writeFileSync(path.join(resolved, '.gitignore'), 'session.key\nprotection.json\n', { flag: 'wx' }); } catch (e) { /* exists or not writable */ }
+            try { fs.writeFileSync(path.join(resolved, '.gitignore'), SYS_GITIGNORE, { flag: 'wx' }); } catch (e) { /* exists or not writable */ }
         } catch (e) {
             if (e.code !== 'EEXIST') throw e;
             key = read();

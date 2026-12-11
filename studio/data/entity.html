@@ -22,6 +22,28 @@
         <h1>{?entity}</h1>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
+        <p data-t-if="_sys.query.scaffolded !_sys.query.error" style="color: #22c55e;">Scaffold created for {?scaffolded}.</p>
+        <p data-t-if="_sys.query.inbox !_sys.query.error" style="color: #22c55e;">Inbox page created: {?entity}/inbox.html</p>
+
+        <div class="card" style="margin-bottom: 2rem;">
+            <span class="section-label">Pages</span>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">
+                Create pages for this entity in the project. An existing file is never overwritten.
+                The inbox page lists what visitors sent (forms marked <code>data-t-notify</code>) and only the administrator can open it.
+            </p>
+            <div style="display: flex; gap: 1rem;">
+                <form method="POST" action="/_sys/studio/scaffold?project={?project}&entity={?entity}">
+                    <input type="hidden" name="data-t-redirect"
+                        value="/data/entity.html?project={?project}&entity={?entity}&scaffolded={?entity}">
+                    <button type="submit" class="btn-secondary">Scaffold</button>
+                </form>
+                <form method="POST" action="/_sys/studio/scaffold/inbox?project={?project}&entity={?entity}">
+                    <input type="hidden" name="data-t-redirect"
+                        value="/data/entity.html?project={?project}&entity={?entity}&inbox=created">
+                    <button type="submit" class="btn-secondary">Create inbox page</button>
+                </form>
+            </div>
+        </div>
 
         <div class="card" style="margin-bottom: 2rem;">
             <span class="section-label">Schema</span>

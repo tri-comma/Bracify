@@ -77,6 +77,8 @@ const projectFiles = (root) => {
     const sysFiles = (dir) => {
         for (const e of entriesOf(dir)) {
             if (e.name === 'settings.json' && e.isFile()) out.push('_sys/settings.json');
+            // The mail password (#108): the server needs it to send mail. Only a real file, and nothing else under _sys but data/*.json
+            if (e.name === 'secrets.json' && e.isFile()) out.push('_sys/secrets.json');
             if (e.name === 'data' && e.isDirectory()) {
                 for (const f of entriesOf(path.join(dir, 'data'))) {
                     if (f.isFile() && /\.json$/i.test(f.name) && !f.name.startsWith('.')) out.push(`_sys/data/${f.name}`);

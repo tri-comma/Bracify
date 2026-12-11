@@ -458,7 +458,19 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
             const existing = fields.get(name);
             if (existing) mergeField(existing, field); else fields.set(name, field);
         });
-        out.push({ entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret });
+        // Notifications (#108): data-t-notify marks the form; data-t-autoreply counts only together with it. The email controls
+        // (first one = where the auto-reply goes, the Reply-To) and the field order (the order of the mail body) in document order.
+        const notify = form.hasAttribute('data-t-notify');
+        const autoreply = notify && form.hasAttribute('data-t-autoreply');
+        const emailFields = [];
+        for (const c of controls) {
+            const n = c.getAttribute('name');
+            if (!n || !FIELD_NAME_RE.test(n) || RESERVED_FIELDS.has(n) || emailFields.includes(n)) continue;
+            if (c.tagName.toLowerCase() !== 'input' || String(c.getAttribute('type') || '').toLowerCase() !== 'email') continue;
+            if (c.hasAttribute('disabled') || c.closest('fieldset[disabled]')) continue;
+            emailFields.push(n);
+        }
+        out.push({ entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, notify, autoreply, emailFields, order: Array.from(fields.keys()) });
     });
     return out;
 };
@@ -753,4 +765,59 @@ ${rows}
     return { [`${e}/index.html`]: index, [`${e}/edit.html`]: edit };
 };
 
-module.exports = { scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };
+// The inbox page of an entity (#108): <entity>/inbox.html, only the administrator can open it. Newest first, 50 per page,
+// every field with its label, the time received and a delete button. Documented Bracify attributes only.
+// opts.lang: <html lang> of the notify form's page (default en); opts.labels: { field name: label } of that form.
+const INBOX_PAGE = 50;
+const inboxFile = (schema, opts = {}) => {
+    const e = schema.entity;
+    const rawLang = typeof opts.lang === 'string' ? opts.lang.trim() : '';
+    const lang = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(rawLang) ? rawLang : 'en';
+    const ja = /^ja/i.test(lang);
+    const t = ja
+        ? { inbox: '受信一覧', received: '受信日時', del: '削除', prev: '前へ', next: '次へ', none: '受信したものはまだありません。' }
+        : { inbox: 'Inbox', received: 'Received at', del: 'Delete', prev: 'Previous', next: 'Next', none: 'Nothing has been received yet.' };
+    const labels = opts.labels && typeof opts.labels === 'object' ? opts.labels : {};
+    const shown = schema.fields.filter(f => f.name !== 'id' && f.name !== 'received_at' && f.type !== 'object' && f.type !== 'password' && f.type !== 'file');
+    // A label is text: markup is escaped and a label holding a placeholder brace is not used (the field name is shown instead)
+    const labelOf = (name) => {
+        const l = Object.prototype.hasOwnProperty.call(labels, name) ? labels[name] : null;
+        return typeof l === 'string' && l.trim() !== '' && !/[{}]/.test(l) ? l.trim() : name;
+    };
+    const rows = shown.map(f => `                <dt>${esc(labelOf(f.name))}</dt>\n                <dd style="white-space: pre-wrap">{${e}.${f.name}}</dd>`).join('\n');
+    const title = `${t.inbox}: ${e}`;
+    return `<!DOCTYPE html>
+<html lang="${esc(lang)}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="bracify-access" content="admin">
+    <title>${esc(title)}</title>
+    <link data-t-source="${e}" href="/_sys/data/${e}.json?_sort=received_at&_order=desc&_limit=${INBOX_PAGE}&_offset={_sys.query._offset}">
+    <script src="../bracify.js"></script>
+</head>
+<body>
+    <h1>${esc(title)}</h1>
+    <p data-t-if="_sys.query.error" class="error">{_sys.query.error}</p>
+    <p data-t-if="!${e}">${t.none}</p>
+    <div data-t-list="${e}" class="inbox-item">
+        <dl>
+            <dt>${t.received}</dt>
+            <dd>{${e}.received_at}</dd>
+${rows}
+        </dl>
+        <form method="POST" action="/_sys/data/${e}.json?_method=DELETE&id={${e}.id}">
+            <button type="submit">${t.del}</button>
+        </form>
+        <hr>
+    </div>
+    <p>
+        <a data-t-if="_sys.query._offset:gt=0" href="?_offset={_sys.query._offset - ${INBOX_PAGE}}">${t.prev}</a>
+        <a data-t-if="${e}._total:gt={_sys.query._offset + ${INBOX_PAGE}}" href="?_offset={_sys.query._offset + ${INBOX_PAGE}}">${t.next}</a>
+    </p>
+</body>
+</html>
+`;
+};
+
+module.exports = { inboxFile, scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };

@@ -51,6 +51,9 @@ const readSettings = (dir) => {
 // ---------------------------------------------------------------------------------------------
 const TOTAL = 1100; // > 1000 so that "default 1000" and "no cap" are distinguishable
 
+// Keys of effective / defaults: every registry setting that is on the Studio screen (#108 added the mail ones)
+const SCREEN_KEYS = ['autoreplySubject', 'autoreplyText', 'mailFrom', 'mailService', 'maxLimit', 'notifyTo', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute', 'smtpHost', 'smtpPort', 'smtpSecurity', 'smtpUser'];
+
 test('#118 settings file drives the SSR _limit cap', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bracify-ps-cap-'));
     fs.writeFileSync(path.join(dir, 'cap.html'),
@@ -417,8 +420,9 @@ test('#118 Studio SSR data source _sys/studio/settings.json', async (t) => {
             assert.strictEqual(s.defaults.maxLimit, 1000);
             assert.strictEqual(s.env.maxLimit, '');
             assert.strictEqual(s.env.adminPassword, '');
-            assert.deepStrictEqual(Object.keys(s.effective).sort(), ['maxLimit', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute']);
-            assert.deepStrictEqual(Object.keys(s.defaults).sort(), ['maxLimit', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute']);
+            // #108: the registry grew (mail and auto-reply settings); webhookUrl has no screen, so it is never described
+            assert.deepStrictEqual(Object.keys(s.effective).sort(), SCREEN_KEYS);
+            assert.deepStrictEqual(Object.keys(s.defaults).sort(), SCREEN_KEYS);
         });
 
         await t.test('saved value is reported and effective', async () => {
