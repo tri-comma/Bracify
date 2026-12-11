@@ -4,12 +4,13 @@ const db = require('./db/index.cjs');
 const scanner = require('./schema-scanner.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
+const StudioPublish = require('./studio-publish.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish)\.json(?:\?(.*))?$/;
 
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o && typeof o === 'object') ? o[k] : undefined, obj);
 
@@ -46,6 +47,7 @@ class StudioData {
     constructor(server) {
         this.server = server;
         this.logger = server.logger;
+        this.publish = new StudioPublish(this); // SSH publishing (#105); publishImpl may be set by tests
     }
 
     // { id -> project path } via Studio's own 'projects' entity
@@ -101,6 +103,7 @@ class StudioData {
         const q = Object.fromEntries(new URLSearchParams(m[2] || ''));
         try {
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
+            if (kind === 'publish') return await this.publish.describe(q.project);
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
                     return (await this.loadSchemas(dbm, projectPath)).map(e => ({
@@ -219,6 +222,7 @@ class StudioData {
                 this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
             }
         });
+        this.publish.register(app);
         app.post('/_sys/studio/records', handler('create'));
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));
