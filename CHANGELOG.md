@@ -19,6 +19,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   3. Protect admin pages with `<meta name="bracify-access" content="admin">`.
   Development mode (`--dev`, the Studio preview) only logs a warning.
 - `/_sys/api/open-project` and `/_sys/api/close-project` exist only on the Studio server; elsewhere they are 404 (#106).
+- A refused Data API form send (a validation error and so on) goes back to the page it was sent from (the `Referer`)
+  instead of `data-t-redirect`, which is now used only on success (#120). To migrate, show `{_sys.query.error}` on
+  the form's page instead of the `data-t-redirect` page. The messages changed too: they use the field's `<label>` text
+  and follow the page's `<html lang>` (Japanese or English).
 
 #### Features
 
@@ -27,6 +31,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Spam protection for forms anyone can send, with no external service: a per-client rate limit, a honeypot, a minimum
   time before sending, a per-entity record cap and a body size limit; limits on the Studio settings screen and refused
   counts on the project and Publish screens (#124).
+- Input errors that are easy to fix (#120): back to the form with the input kept (never in the URL), per-field
+  messages `{_sys.errors.<field>}`, `data-t-message`, an `errors` object for JSON clients, and error display in the
+  Studio scaffold and the examples.
 
 ### 日本語
 
@@ -39,6 +46,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   3. 管理用のページを `<meta name="bracify-access" content="admin">` で保護します。
   開発モード（`--dev`、Studio のプレビュー）では警告をログに出すだけです。
 - `/_sys/api/open-project` と `/_sys/api/close-project` は Studio のサーバーだけにあり、それ以外では 404 になります（#106）。
+- Data API へのフォームの送信が拒否されたとき（入力エラーなど）は、`data-t-redirect` ではなく送信したページ（`Referer`）に
+  戻ります。`data-t-redirect` は成功したときだけ使います（#120）。移行手順: `{_sys.query.error}` の表示を、`data-t-redirect` の
+  ページからフォームのページへ移してください。メッセージの文も変わり、項目名には `<label>` の文字列を使い、ページの
+  `<html lang>` に合わせて日本語か英語になります。
 
 #### 機能
 
@@ -47,6 +58,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 外部サービスを使わない、誰でも送れるフォームのスパム対策: 送信元ごとの回数の制限、ハニーポット、送信までの時間、
   エンティティごとの件数の上限、本文の大きさの上限。上限は Studio の設定画面で変え、拒否件数はプロジェクト画面と
   Publish 画面で確かめられます（#124）。
+- 直しやすい入力エラー（#120）: 入力内容を残してフォームに戻る（URL には入れない）、項目ごとのメッセージ
+  `{_sys.errors.項目名}`、`data-t-message`、JSON クライアントへの `errors`、Studio の雛形と examples でのエラー表示。
 
 ## [0.2.0] - 2026-10-30
 
