@@ -47,6 +47,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - プロジェクトごとの設定画面です（`studio/settings.html?project=<id>`。プロジェクト画面の「Settings」から開きます）。[設定一覧](./settings.md)の「利用者が決める設定」を変更し、対象プロジェクトの `_sys/settings.json` に保存します。JavaScript を使わない SSR フォームです。
   - `POST /_sys/studio/settings?project=<id>`（保存）: 値を検証し、不正なら何も保存せず `?error=メッセージ` を付けて 303 で戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。空欄の項目はファイルから消え、既定値に戻ります。ファイルにある、Bracify が知らない項目は残します。書き込みは一時ファイルからの置き換えで行い、途中で止まっても壊れたファイルを残しません。
   - SSR 用データソース: `_sys/studio/settings.json?project=<id>`。保存された値（`{settings.maxLimit}`）、実際に使われる値（`{settings.effective.maxLimit}`）、既定値（`{settings.defaults.maxLimit}`）、上書きしている環境変数の名前（`{settings.env.maxLimit}`。無ければ空）を返します。
+  - 管理者パスワード（[管理者ログイン](./auth.md#管理者パスワードの設定)）: フォームの `adminPassword`（8 文字以上。空なら変更しない）と `removeAdminPassword`（チェックで消す）で保存し、ファイルには `adminPasswordHash`（scrypt のハッシュ）だけを書きます。データソースは設定済みかどうか（`{settings.adminPasswordSet}`）と上書きしている環境変数の名前（`{settings.env.adminPassword}`）だけを返し、ハッシュも元の値も返しません。
   - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **Publish**:
   - プロジェクトを SSH で自分のサーバーへ公開・更新する画面です（`studio/publish.html?project=<id>`。プロジェクト画面の「Publish」から開きます）。手順と Studio が行うことは[デプロイメント](./deployment.md#studio-から公開する)にまとめています。JavaScript を使わない SSR フォームで、公開中は画面が自動で再読み込みされて進み具合を表示します。

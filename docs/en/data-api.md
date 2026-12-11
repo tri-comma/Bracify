@@ -10,6 +10,8 @@ Bracify does not provide data externally (API). All resources under `/_sys` are 
 POST /_sys/data/{entity}.json
 ```
 
+In production mode, writes are refused unless you are logged in as the administrator (forms go back with `?error=`, anything else gets a 401). Forms that anyone may send are opened with `data-t-access="public"` ([Admin login and write protection](./auth.md)). Development mode (the Studio preview) does not refuse them, and logs a warning instead.
+
 This endpoint cannot be accessed directly via `GET` from a browser (403 Forbidden). It is only available as a form `action`.
 
 ### Data Operations

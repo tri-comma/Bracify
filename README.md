@@ -172,7 +172,7 @@ Studio は HTML からエンティティとスキーマを自動で拾い、デ�
 Bracify は開発初期のプロジェクトです。次の点を理解した上でお使いください。
 
 - **ローカルモードは読み取り専用**です。`file://` ではフォームの保存ができません（[#56](https://github.com/tri-comma/Bracify/issues/56)）。
-- **認証機能がまだありません**。公開サーバーでは、Data API に到達できる人なら誰でもデータを書き換えられます（[#106](https://github.com/tri-comma/Bracify/issues/106)）。公開する場合は十分に注意してください。
+- **認証は管理者ログインだけです**。公開したサイト（本番モード）では、データの書き込みは管理者だけに限られ、誰でも送れるフォームは `data-t-access="public"` で開放します（[管理者ログインと書き込みの保護](./docs/ja/auth.md)）。一般の利用者のアカウントはまだありません（[#112](https://github.com/tri-comma/Bracify/issues/112)）。
 - **ファイルアップロードは未対応**です（[#107](https://github.com/tri-comma/Bracify/issues/107)）。
 - **公開先は、SSH でログインできる Linux サーバーです**。Studio の「Publish」で、自分のサーバー（VPS など）に公開・更新できます（[デプロイメント](./docs/ja/deployment.md#studio-から公開する)）。特定のホスティングサービス向けの機能はありません。読み取り専用のサイトなら、静的ビルドを静的ホスティングに置くこともできます。
 
