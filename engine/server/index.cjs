@@ -16,6 +16,7 @@ const protection = require('./protection.cjs');
 const messages = require('./messages.cjs');
 const { createFlashStore } = require('./flash.cjs');
 const { createNotifier } = require('./notify.cjs');
+const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
 const qs = require('qs');
 
@@ -71,6 +72,9 @@ const PUBLIC_MAX_BYTES = 32768;
 const PUBLIC_MAX_FIELDS = 100;
 const FLASH_COOKIE = 'bracify_flash';
 const FLASH_MAX_AGE = 300;
+// Confirmation page (#121): the key of the pending input of a browser, for 30 minutes
+const CONFIRM_COOKIE = '__bracify_confirm';
+const CONFIRM_MAX_AGE = 1800;
 const PROTO_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // A size limit ('100kb', '1mb', a number of bytes) in bytes
@@ -83,7 +87,7 @@ function toBytes(value, fallback = 102400) {
 
 // Written by the server into public forms; never part of a record
 const PROTECTION_FIELDS = ['data-t-hp', 'data-t-ts'];
-const RESERVED_FIELDS = ['data-t-redirect', 'data-t-fields', ...PROTECTION_FIELDS];
+const RESERVED_FIELDS = ['data-t-redirect', 'data-t-confirm', 'data-t-fields', ...PROTECTION_FIELDS];
 
 // Number of values in a record, counting every nested key and array element (iterative, stops early past the limit)
 function countFields(value) {
@@ -138,6 +142,9 @@ class EngineServer {
         this.sendLimiter = protection.createSendLimiter();
         // Values and messages of refused form sends, handed over once to the next page view (#120)
         this.flash = createFlashStore({ now: options.flashNow });
+        // The input waiting on a confirmation page (#121); confirmNow is a test seam like flashNow
+        this.confirm = createConfirmStore({ now: options.confirmNow });
+        this.confirmWarned = new Set();
         // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
         this.notifier = createNotifier({ logger: this.logger, transport: options.mailTransport, fetchImpl: options.webhookFetch });
         this.protectionStatsCache = null;
@@ -498,7 +505,7 @@ class EngineServer {
             // Returns { errors } (structured, see schema-scanner) or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
             // partial (PUT, #123): only submitted fields and `listed` ones (data-t-fields) are validated; coercion never infers
             // false from absence. Also returns `removed` (submitted-but-empty fields that coercion dropped) and `plan`.
-            const validateWrite = async (body, partial = null) => {
+            const validateWrite = async (body, partial = null, forceJson = false) => {
                 let forms;
                 try { forms = (await this.getWriteSchema()).get(entity); this.schemaWarned = false; }
                 catch (e) {
@@ -508,7 +515,8 @@ class EngineServer {
                 }
                 if (!forms) return { body };
                 const plan = schemaScanner.buildTypePlan(forms);
-                const typing = { json: !!req.is('json') };
+                // forceJson: values that were already converted (the pending input of a confirmation page, #121)
+                const typing = { json: forceJson || !!req.is('json') };
                 const errors = schemaScanner.typeErrorsStructured(plan, body, typing);
                 if (!errors.length) errors.push(...schemaScanner.validateWriteFormsErrors(forms, body, partial ? { partial: true, listed: new Set(partial.listed) } : {}));
                 if (errors.length) return { errors };
@@ -565,6 +573,8 @@ class EngineServer {
                 // The file fields of the entity's forms (#107)
                 const fileInfo = await this.uploadFields(entity);
                 const limits = settings.effective(this.currentProjectPath);
+                // The save step of a confirmation page (#121): POST ...?_confirm=1 saves the input kept at the input step
+                const confirmSave = method === 'POST' && !this.manageProjects && req.query && req.query._confirm === '1';
 
                 // A multipart send (#107): the whole body is read first (files into temp files, the rest into fields) so that every
                 // answer, a refusal included, reaches the client; a send that will be refused for lack of a login keeps no file.
@@ -576,7 +586,8 @@ class EngineServer {
                 }
                 if ((method === 'POST' || method === 'PUT') && req.is('multipart/form-data')) {
                     // A public send that the send limit or the record cap will refuse writes no file (#124): checked first, without counting it
-                    let willRefuse = anonymousWrite && !publicWrite && this.enforceAccess;
+                    // (the save step of a confirmation page, #121, ignores its body: nothing of it is kept)
+                    let willRefuse = confirmSave || (anonymousWrite && !publicWrite && this.enforceAccess);
                     if (publicWrite && !willRefuse) {
                         if (this.sendLimiter.peek(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') willRefuse = true;
                         else if (method === 'POST' && await db.count(entity, {}) >= limits.publicMaxRecords) willRefuse = true;
@@ -608,6 +619,70 @@ class EngineServer {
                         });
                     } catch (e) { return res.status(400).send('Bad Request'); }
                     req.bodyBytes = up.fieldBytes;
+                }
+                // The save step of a confirmation page (#121). Everything was decided at the input step (access, spam protection,
+                // validation), so the body is ignored and only the record cap and the validation are checked again.
+                if (confirmSave) {
+                    const cookieKey = auth.getCookie(req.headers.cookie, CONFIRM_COOKIE);
+                    const entry = this.confirm.get(cookieKey);
+                    // The visitor goes back to the confirmation page with the message of a refused save
+                    const backToConfirm = (status, key) => {
+                        const text = messages.refusal(entry.lang, key);
+                        if (!wantsHtml()) return res.status(status).json({ error: text });
+                        return res.redirect(303, this.withError(entry.confirmPath, text));
+                    };
+                    if (!entry || entry.entity !== entity) {
+                        this.logger(`[Confirm] ${entity}: expired`);
+                        const found = await this.findConfirmInput(req, entity);
+                        const text = messages.refusal(found.lang, 'confirmExpired');
+                        if (!wantsHtml()) return res.status(410).json({ error: text });
+                        if (cookieKey && !entry) res.append('Set-Cookie', this.confirmCookie(req, '', 0));
+                        return res.redirect(303, this.withError(found.path, text));
+                    }
+                    // A second send of the same input (double click, Back button) goes to the done page without saving again
+                    if (entry.done) return res.redirect(303, entry.redirect);
+                    // An input made through a write that only the administrator may make is saved only while the administrator is
+                    // logged in (#106): after a logout nobody can finish it. The entry stays as it is.
+                    if (entry.access !== 'public' && this.enforceAccess && !req.bracifyUser) {
+                        const hasCredential = !!this.adminCredential();
+                        this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
+                        return await refuse(401, hasCredential ? 'adminLogin' : 'adminNoPassword');
+                    }
+                    // Marked before anything is awaited: a concurrent send of the same input finds it done
+                    entry.done = true;
+                    let saved = false;
+                    try {
+                        let capInfo = null;
+                        if (entry.access === 'public') {
+                            const count = await db.count(entity, {});
+                            if (count >= limits.publicMaxRecords) {
+                                this.getProtectionStats().refuse('cap');
+                                return backToConfirm(429, 'cap');
+                            }
+                            capInfo = { cap: limits.publicMaxRecords, count };
+                        }
+                        const pending = structuredClone(entry.values);
+                        const checked = await validateWrite(pending, null, true);
+                        // A password was never kept: its `required` cannot be met any more
+                        const never = new Set(entry.never);
+                        if ((checked.errors || []).some(e => !never.has(String(e.field).split(/[.[]/)[0]))) return backToConfirm(400, 'internal');
+                        const record = checked.errors ? pending : checked.body;
+                        const notifyPlan = await this.notifyPlan(entity, req, entry.inputPage);
+                        if (notifyPlan) record.received_at = new Date().toISOString();
+                        const recordId = ownId(record);
+                        if (badId(recordId)) return backToConfirm(400, 'badId');
+                        if (recordId !== undefined && recordId !== '' && await db.exists(entity, recordId)) return backToConfirm(409, 'duplicateId');
+                        const savedId = await db.save(entity, null, record);
+                        saved = true;
+                        this.logger(`[Confirm] ${entity}: saved`);
+                        if (capInfo) this.getProtectionStats().nearCap(entity, capInfo.count + 1, capInfo.cap);
+                        res.redirect(303, entry.redirect);
+                        if (notifyPlan) this.startNotification(entity, req, notifyPlan, savedId, record);
+                    } finally {
+                        // A save that did not happen leaves the input as it was: the visitor can send it again
+                        if (!saved) entry.done = false;
+                    }
+                    return;
                 }
                 if (anonymousWrite && !publicWrite) {
                     const hasCredential = !!this.adminCredential();
@@ -661,14 +736,30 @@ class EngineServer {
                         const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
                         if (problems.length) return await refuseValidation(problems);
                         unflattenedBody = checked.body;
-                        // A create to an entity with a data-t-notify form records the time it was received (server time, #108)
-                        const notifyPlan = await this.notifyPlan(entity, req);
-                        if (notifyPlan) unflattenedBody.received_at = new Date().toISOString();
                         // POST only creates: refuse an id that exists (the body id is what db.save writes; ?id= is checked too)
                         for (const candidate of [bodyId, queryId]) {
                             if (candidate === undefined || candidate === '') continue;
                             if (await db.exists(entity, candidate)) return await refuse(409, 'duplicateId');
                         }
+                        // data-t-confirm (#121): the input is kept for the confirmation page instead of being saved. Files cannot be
+                        // kept, so a form that sends them saves as usual (and the server says so once per entity).
+                        const confirmTo = req.body['data-t-confirm'];
+                        if (!this.manageProjects && typeof confirmTo === 'string' && confirmTo) {
+                            if (up) {
+                                if (!this.confirmWarned.has(entity)) { this.confirmWarned.add(entity); this.logger(`[Confirm] ${entity}: data-t-confirm is ignored on forms that send files`); }
+                            } else if (req.is('application/x-www-form-urlencoded')) {
+                                const kept = await this.keepConfirm(req, entity, unflattenedBody, publicWrite, redirect, await context());
+                                if (kept.refused) return await refuse(413, 'size');
+                                if (kept.location) {
+                                    res.append('Set-Cookie', this.confirmCookie(req, kept.id, CONFIRM_MAX_AGE));
+                                    this.logger(`[Confirm] ${entity}: input kept`);
+                                    return res.redirect(303, kept.location);
+                                }
+                            }
+                        }
+                        // A create to an entity with a data-t-notify form records the time it was received (server time, #108)
+                        const notifyPlan = await this.notifyPlan(entity, req);
+                        if (notifyPlan) unflattenedBody.received_at = new Date().toISOString();
                         // The files go to their ids only now that nothing can refuse the send any more; a failed save removes them again
                         for (const s of await storeFiles(prepared.send, publicWrite ? 'admin' : 'public')) schemaScanner.setPath(unflattenedBody, s.field, s.value);
                         const savedId = await db.save(entity, null, unflattenedBody);
@@ -915,6 +1006,17 @@ class EngineServer {
                         if (entry && entry.path === req.path) flashEntry = entry;
                     }
 
+                    // The input waiting on a confirmation page (#121): shown on that page ({_sys.form}), and put back into the form on the
+                    // input page ("修正する"). Any other page, a finished or an expired entry gets nothing.
+                    let confirmView = null;
+                    if (req.method === 'GET' && !this.manageProjects && this.hasCookieName(req.headers.cookie, CONFIRM_COOKIE)) {
+                        const pending = this.confirm.get(auth.getCookie(req.headers.cookie, CONFIRM_COOKIE));
+                        if (pending && !pending.done) {
+                            if (req.path === pending.confirmPath) confirmView = { entry: pending, page: 'confirm' };
+                            else if (pending.inputPath && req.path === pending.inputPath) confirmView = { entry: pending, page: 'input' };
+                        }
+                    }
+
                     // Prepare Data
                     const _sysData = {
                         query: buildSysQuery(req),
@@ -933,6 +1035,17 @@ class EngineServer {
                         }
                         if (any) _sysData.errors = nested;
                         if (flashEntry.values) _sysData.__flash = { entity: flashEntry.entity, kind: flashEntry.kind, values: flashEntry.values };
+                    }
+                    if (confirmView) {
+                        const pend = confirmView.entry;
+                        if (confirmView.page === 'confirm') {
+                            // Copies: nothing in rendering can change what the save step stores
+                            _sysData.form = structuredClone(pend.values);
+                            _sysData.formLabel = structuredClone(pend.labels);
+                        } else if (!flashEntry) {
+                            // A refusal of the same visit wins over the kept input
+                            _sysData.__flash = { entity: pend.entity, kind: 'POST', values: structuredClone(pend.raw) };
+                        }
                     }
 
                     // Prepare full data context for SSR
@@ -1051,7 +1164,7 @@ class EngineServer {
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
                     if (hasProtectedForm) res.set('Cache-Control', 'no-cache');
-                    if (flashEntry) res.set('Cache-Control', 'no-store');
+                    if (flashEntry || confirmView) res.set('Cache-Control', 'no-store');
                     if (protectedPage) res.set('Cache-Control', 'private, no-store');
                     res.send(processed);
                 } catch (e) {
@@ -1128,7 +1241,7 @@ class EngineServer {
         for (const form of Array.from(document.querySelectorAll('form'))) {
             if (String(form.getAttribute('data-t-access') || '').trim().toLowerCase() !== 'public') continue;
             if (String(form.getAttribute('method') || '').trim().toLowerCase() !== 'post') continue;
-            if (!schemaScanner.entityFromHref(form.getAttribute('action'))) continue;
+            if (!schemaScanner.entityFromHref(form.getAttribute('action')) || schemaScanner.isConfirmForm(form)) continue;
             if (token === null) {
                 try { token = protection.issueToken(auth.loadSessionKey(this.sessionKeyDir()), Date.now()); }
                 catch (e) {
@@ -1335,6 +1448,7 @@ class EngineServer {
         for (const f of forms) for (const name of f.secret || []) never.add(name.split(/[.[]/)[0]);
         return {
             known: forms.length > 0,
+            form: chosen,
             lang: chosen ? messages.lang(chosen.lang) : 'en',
             labels: chosen ? chosen.labels : Object.create(null),
             messages: chosen ? chosen.messages : Object.create(null),
@@ -1427,7 +1541,8 @@ class EngineServer {
     // scan). Otherwise the form the send came from (the notify form of the Referer's page, else the first one: its language and
     // labels) and the auto-reply form (that form when it has data-t-autoreply, else the first form of the entity that has it).
     // `secret` is every password / file field of any form of the entity: never in a mail or a webhook.
-    async notifyPlan(entity, req) {
+    // refPage: the page the send came from when that is not the Referer (the save step of a confirmation page, #121)
+    async notifyPlan(entity, req, refPage = this.refererPage(req)) {
         if (this.manageProjects || !this.currentProjectPath) return null;
         let schema;
         try { schema = await this.getWriteSchema(); } catch (e) { return null; }
@@ -1436,7 +1551,6 @@ class EngineServer {
         if (!notifyForms.length) return null;
         const posts = notifyForms.filter(f => f.kind === 'POST');
         const pool = posts.length ? posts : notifyForms;
-        const refPage = this.refererPage(req);
         const form = (refPage && pool.find(f => f.page === refPage)) || pool[0];
         const autoreplyForm = form.autoreply ? form : (notifyForms.find(f => f.autoreply) || null);
         // secret: password and file fields (never in the webhook); files: the file fields, which the mail shows by their name (#107)
@@ -1504,6 +1618,71 @@ class EngineServer {
         let pathname;
         try { pathname = new URL(target, 'http://bracify-internal.local').pathname; } catch (e) { return null; }
         return this.flash.put({ path: pathname, entity, kind, values: count ? { ...values } : null, errors: hasErrors ? { ...errors } : {} });
+    }
+
+    // Keeps the validated, converted input of a form with data-t-confirm until the confirmation page saves it (#121).
+    // Returns { location, id } (the confirmation page to go to), or { refused: true } when the input is too large to keep, or {}
+    // when the input cannot be kept (no known form: the send is saved as usual).
+    // A password / file value is never kept. `raw` is what the form sent, to fill the form again ("修正する"); `values` is what is saved.
+    async keepConfirm(req, entity, converted, publicWrite, redirect, ctx) {
+        if (!ctx.known) {
+            if (!this.confirmWarned.has(entity + ':unknown')) {
+                this.confirmWarned.add(entity + ':unknown');
+                this.logger(`[Confirm] ${entity}: data-t-confirm is ignored (no form of this entity was found)`);
+            }
+            return {};
+        }
+        const values = structuredClone(converted);
+        for (const name of ctx.never) schemaScanner.deletePath(values, name);
+        const raw = Object.create(null);
+        for (const [name, value] of Object.entries(req.body || {})) {
+            const parts = name.split(/[.[]/);
+            if (parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p)) || ctx.never.has(parts[0])) continue;
+            raw[name] = value;
+        }
+        // The confirmation page: resolved like data-t-redirect (same site only, relative to the page of the form), else the input page
+        const location = this.safeRedirectTarget(req, req.body['data-t-confirm']) || '/';
+        const inputRef = this.safeRedirectTarget(req, undefined);
+        const pathOf = (target) => { try { return new URL(target, 'http://bracify-internal.local').pathname; } catch (e) { return null; } };
+        let inputPath = inputRef ? pathOf(inputRef) : null;
+        if (inputPath && /^\/_sys(?:\/|$)/i.test(inputPath)) inputPath = null;
+        const entry = {
+            entity, values, raw: { ...raw },
+            labels: buildFormLabels(values, ctx.form, ctx.lang, schemaScanner.setPath, schemaScanner.getPath),
+            never: Array.from(ctx.never),
+            confirmPath: pathOf(location), inputPath, inputPage: this.refererPage(req),
+            redirect, lang: ctx.lang, access: publicWrite ? 'public' : 'admin', done: false
+        };
+        const id = this.confirm.put(entry);
+        if (!id) return { refused: true };
+        // One pending input per browser: the previous one is replaced
+        const old = auth.getCookie(req.headers.cookie, CONFIRM_COOKIE);
+        if (old) this.confirm.drop(old);
+        return { location, id };
+    }
+
+    // The input page that a confirmation page belongs to (a write form whose data-t-confirm resolves to the Referer's page), with
+    // the language of its messages. Without one: the Referer itself, else the site root.
+    async findConfirmInput(req, entity) {
+        const refPage = this.refererPage(req);
+        try {
+            const schema = await this.getWriteSchema();
+            if (refPage && schema.allForms) {
+                const match = (f) => f.kind === 'POST' && f.confirmPage && f.confirmPage === refPage;
+                // The forms of the requested entity first (a confirmation page may be shared), then the other entities
+                let form = ((schema.allForms.get(entity)) || []).find(match);
+                if (!form) for (const list of schema.allForms.values()) { form = list.find(match); if (form) break; }
+                if (form) return { path: encodeURI(form.page), lang: messages.lang(form.lang) };
+            }
+        } catch (e) { /* no scan: the Referer */ }
+        const ref = this.safeRedirectTarget(req, undefined);
+        const pathname = ref ? ref.split(/[?#]/)[0] : null;
+        return { path: pathname && !/^\/_sys(?:\/|$)/i.test(pathname) ? pathname : '/', lang: 'en' };
+    }
+
+    // The Set-Cookie value of the key of the pending input (maxAge 0 clears it)
+    confirmCookie(req, id, maxAge) {
+        return `${CONFIRM_COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}` + (req.secure ? '; Secure' : '');
     }
 
     // The Set-Cookie value of the one-time key (maxAge 0 clears it)

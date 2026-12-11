@@ -967,7 +967,7 @@ const factory = function () {
 
         if (!name || !['INPUT', 'SELECT', 'TEXTAREA'].includes(tagName)) return;
         // The data-t-fields marker is engine-generated: never bind it from data or the URL (a crafted ?data-t-fields=... would make a save delete fields)
-        if (name === 'data-t-fields') return;
+        if (name === 'data-t-fields' || name === 'data-t-confirm') return;
         // The spam protection fields (#124) are written by the server: never bound from data or the URL either
         if (name === 'data-t-hp' || name === 'data-t-ts') return;
         // A file control can never be given a value (the browser only allows the empty string): the current file is shown by the page (#107)
@@ -1157,6 +1157,17 @@ const factory = function () {
                     element.appendChild(hidden);
                 }
             }
+            // <form data-t-confirm="X"> -> hidden field too (#121): the server keeps the input and goes to the confirmation page X.
+            if (element.tagName === 'FORM' && element.hasAttribute('data-t-confirm') && element.ownerDocument) {
+                const existsConfirm = Array.from(element.querySelectorAll('input')).some(i => i.getAttribute('name') === 'data-t-confirm');
+                if (!existsConfirm) {
+                    const hiddenConfirm = element.ownerDocument.createElement('input');
+                    hiddenConfirm.setAttribute('type', 'hidden');
+                    hiddenConfirm.setAttribute('name', 'data-t-confirm');
+                    hiddenConfirm.setAttribute('value', element.getAttribute('data-t-confirm'));
+                    element.appendChild(hiddenConfirm);
+                }
+            }
             // <form method="POST" action="..._sys/data/<entity>.json?_method=PUT"> -> hidden data-t-fields listing the names the form
             // can submit, so the server can tell "left unchecked / emptied" from "not on this form" (PUT is a partial update, #123).
             // Runs after data-t-if / data-t-list are resolved; skipped when the field exists (an author-written one wins, no duplicates).
@@ -1167,7 +1178,7 @@ const factory = function () {
                     if (!exists) {
                         const names = [];
                         const seen = new Set();
-                        const skip = new Set(['id', 'data-t-redirect', 'data-t-fields', 'data-t-hp', 'data-t-ts', '_method']);
+                        const skip = new Set(['id', 'data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-hp', 'data-t-ts', '_method']);
                         const consider = (c) => {
                             const n = c.getAttribute('name');
                             if (!n || skip.has(n) || seen.has(n) || c.hasAttribute('disabled')) return;
@@ -1721,6 +1732,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             const fresh = (ssrState && ssrState.sys) || {};
             if (fresh.errors) window._sys.errors = fresh.errors; else delete window._sys.errors;
             if (fresh.__flash) window._sys.__flash = fresh.__flash; else delete window._sys.__flash;
+            // The confirmation page's input (#121) is server-only too: it belongs to the page the server just rendered
+            if (fresh.form) window._sys.form = fresh.form; else delete window._sys.form;
+            if (fresh.formLabel) window._sys.formLabel = fresh.formLabel; else delete window._sys.formLabel;
         } catch (e) { }
 
         window.scrollTo(0, 0);
