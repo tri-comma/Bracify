@@ -91,7 +91,7 @@ Add `data-t-autoreply` to a `data-t-notify` form as well to send the sender an a
 
 ### Sending limits
 
-At most 100 mails an hour are sent (notifications and auto-replies together; fixed). Of those, at most 50 are auto-replies, so many auto-replies never stop the notifications to you. Mails over the limit are not sent and are logged. Forms anyone can send also get the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection).
+At most 100 notifications to you (test mails included) and at most 50 auto-replies are sent an hour (fixed). The two are counted separately, so many auto-replies never stop the notifications to you. Mails over a limit are not sent and are logged. Forms anyone can send also get the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection).
 
 ## Webhook (advanced)
 
