@@ -174,7 +174,7 @@ Bracify 尚处于早期阶段，请在了解以下几点的前提下使用。
 - **本地模式是只读的。** 在 `file://` 下无法保存表单（[#56](https://github.com/tri-comma/Bracify/issues/56)）。
 - **尚无认证功能。** 在公开服务器上，任何能访问 Data API 的人都可以写入数据（[#106](https://github.com/tri-comma/Bracify/issues/106)）。公开部署时请务必谨慎。
 - **暂不支持文件上传**（[#107](https://github.com/tri-comma/Bracify/issues/107)）。
-- **没有一键部署功能。** 可将静态构建产物放到静态托管，或在可运行 Node.js 的主机上运行服务器模式（[#105](https://github.com/tri-comma/Bracify/issues/105)）。
+- **站点发布到可通过 SSH 登录的 Linux 服务器。** 在 Studio 中点击“Publish”，即可将站点发布并更新到你自己的服务器（如 VPS）（[部署，英文](./docs/en/deployment.md#publishing-from-studio)）。没有面向特定托管服务的功能。只读站点也可以把静态构建产物放到静态托管。
 
 ## 文档
 

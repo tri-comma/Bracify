@@ -174,7 +174,7 @@ Bracify는 초기 단계의 프로젝트입니다. 다음 사항을 이해하고
 - **로컬 모드는 읽기 전용**입니다. `file://`에서는 폼을 저장할 수 없습니다([#56](https://github.com/tri-comma/Bracify/issues/56)).
 - **아직 인증 기능이 없습니다.** 공개 서버에서는 Data API에 접근할 수 있는 누구나 데이터를 쓸 수 있습니다([#106](https://github.com/tri-comma/Bracify/issues/106)). 공개할 때는 충분히 주의하세요.
 - **파일 업로드는 지원하지 않습니다**([#107](https://github.com/tri-comma/Bracify/issues/107)).
-- **원스텝 배포 기능은 없습니다.** 정적 빌드를 정적 호스팅에 올리거나, Node.js가 동작하는 호스트에서 서버 모드를 실행합니다([#105](https://github.com/tri-comma/Bracify/issues/105)).
+- **사이트는 SSH로 로그인할 수 있는 Linux 서버에 공개합니다.** Studio의 "Publish"로 자신의 서버(VPS 등)에 사이트를 공개하고 갱신할 수 있습니다([배포, 영어](./docs/en/deployment.md#publishing-from-studio)). 특정 호스팅 서비스를 위한 기능은 없습니다. 읽기 전용 사이트라면 정적 빌드를 정적 호스팅에 올릴 수도 있습니다.
 
 ## 문서
 

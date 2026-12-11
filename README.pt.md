@@ -174,7 +174,7 @@ O Bracify é um projeto em estágio inicial. Use-o tendo em mente o seguinte.
 - **O modo local é somente leitura.** Formulários não podem ser salvos em `file://` ([#56](https://github.com/tri-comma/Bracify/issues/56)).
 - **Ainda não há autenticação.** Em um servidor público, qualquer pessoa que alcance a Data API pode gravar dados ([#106](https://github.com/tri-comma/Bracify/issues/106)). Tenha cuidado ao publicar.
 - **Upload de arquivos não é suportado** ([#107](https://github.com/tri-comma/Bracify/issues/107)).
-- **Não há implantação em um único passo.** Coloque o build estático em uma hospedagem estática, ou execute o modo servidor em um host que rode Node.js ([#105](https://github.com/tri-comma/Bracify/issues/105)).
+- **Os sites são publicados em um servidor Linux ao qual você acessa por SSH.** "Publish" no Studio publica e atualiza o site no seu próprio servidor, como um VPS ([implantação, em inglês](./docs/en/deployment.md#publishing-from-studio)). Não há suporte para serviços de hospedagem específicos. Um site somente leitura também pode ir para uma hospedagem estática como build estático.
 
 ## Documentação
 

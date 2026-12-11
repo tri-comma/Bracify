@@ -48,5 +48,12 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - `POST /_sys/studio/settings?project=<id>`（保存）: 値を検証し、不正なら何も保存せず `?error=メッセージ` を付けて 303 で戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。空欄の項目はファイルから消え、既定値に戻ります。ファイルにある、Bracify が知らない項目は残します。書き込みは一時ファイルからの置き換えで行い、途中で止まっても壊れたファイルを残しません。
   - SSR 用データソース: `_sys/studio/settings.json?project=<id>`。保存された値（`{settings.maxLimit}`）、実際に使われる値（`{settings.effective.maxLimit}`）、既定値（`{settings.defaults.maxLimit}`）、上書きしている環境変数の名前（`{settings.env.maxLimit}`。無ければ空）を返します。
   - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
+- **Publish**:
+  - プロジェクトを SSH で自分のサーバーへ公開・更新する画面です（`studio/publish.html?project=<id>`。プロジェクト画面の「Publish」から開きます）。手順と Studio が行うことは[デプロイメント](./deployment.md#studio-から公開する)にまとめています。JavaScript を使わない SSR フォームで、公開中は画面が自動で再読み込みされて進み具合を表示します。
+  - `POST /_sys/studio/publish?project=<id>`（公開の開始。フィールド: `host`・`port`・`user`・`password`・`privateKey`・`passphrase`・`domain`）: 入力を検証し、公開をバックグラウンドで始めて、`publish.html?project=<id>` へ 303 で戻ります。同じプロジェクトの公開が実行中なら、新しくは始めません。
+  - `POST /_sys/studio/publish/forget?project=<id>`: 記録したサーバーの鍵の指紋を消します（サーバーを作り直したとき用）。
+  - SSR 用データソース: `_sys/studio/publish.json?project=<id>`。接続先（`{publish.target.host}` など）と、最後の公開の状態・記録（`{publish.job.status}`・`publish.job.log`）を返します。パスワードと秘密鍵は返しません。
+  - 接続先と鍵の指紋は Studio 自身の `projects` レコードに保存し、パスワードと貼り付けた秘密鍵は保存しません。Studio 専用の SSH 鍵は、利用者のホームの `.bracify/studio/id_ed25519` に作ります。
+  - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **API Monitor**:
   - 通信ログの確認。
