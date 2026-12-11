@@ -327,6 +327,16 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         const localDb = path.join(projectPath, '_sys', 'data.db');
         if (!/yes/.test(hasData.stdout) && fs.existsSync(localDb)) {
             say('Uploading a copy of the local data (first publish only)');
+            // Uploaded files (#107) travel with the data, before it is placed: regular files of _sys/uploads only (ids and
+            // their .json; never a temp file of a send in progress or anything inside a folder)
+            const uploadsDir = path.join(projectPath, '_sys', 'uploads');
+            let uploaded = [];
+            try { uploaded = fs.readdirSync(uploadsDir, { withFileTypes: true }).filter(f => f.isFile() && !f.name.startsWith('.tmp-')).map(f => f.name); } catch { /* no uploads */ }
+            if (uploaded.length) {
+                say(`Uploading the uploaded files (${uploaded.length} files, first publish only)`);
+                await conn.mkdirp(`${SR}/data/uploads`);
+                for (const name of uploaded) await conn.put(path.join(uploadsDir, name), `${SR}/data/uploads/${name}`);
+            }
             const snap = path.join(tmpDir, 'data.db');
             await snapshotDb(localDb, snap);
             await conn.put(snap, `${SR}/data/data.db.new`);

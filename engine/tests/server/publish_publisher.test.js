@@ -54,8 +54,9 @@ const createDb = (file) => new Promise((resolve, reject) => {
     });
 });
 
+const UP_ID1 = 'AAAAAAAAAAAAAAAAAAAAAA', UP_ID2 = 'BBBBBBBBBBBBBBBBBBBBBB', UP_BYTES1 = 'UPLOADMARKER-one';
 let projN = 0;
-const makeProject = async ({ withDb = true, secrets = false } = {}) => {
+const makeProject = async ({ withDb = true, secrets = false, uploads = false } = {}) => {
     const dir = path.join(tmpRoot, `proj${projN++}`);
     const w = (rel, content = 'x') => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
     w('index.html', '<html><body>hi</body></html>');
@@ -74,6 +75,15 @@ const makeProject = async ({ withDb = true, secrets = false } = {}) => {
     w('_sys/other.txt', 'not part of the site');
     w('_sys/data.db-wal', 'wal');
     w('_sys/data.db-shm', 'shm');
+    // #107: uploaded files: <id> + <id>.json, a temp file of a send in progress, and a folder (never sent)
+    if (uploads) {
+        w(`_sys/uploads/${UP_ID1}`, UP_BYTES1);
+        w(`_sys/uploads/${UP_ID1}.json`, '{"version":1,"name":"a.png"}');
+        w(`_sys/uploads/${UP_ID2}`, 'UPLOADMARKER-two');
+        w(`_sys/uploads/${UP_ID2}.json`, '{"version":1,"name":"b.pdf"}');
+        w('_sys/uploads/.tmp-halfwritten', 'TMPMARKER');
+        w('_sys/uploads/sub/nested.txt', 'NESTEDMARKER');
+    }
     if (withDb) await createDb(path.join(dir, '_sys', 'data.db'));
     return dir;
 };
@@ -698,4 +708,63 @@ test('#108 a folder named secrets.json is not sent as a file', async () => {
     assert.ifError(r.error);
     const up = appUploads(r.fake, 'p1');
     assert.ok(!up.includes('_sys/secrets.json') && !up.includes('_sys/secrets.json/x.txt'), 'only a file counts');
+});
+
+// ---------------------------------------------------------------------------------------------
+// #107: uploaded files travel with the data, on the first publish only
+// ---------------------------------------------------------------------------------------------
+const uploadPuts = (fake, id = 'p1') => fake.puts().filter(e => new RegExp(`\\.bracify/sites/${id}/data/uploads/[^/]+$`).test(e.remote.replace(/\\/g, '/')));
+const uploadName = (e) => e.remote.replace(/\\/g, '/').split('/').pop();
+
+test('#107 first publish: the files of _sys/uploads are sent to <site>/data/uploads/ next to the first copy of the data', async (t) => {
+    const r = await run({ project: await makeProject({ uploads: true }) });
+    assert.ifError(r.error);
+    const { fake } = r;
+    await t.test('every regular file is sent flat (ids and .json), with its content; no temp file, no folder content', () => {
+        const puts = uploadPuts(fake);
+        assert.deepStrictEqual(puts.map(uploadName).sort(), [UP_ID1, UP_ID1 + '.json', UP_ID2, UP_ID2 + '.json'].sort());
+        const byName = Object.fromEntries(puts.map(e => [uploadName(e), e]));
+        assert.strictEqual(byName[UP_ID1].content.toString(), UP_BYTES1, 'the file content is what was uploaded');
+        assert.strictEqual(byName[UP_ID2].content.toString(), 'UPLOADMARKER-two');
+        assert.strictEqual(JSON.parse(byName[UP_ID1 + '.json'].content.toString()).name, 'a.png');
+        assert.ok(!fake.puts().some(e => /\.tmp-|nested\.txt|\/sub\//.test(e.remote)), 'no .tmp-* and nothing from a sub folder');
+        assert.ok(!allText(fake).includes('TMPMARKER') && !allText(fake).includes('NESTEDMARKER'));
+    });
+    await t.test('the folder is created before the first file goes', () => {
+        const mk = idxOf(fake, e => e.type === 'mkdirp' && /\.bracify\/sites\/p1\/data\/uploads\/?$/.test(e.remote.replace(/\\/g, '/')));
+        const firstPut = idxOf(fake, e => e.type === 'put' && /\/data\/uploads\//.test(e.remote.replace(/\\/g, '/')));
+        assert.ok(mk >= 0, 'mkdirp of data/uploads');
+        assert.ok(firstPut > mk, 'created first');
+    });
+    await t.test('the files are not part of the app, and the data is still sent as before', () => {
+        assert.deepStrictEqual(appUploads(fake, 'p1'), EXPECTED_APP_FILES);
+        assert.ok(!fake.puts().some(e => /\/app\.new\/.*uploads/.test(e.remote.replace(/\\/g, '/'))));
+        assert.ok(dataPuts(fake).length >= 1, 'data.db upload');
+    });
+    await t.test('the server reads them from data/uploads: the run script sets the data folder to <site>/data', () => {
+        assert.ok(allText(fake).includes('BRACIFY_DATA_DIR="$HOME/.bracify/sites/p1/data"'), 'BRACIFY_DATA_DIR is the data folder that holds uploads/');
+    });
+});
+
+test('#107 first publish without any uploaded file sends none', async () => {
+    const r = await run({ project: await makeProject() });
+    assert.ifError(r.error);
+    assert.strictEqual(uploadPuts(r.fake).length, 0);
+    assert.ok(dataPuts(r.fake).length >= 1, 'the data goes as before');
+    assert.deepStrictEqual(appUploads(r.fake, 'p1'), EXPECTED_APP_FILES);
+    const empty = await makeProject();
+    fs.mkdirSync(path.join(empty, '_sys', 'uploads'), { recursive: true });
+    const r2 = await run({ project: empty });
+    assert.ifError(r2.error);
+    assert.strictEqual(uploadPuts(r2.fake).length, 0, 'an empty uploads folder sends nothing');
+});
+
+test('#107 later publishes never send the local uploads (the server\'s files are the real ones)', async () => {
+    const r = await run({ fakeOpts: { existing: [/\.bracify\/sites\/p1\/data\/data\.db$/] }, project: await makeProject({ uploads: true }) });
+    assert.ifError(r.error);
+    assert.strictEqual(uploadPuts(r.fake).length, 0, 'no upload to data/uploads');
+    // (the engine itself has a module server/uploads.cjs, so only what goes to the site is looked at)
+    assert.ok(!r.fake.puts().some(e => /\.bracify\/sites\/.*uploads/.test(e.remote.replace(/\\/g, '/'))), 'no uploaded file anywhere');
+    assert.ok(!allText(r.fake).includes('UPLOADMARKER'), 'the content never travels');
+    assert.strictEqual(dataPuts(r.fake).length, 0, 'and no data either');
 });

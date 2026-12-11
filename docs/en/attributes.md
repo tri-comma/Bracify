@@ -406,6 +406,7 @@ You can create and update data using standard `<form>` tags. Bracify works with 
 
 - **Automatic Handling**: Specify the destination in the `action` attribute (e.g., `/_sys/data/xxxxx.json`) and send using `method="POST"` (to update, use `action="/_sys/data/xxxxx.json?_method=PUT"` plus `<input type="hidden" name="id">`; browser `<form>` elements cannot send `PUT`). An update is partial: fields not in the form keep their stored values (see [Partial update](data-api.md#partial-update-put)).
 - **Resolving `action`**: the browser resolves a form's `action` relative to the page. In a page inside a folder (for example `posts/edit.html`), write it from the root as `/_sys/data/<entity>.json`; a relative `_sys/data/...` is posted to `/<folder>/_sys/data/...` and is not found. Unlike `data-t-source`, form submission is a server-mode feature, so the relative form is not needed for `file://`.
+- **Files**: to save files with `<input type="file">`, add `enctype="multipart/form-data"` to the form ([file uploads](./files.md)).
 - **Redirect (PRG Pattern)**: Once saved on the server, it automatically redirects to the URL specified by `data-t-redirect` or the original page. This prevents "form resubmission" and allows for safe navigation.
 - **Data Binding (Initial values)**: By specifying `data-t-scope` on the `<form>` tag, you can set existing data as default values for input fields.
 - **Input Items**: The `name` attribute of `<input>` and `<textarea>` becomes the data item name (property).

@@ -40,6 +40,7 @@ When the settings screen saves, it keeps entries Bracify does not know.
 | Account that sends mail ([inbox and notifications](./notify.md#email-notification-and-auto-reply-optional)) | "Email" on the settings screen: "Mail service" (`mailService`: `gmail`, `icloud` or `other`), "SMTP server", "Port" and "Encryption" (`smtpHost`, `smtpPort`, `smtpSecurity`: `ssl` or `starttls`; used only with `other`), "User name" (`smtpUser`; empty means no mail) and "Password" (`smtpPassword` in `_sys/secrets.json`; saving it empty keeps the current one, "Remove the mail password" removes it) | None (no mail is sent) | None | Implemented |
 | Notification recipient and sender ([inbox and notifications](./notify.md#notifying-you)) | "Notify to" and "From" on the settings screen (`notifyTo`, `mailFrom`; one email address each) | The user name | None | Implemented |
 | Auto-reply subject and text ([inbox and notifications](./notify.md#auto-reply-to-the-sender-data-t-autoreply)) | "Auto-reply subject" and "Auto-reply text" on the settings screen (`autoreplySubject`: up to 200 characters, no line breaks; `autoreplyText`: up to 5000 characters) | A default text in the form page's language | None | Implemented |
+| Maximum size of an uploaded file ([file uploads](./files.md#validation)) | "Max upload size (MB)" on the settings screen (`uploadMaxMB`; a whole number from 1 to 100, per file) | 5 | None | Implemented |
 
 ## Runtime settings (users never touch them)
 

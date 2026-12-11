@@ -142,8 +142,11 @@ test('#108 inboxFile (ja): admin protection, title, error notice, source with pa
     assert.ok(Array.from(doc.querySelectorAll('dt')).some(e => textOf(e) === 'お名前'));
 
     // password and file fields are never shown
-    for (const secret of ['pw', 'upload']) assert.ok(!html.includes(`${name}.${secret}}`), `${secret} is left out`);
-    for (const label of ['パスワード', '添付']) assert.ok(!html.includes(label), `${label} is left out`);
+    // a password field is never shown; a file field is (#107: a link with the file name, see uploads_settings_scaffold.test.js)
+    assert.ok(!html.includes(`${name}.pw}`), 'pw is left out');
+    assert.ok(!html.includes('パスワード'), 'the password label is left out');
+    assert.ok(html.includes(`${name}.upload.url}`) && html.includes(`${name}.upload.name}`), 'a file field is shown as a link with its name');
+    assert.ok(!html.includes(`{${name}.upload}`), 'never as the raw object');
 
     const del = Array.from(doc.querySelectorAll('form')).find(f => /_method=DELETE/.test(f.getAttribute('action') || ''));
     assert.ok(del, 'a delete form');
@@ -231,7 +234,8 @@ test('#108 Studio: scaffold/inbox writes <entity>/inbox.html once; the entity pa
             assert.strictEqual(doc.documentElement.getAttribute('lang'), 'ja');
             assert.strictEqual(doc.querySelector('meta[name="bracify-access"]').getAttribute('content'), 'admin');
             assert.ok(html.includes('お名前') && html.includes('メールアドレス'));
-            assert.ok(!html.includes('パスワード') && !html.includes('添付'), 'password and file fields are left out');
+            assert.ok(!html.includes('パスワード'), 'the password field is left out');
+            assert.ok(html.includes('.upload.url}'), 'a file field is shown as a link (#107)');
             assert.ok(html.includes('_sort=received_at&_order=desc&_limit=50'));
             assert.deepStrictEqual(fs.readdirSync(userDir).filter(n => !before.includes(n)), ['contacts'], 'only the entity folder is new');
             assert.deepStrictEqual(fs.readdirSync(path.join(userDir, 'contacts')), ['inbox.html']);

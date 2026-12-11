@@ -30,7 +30,7 @@ Add `data-t-notify` to the forms whose sends you want to be told about.
 - Email notifications and the webhook are sent only when a create to that entity is saved. Sends refused by an input error or the spam protection, updates (`PUT`) and deletes send nothing.
 - Notifications are sent after saving. A failed notification leaves the save as it is, and the failure is logged on the server (`[Notify]`).
 - `data-t-notify` works per entity: when any form writing to an entity has it, every create to that entity notifies.
-- For an entity with `data-t-notify`, the values of `type="password"` and `type="file"` fields are never handed to pages as data (the inbox does not show them either).
+- For an entity with `data-t-notify`, the values of `type="password"` fields are never handed to pages as data (the inbox does not show them either). `type="file"` fields ([file uploads](./files.md)) are handed to pages only while the administrator is logged in (always in development mode), and the inbox shows them as a link with the file name.
 
 ## Inbox
 
@@ -73,7 +73,7 @@ The mail "Password" has to be given to the mail server as it is, so it cannot be
 When a `data-t-notify` form is sent, a mail goes to "Notify to".
 
 - **Subject**: "New submission on <host> (<entity>)" (on Japanese pages, 「<ホスト名> に新しい送信があります（<エンティティ>）」).
-- **Body**: a text mail listing the fields sent as "field name: value", with the time received. Field names and the language are chosen as in [showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept) (the form page's `<html lang>` and `<label>`s). Fields of `type="password"` and `type="file"`, and the values Bracify adds itself, are left out.
+- **Body**: a text mail listing the fields sent as "field name: value", with the time received. Field names and the language are chosen as in [showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept) (the form page's `<html lang>` and `<label>`s). Fields of `type="password"`, and the values Bracify adds itself, are left out. A `type="file"` field shows only the file name (open the file from the inbox).
 - **Reply-To**: when the form has a `type="email"` field holding a valid address, the notification's reply address (Reply-To) is that address, so you can answer the sender by replying.
 
 ### Auto-reply to the sender (`data-t-autoreply`)

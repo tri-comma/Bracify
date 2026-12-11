@@ -970,6 +970,8 @@ const factory = function () {
         if (name === 'data-t-fields') return;
         // The spam protection fields (#124) are written by the server: never bound from data or the URL either
         if (name === 'data-t-hp' || name === 'data-t-ts') return;
+        // A file control can never be given a value (the browser only allows the empty string): the current file is shown by the page (#107)
+        if (tagName === 'INPUT' && String(el.getAttribute('type') || '').toLowerCase() === 'file') return;
 
         // Deep collision prevention: in strict (hydration) mode a control outside any data-t-scope never binds from the
         // data context (global data could collide with its name).

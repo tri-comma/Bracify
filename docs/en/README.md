@@ -18,3 +18,4 @@ This is the Bracify reference. The Japanese version is the master copy: [docs/ja
 - [Security](./security.md): Built-in protections (escaping, URL sanitization, underscore guard, cross-origin protection, write protection)
 - [Admin login and write protection](./auth.md): admin password, logging in and out, forms anyone can send (`data-t-access`), page protection, `{_sys.user.role}`
 - [Inbox and notifications](./notify.md): an inbox for form sends, email notification and auto-reply (`data-t-notify`, `data-t-autoreply`), webhook
+- [File uploads](./files.md): saving images and documents with `<input type="file">`, file validation, serving and who can see files

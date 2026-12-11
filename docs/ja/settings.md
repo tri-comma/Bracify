@@ -40,6 +40,7 @@ Bracify で利用者が変えられる設定の一覧です。[コンセプト](
 | メールを送るアカウント（[受信一覧と通知](./notify.md#メール通知と自動返信任意)） | 設定画面の「Email」: 「Mail service」（`mailService`。`gmail`・`icloud`・`other`）、「SMTP server」「Port」「Encryption」（`smtpHost`・`smtpPort`・`smtpSecurity`。`ssl` か `starttls`。`other` のときだけ使う）、「User name」（`smtpUser`。空ならメールを送らない）、「Password」（`_sys/secrets.json` の `smtpPassword`。空のまま保存すると今の値を残し、「Remove the mail password」で消す） | なし（メールを送らない） | なし | 実装済み |
 | 通知の宛先と差出人（[受信一覧と通知](./notify.md#運営者への通知)） | 設定画面の「Notify to」「From」（`notifyTo`・`mailFrom`。メールアドレス 1 つ） | User name と同じ | なし | 実装済み |
 | 自動返信の件名と本文（[受信一覧と通知](./notify.md#送った人への自動返信data-t-autoreply)） | 設定画面の「Auto-reply subject」「Auto-reply text」（`autoreplySubject`。200 文字まで・改行なし。`autoreplyText`。5000 文字まで） | フォームのページの言語に合わせた既定の文 | なし | 実装済み |
+| アップロードできるファイルの大きさの上限（[ファイルのアップロード](./files.md#検証)） | 設定画面の「Max upload size (MB)」（`uploadMaxMB`。1〜100 の整数。1 つのファイルごと） | 5 | なし | 実装済み |
 
 ## 実行環境の設定（利用者は触らない）
 

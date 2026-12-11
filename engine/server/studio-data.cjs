@@ -6,6 +6,7 @@ const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const auth = require('./auth.cjs');
 const StudioPublish = require('./studio-publish.cjs');
+const uploads = require('./uploads.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
@@ -30,8 +31,9 @@ const decorateField = (f) => ({
     ...f,
     isEnum: f.type === 'enum',
     isCheckbox: f.type === 'checkbox' || f.type === 'boolean',
+    isFile: f.type === 'file',
     isTextarea: f.type === 'text' && f.maxlength !== null && f.maxlength > 200,
-    isPlain: !(f.type === 'enum' || f.type === 'checkbox' || f.type === 'boolean' || (f.type === 'text' && f.maxlength !== null && f.maxlength > 200)),
+    isPlain: !(f.type === 'file' || f.type === 'enum' || f.type === 'checkbox' || f.type === 'boolean' || (f.type === 'text' && f.maxlength !== null && f.maxlength > 200)),
     inputType: ({ string: 'text', unknown: 'text', object: 'text', text: 'text', enum: 'text', boolean: 'checkbox' })[f.type] || f.type
 });
 
@@ -41,13 +43,25 @@ const displayValue = (v) => {
     return String(v);
 };
 
-const toCell = (field, record) => {
+// A stored file value (#107): { url: '/_sys/files/<id>', name, ... }
+// (the link goes to the Studio route that serves the project's file)
+const fileLink = (raw, project) => {
+    const id = uploads.idOfValue(raw);
+    return id && typeof raw.name === 'string' ? { url: `/_sys/studio/files/${id}?project=${encodeURIComponent(project || '')}`, name: raw.name } : null;
+};
+
+const toCell = (field, record, project) => {
     const raw = getPath(record, field.name);
-    const value = displayValue(raw);
+    const link = field.type === 'file' ? fileLink(raw, project) : null;
+    // A file is shown as a link with its name (never the raw object); Data cannot send files
+    const value = link ? link.name : displayValue(raw);
     const d = decorateField(field);
     return {
         ...d,
         value,
+        isFileLink: !!link,
+        isNotFileLink: !link,
+        fileUrl: link ? link.url : '',
         isChecked: d.isCheckbox && (raw === true || value === 'on' || value === 'true'),
         isUnchecked: d.isCheckbox && !(raw === true || value === 'on' || value === 'true'),
         options: Array.isArray(field.options) ? field.options.map(o => ({ value: o, isSelected: o === value })) : []
@@ -179,7 +193,7 @@ class StudioData {
                 }
                 const { project, entity, ...filters } = q;
                 const records = await dbm.find(q.entity, filters);
-                const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r)) }));
+                const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r, q.project)) }));
                 // _total: matches before _limit/_offset (same meta property as the Data API sources)
                 const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
                 const total = paged ? await dbm.count(q.entity, filters) : rows.length;
@@ -228,17 +242,26 @@ class StudioData {
 
                     if (action === 'delete') {
                         if (!q.id) throw new UserError('Record id is required');
+                        // The record's files go with it (declared file fields only, after the removal, and only what no record refers to)
+                        const names = schema.fields.filter(f => f.type === 'file').map(f => f.name);
+                        const doomed = [];
+                        for (const r of await dbm.find(q.entity, { id: q.id })) doomed.push(...uploads.candidatesOf(r, names));
                         await dbm.remove(q.entity, { id: q.id });
+                        await uploads.releaseUnreferenced(path.join(projectPath, '_sys', 'uploads'), q.entity, doomed, () => dbm.find(q.entity, {}), names);
                         return;
                     }
 
                     const data = this.server.unflatten(body);
                     delete data.id;
+                    // Files cannot be sent from Data (#107): a file field's value is ignored, so an update keeps the stored file
+                    const fileNames = schema.fields.filter(f => f.type === 'file').map(f => f.name);
+                    for (const n of fileNames) scanner.deletePath(data, n);
                     // Same typing as the Data API (Issue #52): the schema is the single "form" of the entity
                     const plan = scanner.buildTypePlan([{ fields: new Map(schema.fields.map(f => [f.name, f])) }]);
                     const errors = scanner.typeErrors(plan, data);
                     // The update is partial (#123): a schema field missing from the body keeps its stored value, so it is not required
-                    const checkSchema = action === 'create' ? schema : { ...schema, fields: schema.fields.filter(f => scanner.getPath(data, f.name) !== undefined) };
+                    // (a file field is never checked: it cannot be sent from here)
+                    const checkSchema = action === 'create' ? { ...schema, fields: schema.fields.filter(f => f.type !== 'file') } : { ...schema, fields: schema.fields.filter(f => scanner.getPath(data, f.name) !== undefined) };
                     if (!errors.length) errors.push(...scanner.validateRecord(checkSchema, data));
                     if (errors.length) throw new UserError(errors.join('; '));
                     const present = Array.from(plan.keys()).filter(n => scanner.getPath(data, n) !== undefined);
