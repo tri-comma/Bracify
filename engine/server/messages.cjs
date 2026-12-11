@@ -53,6 +53,7 @@ const REFUSALS = {
         size: '送信内容が大きすぎます。',
         multipartRequired: 'ファイルを送るフォームには enctype="multipart/form-data" が必要です。',
         tooManyFiles: '1 回の送信で送れるファイルは 5 つまでです。',
+        confirmExpired: '入力内容の有効期限が切れました。もう一度入力してください。',
         internal: '保存できませんでした。時間をおいてもう一度送ってください。'
     },
     en: {
@@ -69,6 +70,7 @@ const REFUSALS = {
         size: 'The form is too large.',
         multipartRequired: 'A form that sends files needs enctype="multipart/form-data".',
         tooManyFiles: 'A send can include at most 5 files.',
+        confirmExpired: 'Your input has expired. Please fill in the form again.',
         internal: 'Could not save. Please try again later.'
     }
 };

@@ -10,6 +10,8 @@ A reserved variable named `_sys` is provided to get the overall application cont
 | :--- | :--- | :--- |
 | `_sys.query` | GET query parameters. Gets values such as `?id=123` from the URL. | `{_sys.query.id}` |
 | `_sys.errors` | The per-field validation errors of the form send that was just refused. Available only on the first view after coming back, and empty when there is none ([showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept); server (SSR) only). | `<p data-t-if="_sys.errors.email">{_sys.errors.email}</p>` |
+| `_sys.form` | The input sent, for the confirmation page. Available only on the page named in `data-t-confirm`, empty elsewhere ([confirmation page](./data-api.md#confirmation-page); server (SSR) only). | `<dd>{_sys.form.name}</dd>` |
+| `_sys.formLabel` | The choices of `_sys.form` (`<select>`, radio buttons, checkboxes) as the text the visitor saw. Same as `_sys.form` for fields that are not choices ([confirmation page](./data-api.md#confirmation-page); server (SSR) only). | `<dd>{_sys.formLabel.pref}</dd>` |
 | `_sys.user.role` | The login state: `admin` when logged in as the administrator, otherwise empty ([admin login](./auth.md#using-the-login-state-_sysuserrole); server (SSR) only). | `<a data-t-if="_sys.user.role" href="/admin/">` |
 
 ### Shorthand `{?xxx}`

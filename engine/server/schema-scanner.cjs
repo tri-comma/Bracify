@@ -8,7 +8,10 @@ const ENTITY_RE = /^[a-zA-Z0-9_-]+$/;
 const isValidEntityName = (name) => typeof name === 'string' && ENTITY_RE.test(name) && !name.startsWith('_');
 
 // Written by the server into public forms (#124): never schema fields
-const RESERVED_FIELDS = new Set(['data-t-redirect', 'data-t-fields', 'data-t-hp', 'data-t-ts']);
+const RESERVED_FIELDS = new Set(['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-hp', 'data-t-ts']);
+// The form of a confirmation page (#121) saves what the input page left pending: it is no write form of the entity
+const CONFIRM_ACTION_RE = /[?&]_confirm=1(?:[&#]|$)/;
+const isConfirmForm = (form) => CONFIRM_ACTION_RE.test(form.getAttribute('action') || '');
 const FIELD_NAME_RE = /^[A-Za-z0-9_.-]+$/;
 const NESTED_QUANTIFIER_RE = /\([^)]*[+*][^)]*\)[+*{]/;
 const MAX_PATTERN_INPUT = 1000;
@@ -132,7 +135,7 @@ const scan = (projectPath, opts = {}) => {
 
         document.querySelectorAll('form').forEach(form => {
             const entity = entityFromHref(form.getAttribute('action'));
-            if (!entity) return;
+            if (!entity || isConfirmForm(form)) return;
             const ent = ensure(entity);
             ent.files.add(rel);
             const checkboxes = new Set();
@@ -373,6 +376,46 @@ const controlLabel = (el, grouped) => {
     return wrapping ? labelText(wrapping) : null;
 };
 
+// The pathname (decoded) a data-t-confirm value points to, resolved against the page of the form; null for anything
+// that is not a same-site path
+const resolveConfirmPage = (value, page) => {
+    if (/[\x00-\x1f\x7f\\]/.test(value)) return null;
+    try {
+        const u = new URL(value, 'http://bracify-internal.local' + (String(page).startsWith('/') ? page : '/' + page));
+        if (u.host !== 'bracify-internal.local' || u.protocol !== 'http:') return null;
+        let p = u.pathname;
+        try { p = decodeURIComponent(p); } catch (e) { /* keep */ }
+        return p === '/' ? '/index.html' : p;
+    } catch (e) { return null; }
+};
+
+// The text of each choice of the form (#121): name -> { kind: 'select' | 'radio' | 'checkbox', map: { value: text } }.
+// select: the <option> text; radio / checkbox: the <label> (for= or wrapping) of the control; the value when there is none.
+const collectChoices = (controls) => {
+    const out = Object.create(null);
+    for (const el of controls) {
+        const name = el.getAttribute('name');
+        if (!name || RESERVED_FIELDS.has(name) || !FIELD_NAME_RE.test(name) || el.hasAttribute('disabled') || el.closest('fieldset[disabled]')) continue;
+        const tag = el.tagName.toLowerCase();
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        let kind = null;
+        if (tag === 'select') kind = 'select'; else if (tag === 'input' && (type === 'radio' || type === 'checkbox')) kind = type;
+        if (!kind) continue;
+        const entry = out[name] || (out[name] = { kind, map: Object.create(null) });
+        if (kind === 'select') {
+            el.querySelectorAll('option').forEach(o => {
+                const v = o.hasAttribute('value') ? o.getAttribute('value') : o.textContent.trim();
+                const t = o.textContent.replace(/\s+/g, ' ').trim();
+                if (!(v in entry.map)) entry.map[v] = t || v;
+            });
+        } else {
+            const v = el.hasAttribute('value') ? el.getAttribute('value') : 'on';
+            if (!(v in entry.map)) entry.map[v] = controlLabel(el, false) || v;
+        }
+    }
+    return out;
+};
+
 /**
  * Per-form field lists of an HTML document.
  * @param {string} html
@@ -395,7 +438,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
     const out = [];
     document.querySelectorAll('form').forEach(form => {
         const entity = entityFromHref(form.getAttribute('action'));
-        if (!entity) return;
+        if (!entity || isConfirmForm(form)) return;
         const action = form.getAttribute('action') || '';
         const override = (action.match(/[?&]_method=([A-Za-z]+)(?:[&#]|$)/) || [])[1];
         const overrideKind = override ? override.toUpperCase() : '';
@@ -472,7 +515,12 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
             if (c.hasAttribute('disabled') || c.closest('fieldset[disabled]')) continue;
             emailFields.push(n);
         }
-        out.push({ entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, notify, autoreply, emailFields, order: Array.from(fields.keys()) });
+        // Confirmation page (#121): the page declared by data-t-confirm (resolved against this page) and the text of each choice
+        const confirm = String(form.getAttribute('data-t-confirm') || '').trim();
+        out.push({
+            entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, notify, autoreply, emailFields, order: Array.from(fields.keys()),
+            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls)
+        });
     });
     return out;
 };
@@ -842,4 +890,4 @@ ${rows}
 `;
 };
 
-module.exports = { inboxFile, scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref };
+module.exports = { inboxFile, scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm };

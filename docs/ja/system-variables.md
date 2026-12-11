@@ -10,6 +10,8 @@
 | :--- | :--- | :--- |
 | `_sys.query` | GETクエリパラメータ。URLの `?id=123` などの値を取得します。 | `{_sys.query.id}` |
 | `_sys.errors` | 直前に拒否されたフォームの送信の、項目ごとの検証エラー。戻った最初の表示でだけ使え、エラーが無いときは空です（[入力エラーの表示](./data-api.md#入力エラーの表示フォームに戻る入力内容を残す)。サーバー（SSR）のみ）。 | `<p data-t-if="_sys.errors.email">{_sys.errors.email}</p>` |
+| `_sys.form` | 確認ページで表示する、送られた入力内容。`data-t-confirm` に書いたページでだけ使え、ほかのページでは空です（[確認画面](./data-api.md#確認画面)。サーバー（SSR）のみ）。 | `<dd>{_sys.form.name}</dd>` |
+| `_sys.formLabel` | `_sys.form` の選択肢（`<select>`・ラジオボタン・チェックボックス）を、画面に見えていた文で表したもの。選択肢でない項目は `_sys.form` と同じです（[確認画面](./data-api.md#確認画面)。サーバー（SSR）のみ）。 | `<dd>{_sys.formLabel.pref}</dd>` |
 | `_sys.user.role` | ログイン状態。管理者としてログインしていれば `admin`、していなければ空です（[管理者ログイン](./auth.md#ログイン状態を使う_sysuserrole)。サーバー（SSR）のみ）。 | `<a data-t-if="_sys.user.role" href="/admin/">` |
 
 ### 短縮記法 `{?xxx}`

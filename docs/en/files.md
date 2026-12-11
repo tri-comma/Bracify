@@ -23,6 +23,7 @@ Add `enctype="multipart/form-data"` to the form and put an `<input type="file">`
 - Without `enctype="multipart/form-data"` the browser does not send the file's content. Nothing is saved then, and the visitor goes back to the form with the error "A form that sends files needs enctype="multipart/form-data"." ([showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
 - One field sends one file (`multiple` is not supported). One send carries at most 5 files.
 - In a JSON send the value of a file field is ignored (files cannot be sent as JSON).
+- Forms that send files cannot use a [confirmation page](./data-api.md#confirmation-page) (`data-t-confirm` is ignored and the send is saved directly).
 
 ## Stored values
 

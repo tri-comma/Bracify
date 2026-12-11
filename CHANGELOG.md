@@ -41,6 +41,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - File uploads from forms (#107): `<input type="file">` with `enctype="multipart/form-data"` stores `{url, name, size,
   type}`; `accept`, `required` and a size limit (Studio settings, default 5 MB) are checked against the content; files
   are served at `/_sys/files/<id>` with safe headers, and files visitors send through public forms are admin-only.
+- Confirmation pages (#121): `data-t-confirm` on a create form validates the send, keeps the input on the server for 30
+  minutes and shows it on the confirmation page with `{_sys.form.x}` / `{_sys.formLabel.x}`; the `?_confirm=1` form
+  saves exactly what was confirmed, once, then follows `data-t-redirect`. Nothing goes into URLs or logs.
 
 ### 日本語
 
@@ -74,6 +77,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - フォームからのファイルのアップロード（#107）: `enctype="multipart/form-data"` のフォームの `<input type="file">` で `{url, name, size,
   type}` を保存します。`accept`・`required`・大きさの上限（Studio の設定画面。既定 5 MB）を中身で確かめ、`/_sys/files/<id>` で
   安全なヘッダーを付けて配信します。誰でも送れるフォームから訪問者が送ったファイルは、管理者だけが見られます。
+- 確認画面（#121）: 作成のフォームに `data-t-confirm` を付けると、送信を検証だけして入力内容をサーバーに 30 分置き、確認ページで
+  `{_sys.form.x}`・`{_sys.formLabel.x}` で表示します。`?_confirm=1` のフォームで、確認した内容をそのまま 1 回だけ保存し、
+  `data-t-redirect` へ移ります。入力内容は URL にもログにも残しません。
 
 ## [0.2.0] - 2026-10-30
 
