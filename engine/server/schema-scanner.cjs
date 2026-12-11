@@ -66,6 +66,8 @@ const fieldFromControl = (el) => {
     f.max = numAttr(el, 'max');
     f.pattern = el.getAttribute('pattern') || null;
     f.patternSkipped = !!(f.pattern && NESTED_QUANTIFIER_RE.test(f.pattern));
+    // A file control also records its accept attribute (#107); no other control has one
+    if (f.type === 'file' && tag === 'input') f.accept = (el.getAttribute('accept') || '').trim() || null;
     return f;
 };
 
@@ -73,7 +75,7 @@ const fieldFromControl = (el) => {
 const mergeField = (a, b) => {
     if (a.type === 'unknown' && b.type !== 'unknown') { a.type = b.type; if (b.options) a.options = b.options; }
     if (b.required) a.required = true;
-    for (const k of ['maxlength', 'minlength', 'min', 'max', 'pattern', 'options']) {
+    for (const k of ['maxlength', 'minlength', 'min', 'max', 'pattern', 'options', 'accept']) {
         if (a[k] === null || a[k] === undefined) a[k] = b[k];
     }
     return a;
@@ -681,6 +683,8 @@ const inputFor = (f, withId) => {
     }
     // id / label for are linked so that an error message can name the field (#120)
     const idAttr = withId ? `id="f-${esc(f.name)}" ` : '';
+    // A file control: accept and required only (#107)
+    if (f.type === 'file') return `<input type="file" ${idAttr}name="${esc(f.name)}"${f.accept ? ` accept="${esc(f.accept)}"` : ''}${f.required ? ' required' : ''}>`;
     if (f.type === 'checkbox' || f.type === 'boolean') return `<input type="checkbox" ${idAttr}${attrs.filter(a => a.startsWith('name=')).join(' ')}>`;
     const typeMap = { string: 'text', unknown: 'text', object: 'text' };
     const type = typeMap[f.type] || f.type;
@@ -693,6 +697,15 @@ const scaffoldFiles = (schema) => {
     const e = schema.entity;
     const fields = schema.fields.filter(f => f.name !== 'id' && f.type !== 'object');
     const nameOf = (f) => f.name;
+    const hasFile = fields.some(f => f.type === 'file');
+    // A file value is { url, name, size, type } (#107): the list page shows an image for an accept that mentions image/, else a link
+    const listCell = (f) => {
+        if (f.type !== 'file') return `<td>{${e}.${f.name}}</td>`;
+        const url = `${e}.${f.name}.url`;
+        return /image\//i.test(f.accept || '')
+            ? `<td><img data-t-if="${url}" src="{${url}}" alt=""></td>`
+            : `<td><a data-t-if="${url}" href="{${url}}">{${e}.${f.name}.name}</a></td>`;
+    };
     const head = (title) => `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -712,7 +725,7 @@ const scaffoldFiles = (schema) => {
         </thead>
         <tbody>
             <tr data-t-list="${e}">
-                ${fields.map(f => `<td>{${e}.${f.name}}</td>`).join('\n                ')}
+                ${fields.map(listCell).join('\n                ')}
                 <td>
                     <a href="edit.html?id={${e}.id}">Edit</a>
                     <form method="POST" action="/_sys/data/${e}.json?id={${e}.id}&_method=DELETE" style="display:inline">
@@ -727,11 +740,17 @@ const scaffoldFiles = (schema) => {
 </html>
 `;
     // Each row: the linked label, the control and the message of that field (_sys.errors.<name>, #120)
-    const rows = fields.map(f => {
+    // current: the edit form also shows the file now stored in a file field, as a link (only when there is one)
+    const rowsOf = (current) => fields.map(f => {
         const err = `<p data-t-if="_sys.errors.${esc(f.name)}" class="error">{_sys.errors.${esc(f.name)}}</p>`;
         const head = f.type === 'radio' ? '' : `<label for="f-${esc(f.name)}">${esc(nameOf(f))}</label> `;
-        return `        <div>${head}${inputFor(f, true)} ${err}</div>`;
+        const now = current && f.type === 'file' ? ` <span data-t-if="${e}.${f.name}.url"><a href="{${e}.${f.name}.url}">{${e}.${f.name}.name}</a></span>` : '';
+        // The edit form never makes a file input required: a PUT without a new file keeps the stored file (#107)
+        const control = current && f.type === 'file' ? inputFor({ ...f, required: false }, true) : inputFor(f, true);
+        return `        <div>${head}${control}${now} ${err}</div>`;
     }).join('\n');
+    const rows = rowsOf(false), editRows = rowsOf(true);
+    const enctype = hasFile ? ' enctype="multipart/form-data"' : '';
     const summary = `<p data-t-if="_sys.query.error" class="error">{_sys.query.error}</p>`;
     const edit = `<!DOCTYPE html>
 <html lang="en">
@@ -745,15 +764,15 @@ const scaffoldFiles = (schema) => {
 <body>
     <h1>${esc(e)}</h1>
     <!-- Edit: bound to the record given by ?id= (POST never overwrites; PUT updates the record with the hidden id, rewriting only the submitted fields and those listed in data-t-fields) -->
-    <form data-t-if="_sys.query.id" data-t-scope="${e}" method="POST" action="/_sys/data/${e}.json?_method=PUT" data-t-redirect="index.html">
+    <form data-t-if="_sys.query.id" data-t-scope="${e}" method="POST" action="/_sys/data/${e}.json?_method=PUT"${enctype} data-t-redirect="index.html">
         ${summary}
         <input type="hidden" name="id">
-${rows}
+${editRows}
         <button type="submit">Save</button>
         <a href="index.html">Cancel</a>
     </form>
     <!-- Create: empty form (no ?id=) -->
-    <form data-t-if="!_sys.query.id" method="POST" action="/_sys/data/${e}.json" data-t-redirect="index.html">
+    <form data-t-if="!_sys.query.id" method="POST" action="/_sys/data/${e}.json"${enctype} data-t-redirect="index.html">
         ${summary}
 ${rows}
         <button type="submit">Save</button>
@@ -778,13 +797,16 @@ const inboxFile = (schema, opts = {}) => {
         ? { inbox: '受信一覧', received: '受信日時', del: '削除', prev: '前へ', next: '次へ', none: '受信したものはまだありません。' }
         : { inbox: 'Inbox', received: 'Received at', del: 'Delete', prev: 'Previous', next: 'Next', none: 'Nothing has been received yet.' };
     const labels = opts.labels && typeof opts.labels === 'object' ? opts.labels : {};
-    const shown = schema.fields.filter(f => f.name !== 'id' && f.name !== 'received_at' && f.type !== 'object' && f.type !== 'password' && f.type !== 'file');
+    const shown = schema.fields.filter(f => f.name !== 'id' && f.name !== 'received_at' && f.type !== 'object' && f.type !== 'password');
     // A label is text: markup is escaped and a label holding a placeholder brace is not used (the field name is shown instead)
     const labelOf = (name) => {
         const l = Object.prototype.hasOwnProperty.call(labels, name) ? labels[name] : null;
         return typeof l === 'string' && l.trim() !== '' && !/[{}]/.test(l) ? l.trim() : name;
     };
-    const rows = shown.map(f => `                <dt>${esc(labelOf(f.name))}</dt>\n                <dd style="white-space: pre-wrap">{${e}.${f.name}}</dd>`).join('\n');
+    // A file field (#107) is a link with the file name, only when a file was sent
+    const rows = shown.map(f => f.type === 'file'
+        ? `                <dt data-t-if="${e}.${f.name}.url">${esc(labelOf(f.name))}</dt>\n                <dd data-t-if="${e}.${f.name}.url"><a href="{${e}.${f.name}.url}">{${e}.${f.name}.name}</a></dd>`
+        : `                <dt>${esc(labelOf(f.name))}</dt>\n                <dd style="white-space: pre-wrap">{${e}.${f.name}}</dd>`).join('\n');
     const title = `${t.inbox}: ${e}`;
     return `<!DOCTYPE html>
 <html lang="${esc(lang)}">

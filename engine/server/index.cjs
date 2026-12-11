@@ -16,6 +16,8 @@ const protection = require('./protection.cjs');
 const messages = require('./messages.cjs');
 const { createFlashStore } = require('./flash.cjs');
 const { createNotifier } = require('./notify.cjs');
+const uploads = require('./uploads.cjs');
+const qs = require('qs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
 // a repeated param resolves to its LAST value, and `a[b]=1` stays a flat key instead of Express/qs nesting (Issue #47).
@@ -70,6 +72,14 @@ const PUBLIC_MAX_FIELDS = 100;
 const FLASH_COOKIE = 'bracify_flash';
 const FLASH_MAX_AGE = 300;
 const PROTO_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// A size limit ('100kb', '1mb', a number of bytes) in bytes
+function toBytes(value, fallback = 102400) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+    const m = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(String(value));
+    if (!m) return fallback;
+    return Math.floor(Number(m[1]) * ({ b: 1, kb: 1024, mb: 1048576, gb: 1073741824 }[(m[2] || 'b').toLowerCase()]));
+}
 
 // Written by the server into public forms; never part of a record
 const PROTECTION_FIELDS = ['data-t-hp', 'data-t-ts'];
@@ -365,6 +375,28 @@ class EngineServer {
         // never replaces it), so SSR and the browser run the same version. Root only; Express adds ETag / HEAD / 304.
         this.app.get('/bracify.js', (req, res, next) => this.serveEngine(req, res, next));
 
+        // Uploaded files (#107). Registered before the underscore guard below, which would block every /_sys/ GET. The id is the
+        // only thing read from the URL (22 base64url characters), so nothing outside the uploads folder can be reached.
+        // Project servers only: the Studio server has no uploads of its own.
+        if (this.manageProjects) this.app.get('/_sys/studio/files/:id', (req, res) => {
+            (async () => {
+                let dir = null;
+                try { dir = path.join(await this.studioData.resolveProjectPath((req.query || {}).project), '_sys', 'uploads'); } catch (e) { /* unknown project */ }
+                if (!dir) return res.status(404).send('Not Found');
+                await this.serveUpload(req, res, { dir, all: true });
+            })().catch((e) => {
+                this.logger(`[Engine] Upload error: ${e && e.message}`);
+                if (!res.headersSent) res.status(500).send('Internal Server Error'); else res.destroy();
+            });
+        });
+        if (!this.manageProjects) this.app.get('/_sys/files/:id', (req, res) => {
+            this.serveUpload(req, res).catch((e) => {
+                this.logger(`[Engine] Upload error: ${e && e.message}`);
+                if (!res.headersSent) res.status(500).send('Internal Server Error');
+                else res.destroy();
+            });
+        });
+
         // Serve Engine Libs (legacy /engine/engine.cjs; .cjs must be sent as JavaScript, not application/node)
         this.app.use('/engine', express.static(path.join(__dirname, '../lib'), {
             setHeaders: (res, file) => { if (/\.c?js$/i.test(file)) res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); }
@@ -402,6 +434,7 @@ class EngineServer {
             // Security Check
             if (!/^[a-zA-Z0-9_-]+$/.test(entity) || entity.startsWith('_')) {
                 this.logger(`[Security] Blocked invalid or system entity: ${entity}`);
+                req.resume(); // a multipart body is read to its end (and dropped) so that the answer reaches the client
                 return res.status(400).send('Invalid entity name');
             }
 
@@ -485,12 +518,97 @@ class EngineServer {
                 const removed = present.filter(n => schemaScanner.getPath(coerced, n) === undefined);
                 return { body: coerced, removed, plan };
             };
+            // The multipart read of this send (#107): its temp files, and the files stored so far (removed again unless saved)
+            let up = null;
+            let committed = false;
+            const uploadsDir = this.uploadsDir();
+            // Files of a send that cannot be saved as it is: a 6th file, or a file field sent without enctype="multipart/form-data"
+            // (true once the refusal has been answered)
+            const fileRefusal = async (fileInfo) => {
+                if (up && up.tooMany) { await refuse(400, 'tooManyFiles'); return true; }
+                if (!up && req.is('application/x-www-form-urlencoded') && (Object.keys(req.body || {}).some(k => fileInfo.isFileKey(k)) || fileInfo.presentIn(req.body))) { await refuse(400, 'multipartRequired'); return true; }
+                return false;
+            };
+            // Before the validation: each file of a known file field stands in the body as its name (so `required` is met), and
+            // its type / size errors are collected. Files of a name that is no file field of the entity are not kept.
+            const prepareFiles = (fileInfo, body, uploadMaxMB) => {
+                const errors = [], send = [];
+                for (const f of (up ? up.files : [])) {
+                    if (!fileInfo.names.has(f.field)) continue;
+                    const name = uploads.cleanName(f.filename);
+                    const type = f.tooBig ? uploads.OCTET : uploads.detectType(f.head);
+                    if (f.tooBig) errors.push({ field: f.field, code: 'fileSize', params: { max: uploadMaxMB } });
+                    else if (!fileInfo.accepts(f.field, name, type)) errors.push({ field: f.field, code: 'fileType', params: {} });
+                    schemaScanner.setPath(body, f.field, name);
+                    send.push({ f, name, type });
+                }
+                return { errors, send };
+            };
+            // A "required" error of a file field is the "choose a file" message
+            const fileCodes = (fileInfo, list) => list.map(e => (fileInfo.names.has(e.field) && e.code === 'required') ? { ...e, code: 'fileRequired' } : e);
+            // Moves the files to their ids and writes their metadata: who may open them is decided by the kind of the write
+            const storeFiles = async (send, access) => {
+                const out = [];
+                for (const { f, name, type } of send) {
+                    const r = await uploads.store(uploadsDir, f, { name, type, size: f.size, access, entity, field: f.field });
+                    up.moved.push(r.id);
+                    out.push({ field: f.field, id: r.id, value: r.value });
+                }
+                return out;
+            };
             try {
                 // Write protection (#106): the administrator, or a data-t-access="public" form of the same kind, may write.
                 // Everyone else is refused in production and only warned about in dev. The Studio server is exempt.
                 const isWrite = method === 'POST' || method === 'PUT' || method === 'DELETE';
                 const anonymousWrite = !this.manageProjects && isWrite && !req.bracifyUser;
                 const publicWrite = anonymousWrite && await this.isPublicWrite(entity, method);
+                // The file fields of the entity's forms (#107)
+                const fileInfo = await this.uploadFields(entity);
+                const limits = settings.effective(this.currentProjectPath);
+
+                // A multipart send (#107): the whole body is read first (files into temp files, the rest into fields) so that every
+                // answer, a refusal included, reaches the client; a send that will be refused for lack of a login keeps no file.
+                if ((method === 'POST' || method === 'PUT') && req.is('multipart/form-data') && this.manageProjects) {
+                    // The Studio server takes no files: read the body to its end, then say so
+                    await new Promise((resolve) => { req.on('end', resolve); req.on('close', resolve); req.on('error', resolve); req.resume(); });
+                    if (!res.headersSent) res.status(415).send('Unsupported Media Type');
+                    return;
+                }
+                if ((method === 'POST' || method === 'PUT') && req.is('multipart/form-data')) {
+                    // A public send that the send limit or the record cap will refuse writes no file (#124): checked first, without counting it
+                    let willRefuse = anonymousWrite && !publicWrite && this.enforceAccess;
+                    if (publicWrite && !willRefuse) {
+                        if (this.sendLimiter.peek(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') willRefuse = true;
+                        else if (method === 'POST' && await db.count(entity, {}) >= limits.publicMaxRecords) willRefuse = true;
+                    }
+                    const maxFileBytes = limits.uploadMaxMB * 1048576;
+                    const maxFieldBytes = toBytes(this.bodyLimit);
+                    const maxTotalBytes = uploads.MAX_FILES * maxFileBytes + maxFieldBytes + 1048576;
+                    if (Number(req.headers['content-length']) > maxTotalBytes) {
+                        res.set('Connection', 'close');
+                        res.once('finish', () => req.destroy());
+                        return res.status(413).send('Payload Too Large');
+                    }
+                    try {
+                        up = await uploads.parseMultipart(req, {
+                            dir: this.uploadsDir(), maxFileBytes, maxFieldBytes, maxTotalBytes,
+                            discardFiles: willRefuse
+                        });
+                    } catch (e) {
+                        if (e && (e.code === 'ABORTED' || e.code === 'TOO_LARGE')) return; // the client is gone
+                        if (e && e.code === 'BAD') { this.logger('[Engine] Request error: malformed multipart body'); return res.status(400).send('Bad Request'); }
+                        throw e;
+                    }
+                    up.moved = [];
+                    // The text fields become req.body exactly like an urlencoded form (same parser, same options). A text part
+                    // named like a file field is never a value.
+                    try {
+                        req.body = qs.parse(new URLSearchParams(up.fields.filter(([n]) => !fileInfo.isFileKey(n))).toString(), {
+                            allowPrototypes: true, arrayLimit: Math.max(100, up.fields.length), depth: 32, parameterLimit: 1000, strictDepth: true
+                        });
+                    } catch (e) { return res.status(400).send('Bad Request'); }
+                    req.bodyBytes = up.fieldBytes;
+                }
                 if (anonymousWrite && !publicWrite) {
                     const hasCredential = !!this.adminCredential();
                     if (this.enforceAccess) {
@@ -499,14 +617,18 @@ class EngineServer {
                     }
                     this.logger(`[Access] WARNING: anonymous ${method} to "${entity}" is accepted in dev mode; production would refuse it (log in as the administrator, or mark the form data-t-access="public").`);
                 }
+                if (up && up.fieldOverflow && !publicWrite) return await refuse(413, 'size');
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
                 let unflattenedBody = this.unflatten(req.body);
+                // A JSON send cannot carry a file: the values of the file fields are ignored (#107)
+                if (!up && fileInfo.names.size && !req.is('application/x-www-form-urlencoded')) for (const n of fileInfo.names) schemaScanner.deletePath(unflattenedBody, n);
                 // Spam protection (#124) for writes anyone may send: size, honeypot, time token, send limit, then the record cap
                 let capToCheck = null; // set for a public create: the cap that applies
                 if (publicWrite) {
                     const stats = this.getProtectionStats();
                     const turnAway = (reason, status, key) => { stats.refuse(reason); return refuse(status, key); };
-                    if (Math.max(Number(req.headers['content-length']) || 0, req.bodyBytes || 0) > PUBLIC_MAX_BYTES || countFields(unflattenedBody) > PUBLIC_MAX_FIELDS) {
+                    // A multipart body counts its non-file fields only: the files have their own limit (#107)
+                    if (Math.max(up ? 0 : Number(req.headers['content-length']) || 0, req.bodyBytes || 0) > PUBLIC_MAX_BYTES || (up && up.fieldOverflow) || countFields(unflattenedBody) > PUBLIC_MAX_FIELDS) {
                         return await turnAway('size', 413, 'size');
                     }
                     const trap = req.body['data-t-hp'];
@@ -533,8 +655,11 @@ class EngineServer {
                     case 'POST': {
                         const bodyId = ownId(unflattenedBody), queryId = ownId(filters);
                         if (badId(bodyId, queryId)) return await refuse(400, 'badId');
+                        if (await fileRefusal(fileInfo)) return;
+                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB);
                         const checked = await validateWrite(unflattenedBody);
-                        if (checked.errors) return await refuseValidation(checked.errors);
+                        const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
+                        if (problems.length) return await refuseValidation(problems);
                         unflattenedBody = checked.body;
                         // A create to an entity with a data-t-notify form records the time it was received (server time, #108)
                         const notifyPlan = await this.notifyPlan(entity, req);
@@ -544,7 +669,10 @@ class EngineServer {
                             if (candidate === undefined || candidate === '') continue;
                             if (await db.exists(entity, candidate)) return await refuse(409, 'duplicateId');
                         }
+                        // The files go to their ids only now that nothing can refuse the send any more; a failed save removes them again
+                        for (const s of await storeFiles(prepared.send, publicWrite ? 'admin' : 'public')) schemaScanner.setPath(unflattenedBody, s.field, s.value);
                         const savedId = await db.save(entity, null, unflattenedBody);
+                        committed = true;
                         if (capToCheck) this.getProtectionStats().nearCap(entity, capToCheck.count + 1, capToCheck.cap);
                         res.redirect(redirect);
                         // Only now, after the answer: a notification never delays or breaks the save (#108)
@@ -564,8 +692,13 @@ class EngineServer {
                                 if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
                             }
                         }
+                        // A file field is never rewritten from the list: without a new file the stored one stays (#107)
+                        for (let i = listed.length - 1; i >= 0; i--) if (fileInfo.names.has(listed[i])) listed.splice(i, 1);
+                        if (await fileRefusal(fileInfo)) return;
+                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB);
                         const checked = await validateWrite(unflattenedBody, { listed });
-                        if (checked.errors) return await refuseValidation(checked.errors);
+                        const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
+                        if (problems.length) return await refuseValidation(problems);
                         const existing = (await db.find(entity, { id: updateId }))[0] || {};
                         const merged = this.deepMerge(existing, checked.body);
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
@@ -575,7 +708,15 @@ class EngineServer {
                             if (p && p.kind === 'checkbox') schemaScanner.setPath(merged, n, false);
                             else schemaScanner.deletePath(merged, n);
                         }
+                        const stored = await storeFiles(prepared.send, publicWrite ? 'admin' : 'public');
+                        for (const s of stored) schemaScanner.setPath(merged, s.field, s.value);
                         await db.save(entity, updateId, merged);
+                        committed = true;
+                        // The files this update replaced go away (only those of this entity and field that no record refers to any more)
+                        if (stored.length) {
+                            const replaced = fileInfo.candidates(existing).filter(c => stored.some(s => s.field === c.field));
+                            await uploads.releaseUnreferenced(uploadsDir, entity, replaced, () => db.find(entity, {}), fileInfo.nameList);
+                        }
                         res.redirect(redirect);
                         break;
                     }
@@ -584,7 +725,12 @@ class EngineServer {
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
                         const deleteFilters = Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k)));
                         if (Object.keys(deleteFilters).length === 0) return await refuse(400, 'deleteNoFilter');
+                        // The files of the records that go away (#107)
+                        // (candidates only from the declared file fields; deleted after the DB operation, and only what no record refers to)
+                        const doomed = [];
+                        for (const r of await db.find(entity, deleteFilters)) doomed.push(...fileInfo.candidates(r));
                         await db.remove(entity, deleteFilters);
+                        await uploads.releaseUnreferenced(uploadsDir, entity, doomed, () => db.find(entity, {}), fileInfo.nameList);
                         res.redirect(redirect);
                         break;
                     }
@@ -596,6 +742,14 @@ class EngineServer {
                 if (res.headersSent) return;
                 try { return await refuse(500, 'internal'); }
                 catch (e2) { this.logger(`[Engine] Data Error (answering): ${e2.message}`); res.status(500).json({ error: messages.refusal('en', 'internal') }); }
+            } finally {
+                // Nothing of a send that was not saved stays on disk: temp files, and files already moved to their ids
+                if (up) {
+                    try {
+                        await up.release();
+                        if (!committed) for (const id of up.moved) await uploads.remove(uploadsDir, id);
+                    } catch (e) { this.logger('[Engine] Upload cleanup failed'); }
+                }
             }
         });
 
@@ -830,9 +984,13 @@ class EngineServer {
                                 const results = await db.find(entity, filters);
                                 // Records of an entity that notifies (#108, the inbox): a password / file value that a form sent is never
                                 // handed to a page (it would travel in the page state, even when the page does not show it)
-                                const hidden = await this.hiddenFields(entity);
-                                if (hidden.length && Array.isArray(results)) {
-                                    for (const r of results) for (const name of hidden) schemaScanner.deletePath(r, name);
+                                const hidden = await this.hiddenFields(entity, { showFiles: !!user || this.dev });
+                                if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
+                                    for (const r of results) {
+                                        for (const name of hidden.hide) schemaScanner.deletePath(r, name);
+                                        // A file field's value is handed over only as the file this server stored (never any other value)
+                                        for (const name of hidden.files) if (!uploads.idOfValue(schemaScanner.getPath(r, name))) schemaScanner.deletePath(r, name);
+                                    }
                                 }
                                 // _total: matches before _limit/_offset (a meta property like _length, not a record field)
                                 if (Array.isArray(results)) {
@@ -1195,6 +1353,76 @@ class EngineServer {
         return page === '/' ? '/index.html' : page;
     }
 
+    // Where uploaded files are kept: <data folder>/uploads, else <project>/_sys/uploads (#107)
+    uploadsDir() {
+        return this.currentProjectPath ? path.join(this.sessionKeyDir(), 'uploads') : null;
+    }
+
+    // The file fields of the forms writing an entity (#107): names (first path segment of a key under them is theirs too) and the accept
+    // of each form that declares one. A failed scan knows none (no file is kept then).
+    async uploadFields(entity) {
+        const names = new Set();
+        const accepts = new Map(); // name -> [accept | null per declaring form]
+        try {
+            const schema = await this.getWriteSchema();
+            for (const f of (schema.allForms && schema.allForms.get(entity)) || []) {
+                for (const [name, field] of f.fields) {
+                    if (field.type !== 'file' || name.split('.').some(p => PROTO_SEGMENTS.has(p))) continue;
+                    names.add(name);
+                    if (!accepts.has(name)) accepts.set(name, []);
+                    accepts.get(name).push(field.accept || null);
+                }
+            }
+        } catch (e) { /* no scan: no file field is known */ }
+        return {
+            names,
+            // a key that is a file field, or sits under one (a.b, a[b])
+            // (a bracket form docs[cover] is the path docs.cover)
+            isFileKey: (key) => { const k = String(key).replace(/\]\[/g, '.').replace(/\[/g, '.').replace(/\]/g, ''); return names.has(k) || Array.from(names).some(n => k.startsWith(n + '.')); },
+            // the file field names (one of them) that a parsed body carries, by normalized path
+            presentIn: (body) => { const flat = this.unflatten(body || {}); return Array.from(names).some(n => schemaScanner.getPath(flat, n) !== undefined); },
+            candidates: (record) => uploads.candidatesOf(record, names),
+            nameList: Array.from(names),
+            // whether a file (its name and detected type) passes the accept of at least one form declaring the field
+            accepts: (name, fileName, type) => { const list = accepts.get(name) || []; return !list.length || list.some(a => !a || uploads.matchesAccept(a, fileName, type)); }
+        };
+    }
+
+    // GET / HEAD /_sys/files/:id (#107)
+    // opts.dir / opts.all: Studio serves the files of any project folder, admin-only ones included (the owner's local tool)
+    async serveUpload(req, res, opts = {}) {
+        const id = req.params.id;
+        const dir = opts.dir || this.uploadsDir();
+        const notFound = () => { res.set('Cache-Control', 'no-store'); return res.status(404).send('Not Found'); };
+        if (!uploads.isValidId(id) || !dir) return notFound();
+        const meta = await uploads.readMeta(dir, id);
+        if (!meta) return notFound();
+        const file = path.join(dir, id);
+        let st;
+        try { st = await fs.promises.stat(file); } catch (e) { return notFound(); }
+        if (!st.isFile()) return notFound();
+        // Only a file saved through the pages of the administrator is public: anything else is for the logged-in administrator
+        const adminOnly = meta.access !== 'public';
+        if (adminOnly && !req.bracifyUser && !opts.all) {
+            if (this.enforceAccess) return notFound();
+            this.logger('[Access] WARNING: an admin-only uploaded file is served without login in dev mode; production would answer 404 (only the logged-in administrator can open it).');
+        }
+        const image = uploads.IMAGE_TYPES.has(meta.type);
+        res.status(200);
+        res.set('Content-Type', image ? meta.type : uploads.OCTET);
+        res.set('Content-Length', String(st.size));
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.set('Cache-Control', adminOnly ? 'private, no-store' : 'no-cache');
+        if (adminOnly) res.vary('Cookie');
+        if (!image) res.set('Content-Disposition', uploads.contentDisposition(meta.name));
+        if (req.method === 'HEAD') return res.end();
+        const stream = fs.createReadStream(file);
+        stream.on('error', () => { if (!res.headersSent) notFound(); else res.destroy(); });
+        res.on('close', () => stream.destroy());
+        stream.pipe(res);
+    }
+
     // Notifications of a create (#108): null when no form of the entity has data-t-notify (or on the Studio server, or without a
     // scan). Otherwise the form the send came from (the notify form of the Referer's page, else the first one: its language and
     // labels) and the auto-reply form (that form when it has data-t-autoreply, else the first form of the entity that has it).
@@ -1211,21 +1439,32 @@ class EngineServer {
         const refPage = this.refererPage(req);
         const form = (refPage && pool.find(f => f.page === refPage)) || pool[0];
         const autoreplyForm = form.autoreply ? form : (notifyForms.find(f => f.autoreply) || null);
-        const secret = new Set();
-        for (const f of (schema.allForms && schema.allForms.get(entity)) || forms) for (const n of f.secret || []) secret.add(n);
-        return { form: { ...form, secret: Array.from(secret) }, autoreplyForm };
+        // secret: password and file fields (never in the webhook); files: the file fields, which the mail shows by their name (#107)
+        const secret = new Set(), files = new Set();
+        for (const f of (schema.allForms && schema.allForms.get(entity)) || forms) {
+            for (const n of f.secret || []) { secret.add(n); if (f.types && f.types[n] === 'file') files.add(n); }
+        }
+        return { form: { ...form, secret: Array.from(secret), files: Array.from(files) }, autoreplyForm };
     }
 
-    // Password / file field names of the forms writing an entity that has a data-t-notify form (else none)
-    async hiddenFields(entity) {
-        if (this.manageProjects || !this.currentProjectPath) return [];
+    // Password field names of the forms writing an entity that has a data-t-notify form (else none): never handed to a page.
+    // File fields (#107) are handed over only when `showFiles` (the logged-in administrator, or dev mode).
+    // Returns { hide: names to delete, files: file field names handed over (checked per record by the caller) }.
+    async hiddenFields(entity, { showFiles = false } = {}) {
+        const none = { hide: [], files: [] };
+        if (this.manageProjects || !this.currentProjectPath) return none;
         try {
             const schema = await this.getWriteSchema();
-            if (!(schema.get(entity) || []).some(f => f.notify)) return [];
-            const names = new Set();
-            for (const f of (schema.allForms && schema.allForms.get(entity)) || []) for (const n of f.secret || []) names.add(n);
-            return Array.from(names);
-        } catch (e) { return []; }
+            if (!(schema.get(entity) || []).some(f => f.notify)) return none;
+            const hide = new Set(), files = new Set();
+            for (const f of (schema.allForms && schema.allForms.get(entity)) || []) {
+                for (const n of f.secret || []) {
+                    if (showFiles && f.types && f.types[n] === 'file') files.add(n); else hide.add(n);
+                }
+            }
+            for (const n of hide) files.delete(n);
+            return { hide: Array.from(hide), files: Array.from(files) };
+        } catch (e) { return none; }
     }
 
     // Hands a saved record to the notifier. Never throws, never logs a value.
@@ -1344,6 +1583,8 @@ class EngineServer {
         if (projectPath) {
             await db.init(projectPath, { dataDir: this.dataDir });
             await this.reconcileProjects();
+            // Temp files of a send that never finished (a crash) are removed after an hour (#107)
+            if (!this.manageProjects) await uploads.sweepTmp(this.uploadsDir());
 
             // Start watcher for hot-reload of cache (Windows-friendly recursive watch); off in production mode
             if (this.watch) try {

@@ -51,6 +51,15 @@ function checkToken(sessionKey, value, nowMs, { minMs = 2000, maxMs = 86400000 }
 function createSendLimiter({ now = Date.now } = {}) {
   const map = new Map();
   return {
+    // The answer hit() would give, without counting the send
+    peek(key, perMinute, perDay) {
+      const e = map.get(key);
+      if (!e) return 'ok';
+      const t = now();
+      if (e.minute === Math.floor(t / 60000) && e.perMin >= perMinute) return 'minute';
+      if (e.day === localDate(t) && e.perDay >= perDay) return 'day';
+      return 'ok';
+    },
     hit(key, perMinute, perDay) {
       const t = now();
       const minute = Math.floor(t / 60000);

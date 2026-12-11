@@ -153,13 +153,19 @@ const createNotifier = (options = {}) => {
     // own line), the values Bracify adds (data-t-*) or a password / file field of any form of the entity.
     const bodyLines = (record, form) => {
         const labels = form && isObj(form.labels) ? form.labels : {};
-        const secret = Array.isArray(form && form.secret) ? form.secret.map(String) : [];
+        // A file field (form.files) shows only the file name; every other password / file field is left out
+        const files = Array.isArray(form && form.files) ? form.files.map(String) : [];
+        const secret = (Array.isArray(form && form.secret) ? form.secret.map(String) : []).filter(s => !files.includes(s));
         const hidden = (p) => p === 'id' || p === 'received_at' || p.split('.')[0].startsWith('data-t-') || secret.some(s => p === s || p.startsWith(s + '.'));
         const lines = [];
         const seen = new Set();
         const text = (v) => Array.isArray(v) ? v.map(x => (x !== null && typeof x === 'object') ? JSON.stringify(x) : String(x)).join(', ') : String(v);
         const walk = (p, v) => {
             if (v === undefined || v === null || hidden(p) || seen.has(p)) return;
+            if (files.includes(p)) {
+                if (isObj(v) && typeof v.name === 'string' && v.name) { seen.add(p); lines.push(`${own(labels, p) && labels[p] ? labels[p] : p}: ${v.name}`); }
+                return;
+            }
             if (isObj(v)) { for (const k of Object.keys(v)) walk(`${p}.${k}`, v[k]); return; }
             seen.add(p);
             lines.push(`${own(labels, p) && labels[p] ? labels[p] : p}: ${text(v)}`);

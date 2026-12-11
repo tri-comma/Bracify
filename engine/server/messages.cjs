@@ -15,7 +15,10 @@ const VALIDATION = {
         date: (l) => `${l}は日付（YYYY-MM-DD）で入力してください。`,
         pattern: (l) => `${l}の形式が正しくありません。`,
         choice: (l) => `${l}は選択肢から選んでください。`,
-        invalid: (l) => `${l}の値が正しくありません。`
+        invalid: (l) => `${l}の値が正しくありません。`,
+        fileRequired: (l) => `${l}を選んでください。`,
+        fileType: (l) => `${l}の種類が正しくありません。`,
+        fileSize: (l, n, p) => `${l}は${p.max} MB 以下にしてください。`
     },
     en: {
         required: (l) => `${l} is required.`,
@@ -28,7 +31,10 @@ const VALIDATION = {
         date: (l) => `${l} must be a date (YYYY-MM-DD).`,
         pattern: (l) => `${l} is not in the expected format.`,
         choice: (l) => `${l} must be one of the choices.`,
-        invalid: (l) => `${l} has an invalid value.`
+        invalid: (l) => `${l} has an invalid value.`,
+        fileRequired: (l) => `Please choose ${l}.`,
+        fileType: (l) => `${l} is not an allowed file type.`,
+        fileSize: (l, n, p) => `${l} must be ${p.max} MB or smaller.`
     }
 };
 
@@ -45,6 +51,8 @@ const REFUSALS = {
         token: 'ページを読み込み直してから送ってください。',
         cap: '受付を停止しています。',
         size: '送信内容が大きすぎます。',
+        multipartRequired: 'ファイルを送るフォームには enctype="multipart/form-data" が必要です。',
+        tooManyFiles: '1 回の送信で送れるファイルは 5 つまでです。',
         internal: '保存できませんでした。時間をおいてもう一度送ってください。'
     },
     en: {
@@ -59,6 +67,8 @@ const REFUSALS = {
         token: 'Please reload the page and send the form again.',
         cap: 'This form is not accepting submissions right now.',
         size: 'The form is too large.',
+        multipartRequired: 'A form that sends files needs enctype="multipart/form-data".',
+        tooManyFiles: 'A send can include at most 5 files.',
         internal: 'Could not save. Please try again later.'
     }
 };
@@ -69,7 +79,7 @@ const pick = (table, l) => table[l === 'ja' ? 'ja' : 'en'];
 const validation = (l, code, label, params) => {
     const t = pick(VALIDATION, l);
     const fn = Object.prototype.hasOwnProperty.call(t, code) ? t[code] : t.invalid;
-    return fn(String(label), params && params.n !== undefined ? params.n : '');
+    return fn(String(label), params && params.n !== undefined ? params.n : '', params || {});
 };
 
 const refusal = (l, key) => {
