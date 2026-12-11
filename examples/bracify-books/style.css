@@ -67,6 +67,9 @@ input[type=text], input[type=search], input[type=number], input[type=url], selec
 .field { margin: 12px 0; }
 .field label { display: block; font-size: 0.85rem; color: var(--muted); }
 .field label.inline, label.inline { display: inline-block; margin-right: 12px; color: var(--fg); }
+.field legend { display: block; padding: 0; font-size: 0.85rem; color: var(--muted); }
+fieldset.field { border: 0; padding: 0; min-width: 0; }
+.error { color: var(--danger); font-size: 0.85rem; margin: 4px 0; }
 .field.row { display: flex; gap: 12px; flex-wrap: wrap; }
 .field.row > div { flex: 1; min-width: 120px; }
 form.inline { display: inline; }

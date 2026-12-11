@@ -221,6 +221,8 @@ describe('Bracify Books: local mode (file:// + File System Access API)', () => {
             'book.html?id=1', 'book.html?id=2', 'book.html?id=8', 'book.html?id=999', 'book.html',
             'book-new.html', 'book-edit.html?id=1', 'book-edit.html?id=8',
             'authors.html', 'authors.html?country=es', 'author.html?id=1', 'author.html?id=3', 'author-new.html', 'author-edit.html?id=2',
+            // #120: a form page with the summary of a refused send (?error=); the per-field errors and the kept input exist only in server rendering
+            'book-new.html?error=Title%20is%20required.', 'book-edit.html?id=1&error=Oops', 'author-new.html?error=Name%20is%20required.', 'book.html?id=1&error=Oops',
             'about.html?from=test', 'pipes.html', 'pipes.html?x=5&_offset=20'
         ];
         for (const p of pages) {

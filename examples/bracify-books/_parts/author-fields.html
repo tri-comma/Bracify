@@ -1,29 +1,34 @@
-<!-- Shared form fields for author-new.html / author-edit.html (nested names: genres.0, links.0.label) -->
+<!-- Shared form fields for author-new.html / author-edit.html (nested names: genres.0, links.0.label).
+     {_sys.query.error} is the summary of a refused save, {_sys.errors.<name>} the message of one field; the input stays in the form. -->
+<p class="error" data-t-if="_sys.query.error">{_sys.query.error}</p>
 <div class="field">
-    <label>Name</label>
-    <input type="text" name="name" required maxlength="60">
+    <label for="f-name">Name</label>
+    <input type="text" id="f-name" name="name" required maxlength="60">
+    <p class="error" data-t-if="_sys.errors.name">{_sys.errors.name}</p>
 </div>
 <div class="field row">
     <div>
-        <label>Country</label>
-        <select name="country">
+        <label for="f-country">Country</label>
+        <select id="f-country" name="country">
             <option value="jp">Japan</option>
             <option value="es">Spain</option>
             <option value="ng">Nigeria</option>
             <option value="us">United States</option>
         </select>
+        <p class="error" data-t-if="_sys.errors.country">{_sys.errors.country}</p>
     </div>
-    <div><label>Born</label><input type="number" name="born" min="1000" max="2100"></div>
+    <div><label for="f-born">Born</label><input type="number" id="f-born" name="born" min="1000" max="2100"><p class="error" data-t-if="_sys.errors.born">{_sys.errors.born}</p></div>
 </div>
 <div class="field">
-    <label>Bio</label>
-    <textarea name="bio" rows="3" maxlength="300"></textarea>
+    <label for="f-bio">Bio</label>
+    <textarea id="f-bio" name="bio" rows="3" maxlength="300"></textarea>
+    <p class="error" data-t-if="_sys.errors.bio">{_sys.errors.bio}</p>
 </div>
 <div class="field row">
-    <div><label>Genre 1</label><input type="text" name="genres.0"></div>
-    <div><label>Genre 2</label><input type="text" name="genres.1"></div>
+    <div><label for="f-genre-1">Genre 1</label><input type="text" id="f-genre-1" name="genres.0"></div>
+    <div><label for="f-genre-2">Genre 2</label><input type="text" id="f-genre-2" name="genres.1"></div>
 </div>
 <div class="field row">
-    <div><label>Link label</label><input type="text" name="links.0.label"></div>
-    <div><label>Link URL</label><input type="url" name="links.0.url"></div>
+    <div><label for="f-link-label">Link label</label><input type="text" id="f-link-label" name="links.0.label"></div>
+    <div><label for="f-link-url">Link URL</label><input type="url" id="f-link-url" name="links.0.url"></div>
 </div>

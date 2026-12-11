@@ -88,10 +88,13 @@
                 <input type="hidden" name="data-t-redirect" value="/book.html?id={book.id}&saved=1">
                 <input type="hidden" name="book_id" value="{book.id}">
                 <div class="field row">
-                    <div><label>Your name</label><input type="text" name="reviewer" required maxlength="40"></div>
                     <div>
-                        <label>Rating</label>
-                        <select name="rating">
+                        <label for="f-reviewer">Your name</label><input type="text" id="f-reviewer" name="reviewer" required maxlength="40">
+                        <p class="error" data-t-if="_sys.errors.reviewer">{_sys.errors.reviewer}</p>
+                    </div>
+                    <div>
+                        <label for="f-rating">Rating</label>
+                        <select id="f-rating" name="rating">
                             <option value="5">5</option>
                             <option value="4">4</option>
                             <option value="3">3</option>
@@ -100,7 +103,10 @@
                         </select>
                     </div>
                 </div>
-                <div class="field"><label>Comment</label><textarea name="comment" rows="3" maxlength="300"></textarea></div>
+                <div class="field">
+                    <label for="f-comment">Comment</label><textarea id="f-comment" name="comment" rows="3" maxlength="300"></textarea>
+                    <p class="error" data-t-if="_sys.errors.comment">{_sys.errors.comment}</p>
+                </div>
                 <button type="submit">Post review</button>
             </form>
         </article>
