@@ -7,6 +7,8 @@ const { JSDOM } = require('jsdom');
 const ENTITY_RE = /^[a-zA-Z0-9_-]+$/;
 const isValidEntityName = (name) => typeof name === 'string' && ENTITY_RE.test(name) && !name.startsWith('_');
 
+// Written by the server into public forms (#124): never schema fields
+const RESERVED_FIELDS = new Set(['data-t-redirect', 'data-t-fields', 'data-t-hp', 'data-t-ts']);
 const FIELD_NAME_RE = /^[A-Za-z0-9_.-]+$/;
 const NESTED_QUANTIFIER_RE = /\([^)]*[+*][^)]*\)[+*{]/;
 const MAX_PATTERN_INPUT = 1000;
@@ -99,7 +101,7 @@ const scan = (projectPath, opts = {}) => {
         return entities.get(name);
     };
     const addField = (ent, field) => {
-        if (!field.name || field.name === 'data-t-redirect' || field.name === 'data-t-fields' || !FIELD_NAME_RE.test(field.name)) return;
+        if (!field.name || RESERVED_FIELDS.has(field.name) || !FIELD_NAME_RE.test(field.name)) return;
         const existing = ent.fields.get(field.name);
         if (existing) mergeField(existing, field); else ent.fields.set(field.name, field);
     };
@@ -134,7 +136,7 @@ const scan = (projectPath, opts = {}) => {
             const checkboxes = new Set();
             form.querySelectorAll('input, select, textarea').forEach(el => {
                 const name = el.getAttribute('name');
-                if (!name || name === 'data-t-redirect' || name === 'data-t-fields') return;
+                if (!name || RESERVED_FIELDS.has(name)) return;
                 const type = (el.getAttribute('type') || '').toLowerCase();
                 if (['submit', 'button', 'reset', 'image'].includes(type)) return;
                 // Several checkboxes with one name in a form are a group (submitted as an array)
@@ -354,7 +356,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         const radios = new Map(); // name -> { field, values }
         form.querySelectorAll('input, select, textarea').forEach(el => {
             const name = el.getAttribute('name');
-            if (!name || name === 'data-t-redirect' || name === 'data-t-fields' || !FIELD_NAME_RE.test(name)) return;
+            if (!name || RESERVED_FIELDS.has(name) || !FIELD_NAME_RE.test(name)) return;
             const type = (el.getAttribute('type') || '').toLowerCase();
             if (['submit', 'button', 'reset', 'image'].includes(type)) return;
             // Disabled controls are never submitted

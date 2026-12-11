@@ -16,6 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const START = path.resolve(__dirname, '../../start.cjs');
 const PROBE = path.join(__dirname, 'start_runtime_probe.cjs');
 const ProcessManager = require('../../server/process-manager.cjs');
+const { fetchAgedToken } = require('../helpers/protection.cjs');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const getFreePort = () => new Promise((resolve) => {
@@ -176,10 +177,12 @@ test('BRACIFY_DATA_DIR: data.db goes to that folder (created if missing); seeds 
     const seeded = await get(port, '/x.html');
     assert.ok(/<p id="n">seeded</.test(seeded), 'seed from project _sys imported: ' + seeded);
 
+    // #124: a public form needs the signed time stamp SSR puts into it, older than 2 s (a child process cannot lower that)
+    const ts = await fetchAgedToken(base, '/notes.html');
     const res = await fetch(`${base}/_sys/data/notes.json`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: base },
-        body: JSON.stringify({ text: 'hello' })
+        body: JSON.stringify({ text: 'hello', 'data-t-ts': ts })
     });
     assert.ok(res.status < 300, 'POST status ' + res.status + ' ' + await res.text());
     await sleep(200);

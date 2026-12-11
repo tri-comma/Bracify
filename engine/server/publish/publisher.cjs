@@ -389,12 +389,27 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
 
         await sh(scripts.pruneEngines(engine.hash), 'Removing old engine versions', { timeout: MIN, allowFail: true });
 
+        // ---- refused sends the server recorded (#124): read only, and never a reason to fail the publish
+        let protectionSummary = null;
+        try {
+            const r = await conn.exec(`sh -c ${scripts.q(`F="$HOME/.bracify/sites/${projectId}/data/protection.json"; [ -f "$F" ] && head -c 65536 "$F"; true`)}`, { timeout: MIN });
+            if (r && r.code === 0) protectionSummary = parseRemoteProtection(r.stdout);
+        } catch { /* the counters are a courtesy */ }
+        const refusedTotal = protectionSummary ? sumCounts(protectionSummary.total) : 0;
+        if (protectionSummary && refusedTotal > 0) {
+            say(`Refused sends on the server: ${refusedTotal} in total, ${sumCounts(protectionSummary.today)} today`);
+        } else {
+            say('No refused sends recorded on the server');
+        }
+        const nearCapList = protectionSummary ? Object.entries(protectionSummary.nearCap).map(([n, v]) => `${n} (${v.count} / ${v.cap})`) : [];
+        if (nearCapList.length) say(`Close to the record limit on the server: ${nearCapList.join(', ')}`);
+
         const hostPart = t.host.includes(':') ? `[${t.host}]` : t.host;
         const url = t.domain ? `https://${t.domain}/` : `http://${hostPart}:${appPort}/`;
         if (t.domain) say('HTTPS works once the DNS of the domain points to this server; the certificate is obtained automatically.');
         else say(`If the page does not open from your computer, allow port ${appPort} in the firewall of the server.`);
         say(`Published: ${url}`);
-        return { fingerprint: conn.fingerprint, appPort, url, keyInstalled: true };
+        return { fingerprint: conn.fingerprint, appPort, url, keyInstalled: true, protection: protectionSummary || undefined };
     } catch (e) {
         // The caller may record the fingerprint of a server it has logged in to even when a later step failed
         if (trusted && conn && conn.fingerprint && e && typeof e === 'object') { try { e.fingerprint = conn.fingerprint; } catch { /* ignore */ } }
@@ -408,6 +423,55 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
     }
 }
 
+// Refused sends the server recorded (#124): only known keys, whole numbers and plain entity names survive, so nothing
+// the server wrote can reach the Studio screen or the log as text. Returns null when the content is not usable.
+const PROTECTION_REASONS = ['rate', 'honeypot', 'tooFast', 'token', 'cap', 'size'];
+const PROTECTION_MAX_ENTITIES = 50;
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const wholeNumber = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined);
+const shortText = (v, re) => (typeof v === 'string' && v.length <= 40 && re.test(v) ? v : undefined);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^[0-9T:.+\-Z]+$/;
+
+function parseRemoteProtection(text) {
+    let doc;
+    try { doc = JSON.parse(String(text || '')); } catch { return null; }
+    if (!isPlainObject(doc)) return null;
+    const counts = (src, withDate) => {
+        const out = {};
+        if (!isPlainObject(src)) return out;
+        for (const r of PROTECTION_REASONS) {
+            const n = wholeNumber(src[r]);
+            if (n !== undefined) out[r] = n;
+        }
+        if (withDate) { const d = shortText(src.date, DATE_RE); if (d) out.date = d; }
+        return out;
+    };
+    const today = counts(doc.today, true);
+    const total = counts(doc.total, false);
+    const nearCap = {};
+    let kept = 0;
+    if (isPlainObject(doc.nearCap)) {
+        for (const [name, v] of Object.entries(doc.nearCap)) {
+            if (kept >= PROTECTION_MAX_ENTITIES) break;
+            if (!/^[A-Za-z0-9_-]+$/.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name) || !isPlainObject(v)) continue;
+            const count = wholeNumber(v.count), cap = wholeNumber(v.cap);
+            if (count === undefined || cap === undefined) continue;
+            const entry = { count, cap };
+            const at = shortText(v.at, TIME_RE);
+            if (at) entry.at = at;
+            nearCap[name] = entry;
+            kept++;
+        }
+    }
+    if (!Object.keys(today).some(k => k !== 'date') && !Object.keys(total).length && !kept) return null;
+    const out = { version: 1 };
+    const since = shortText(doc.since, TIME_RE);
+    if (since) out.since = since;
+    return { ...out, today, total, nearCap };
+}
+const sumCounts = (o) => Object.entries(o || {}).reduce((a, [k, v]) => a + (k !== 'date' && typeof v === 'number' ? v : 0), 0);
+
 const redact0 = (msg, secrets) => secrets.reduce((acc, x) => acc.split(x).join('***'), String(msg || 'unknown error').split('\n')[0].slice(0, 300));
 
-module.exports = { publish, validateInput, projectFiles, engineFiles };
+module.exports = { publish, validateInput, projectFiles, engineFiles, parseRemoteProtection };

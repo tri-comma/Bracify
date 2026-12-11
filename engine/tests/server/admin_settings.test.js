@@ -300,3 +300,160 @@ test('#106 Studio settings page: admin password section', async (t) => {
         });
     } finally { delete process.env[ENV]; }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Issue #124: the spam protection limits are project settings (docs/ja/settings.md, studio.md)
+//   publicPerMinute  integer 1..100000   default 5
+//   publicPerDay     integer 1..100000   default 100
+//   publicMaxRecords integer 1..10000000 default 10000
+// Same semantics as maxLimit: an empty field resets to the default, invalid values are refused on save (nothing written),
+// the file values must be real numbers, no environment variable.
+// ---------------------------------------------------------------------------------------------
+const PUBLIC_SETTINGS = [
+    ['publicPerMinute', 5, 1, 100000, 'Public sends per minute'],
+    ['publicPerDay', 100, 1, 100000, 'Public sends per day'],
+    ['publicMaxRecords', 10000, 1, 10000000, 'Public record cap'],
+];
+
+test('#124 settings: defaults, the saved value, effective and describe for the three limits', async (t) => {
+    await setup();
+    delete process.env[ENV];
+    for (const [key, def] of PUBLIC_SETTINGS) {
+        await t.test(`${key}: nothing saved -> default ${def}, no environment variable`, async () => {
+            fs.rmSync(settingsFile(userDir), { force: true });
+            const s = await source();
+            assert.strictEqual(s[key], undefined);
+            assert.strictEqual(s.effective[key], def);
+            assert.strictEqual(s.defaults[key], def);
+            assert.ok(!s.env[key], 'no env var overrides it: ' + JSON.stringify(s.env[key]));
+        });
+        await t.test(`${key}: a saved value is written as a number and reported`, async () => {
+            fs.rmSync(settingsFile(userDir), { force: true });
+            const r = await save({ [key]: '12' });
+            assert.strictEqual(r.status, 303);
+            assert.strictEqual(errOf(r), null);
+            assert.strictEqual(readSettings(userDir)[key], 12, 'a number, not a string');
+            assert.strictEqual(readSettings(userDir).version, 1);
+            const s = await source();
+            assert.strictEqual(s[key], 12);
+            assert.strictEqual(s.effective[key], 12);
+            assert.strictEqual(s.defaults[key], def);
+        });
+        await t.test(`${key}: an empty or blank field resets it to the default`, async () => {
+            for (const blank of ['', '   ']) {
+                writeSettings(userDir, { version: 1, [key]: 12, maxLimit: 33 });
+                const r = await save({ [key]: blank });
+                assert.strictEqual(errOf(r), null, JSON.stringify(blank));
+                const s = readSettings(userDir);
+                assert.ok(!(key in s), 'key removed');
+                assert.strictEqual(s.maxLimit, 33, 'the other settings stay');
+                assert.strictEqual((await source()).effective[key], def);
+            }
+        });
+        await t.test(`${key}: a field that is not submitted is left alone`, async () => {
+            writeSettings(userDir, { version: 1, [key]: 7 });
+            await save({ maxLimit: '9' });
+            assert.strictEqual(readSettings(userDir)[key], 7);
+        });
+    }
+});
+
+test('#124 settings: the ranges (1 .. max) are enforced on save and leave the file unchanged', async (t) => {
+    await setup();
+    delete process.env[ENV];
+    for (const [key, , min, max] of PUBLIC_SETTINGS) {
+        await t.test(`${key}: ${min} and ${max} are accepted`, async () => {
+            for (const v of [min, max]) {
+                writeSettings(userDir, { version: 1 });
+                const r = await save({ [key]: String(v) });
+                assert.strictEqual(errOf(r), null, String(v));
+                assert.strictEqual(readSettings(userDir)[key], v);
+            }
+        });
+        await t.test(`${key}: invalid values go back with ?error= and nothing is written`, async () => {
+            writeSettings(userDir, { version: 1, [key]: 11 });
+            const before = readRaw(userDir);
+            for (const v of ['0', '-1', '-3', '1.5', 'abc', '1e3', '0x10', '12abc', String(max + 1), '99999999999999999999']) {
+                const r = await save({ [key]: v });
+                assert.strictEqual(r.status, 303, v);
+                assert.ok(errOf(r), `error for ${JSON.stringify(v)}`);
+                assert.strictEqual(readRaw(userDir), before, `file unchanged after ${JSON.stringify(v)}`);
+            }
+        });
+        await t.test(`${key}: one bad value refuses the whole save`, async () => {
+            writeSettings(userDir, { version: 1, maxLimit: 5 });
+            const before = readRaw(userDir);
+            const r = await save({ maxLimit: '6', [key]: '0' });
+            assert.ok(errOf(r));
+            assert.strictEqual(readRaw(userDir), before, 'nothing of the same save is written either');
+        });
+    }
+    await t.test('JSON body: null resets, a number is accepted, an array / boolean / object is an error', async () => {
+        const json = (v) => fetch(base + SAVE, {
+            method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ publicPerMinute: v, 'data-t-redirect': BACK })
+        });
+        writeSettings(userDir, { version: 1, publicPerMinute: 11 });
+        for (const v of [[1], true, {}, 0, 100001]) {
+            const r = await json(v);
+            assert.ok(errOf(r), JSON.stringify(v));
+            assert.strictEqual(readSettings(userDir).publicPerMinute, 11);
+        }
+        assert.strictEqual(errOf(await json(25)), null);
+        assert.strictEqual(readSettings(userDir).publicPerMinute, 25);
+        assert.strictEqual(errOf(await json(null)), null);
+        assert.ok(!('publicPerMinute' in readSettings(userDir)));
+    });
+});
+
+test('#124 settings: invalid values in the file are ignored (defaults apply), valid ones next to them still count', async () => {
+    await setup();
+    delete process.env[ENV];
+    for (const [key, def, , max] of PUBLIC_SETTINGS) {
+        for (const bad of [0, -1, 1.5, '7', null, true, [], {}, max + 1, 1e300]) {
+            writeSettings(userDir, { version: 1, [key]: bad, maxLimit: 77 });
+            const s = await source();
+            assert.strictEqual(s.effective[key], def, `${key}=${JSON.stringify(bad)}`);
+            assert.strictEqual(s[key], undefined, `${key}=${JSON.stringify(bad)} is not reported as saved`);
+            assert.strictEqual(s.effective.maxLimit, 77, 'a valid neighbour is kept');
+        }
+    }
+    writeSettings(userDir, { version: 1, publicPerMinute: 3, publicPerDay: 40, publicMaxRecords: 500 });
+    const s = await source();
+    assert.deepStrictEqual([s.effective.publicPerMinute, s.effective.publicPerDay, s.effective.publicMaxRecords], [3, 40, 500]);
+});
+
+test('#124 Studio settings page: one form carries the three limits with their labels, prefilled with the saved value', async (t) => {
+    await setup();
+    delete process.env[ENV];
+    await t.test('labels and number inputs in the one settings form', async () => {
+        writeSettings(userDir, { version: 1 });
+        const html = await page(BACK);
+        const forms = (html.match(/<form\b[^>]*>/g) || []).filter(f => /action="\/_sys\/studio\/settings\?project=u"/.test(f));
+        assert.strictEqual(forms.length, 1, 'still one form');
+        for (const [key, , , , label] of PUBLIC_SETTINGS) {
+            assert.ok(html.includes(label), `label "${label}"`);
+            const input = inputOf(html, key);
+            assert.ok(input, `input name="${key}"`);
+            assert.match(input, /type="number"/);
+            assert.ok(!/value="[^"]+"/.test(input), `empty when nothing is saved: ${input}`);
+        }
+        assert.ok(!html.includes('{settings') && !html.includes('{project'), 'no unresolved placeholders');
+    });
+    await t.test('saved values are prefilled', async () => {
+        writeSettings(userDir, { version: 1, publicPerMinute: 12, publicPerDay: 345, publicMaxRecords: 6789 });
+        const html = await page(BACK);
+        assert.match(inputOf(html, 'publicPerMinute'), /value="12"/);
+        assert.match(inputOf(html, 'publicPerDay'), /value="345"/);
+        assert.match(inputOf(html, 'publicMaxRecords'), /value="6789"/);
+    });
+    await t.test('the form saves them through the route (round trip)', async () => {
+        writeSettings(userDir, { version: 1 });
+        const r = await save({ publicPerMinute: '9', publicPerDay: '90', publicMaxRecords: '900' });
+        assert.strictEqual(errOf(r), null);
+        const s = readSettings(userDir);
+        assert.deepStrictEqual([s.publicPerMinute, s.publicPerDay, s.publicMaxRecords], [9, 90, 900]);
+        const html = await page(BACK);
+        assert.match(inputOf(html, 'publicPerDay'), /value="90"/);
+    });
+});

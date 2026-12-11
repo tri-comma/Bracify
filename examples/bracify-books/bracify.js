@@ -902,6 +902,8 @@ const factory = function () {
         if (!name || !['INPUT', 'SELECT', 'TEXTAREA'].includes(tagName)) return;
         // The data-t-fields marker is engine-generated: never bind it from data or the URL (a crafted ?data-t-fields=... would make a save delete fields)
         if (name === 'data-t-fields') return;
+        // The spam protection fields (#124) are written by the server: never bound from data or the URL either
+        if (name === 'data-t-hp' || name === 'data-t-ts') return;
 
         // Deep collision prevention: in strict (hydration) mode a control outside any data-t-scope never binds from the
         // data context (global data could collide with its name).
@@ -1088,7 +1090,7 @@ const factory = function () {
                     if (!exists) {
                         const names = [];
                         const seen = new Set();
-                        const skip = new Set(['id', 'data-t-redirect', 'data-t-fields', '_method']);
+                        const skip = new Set(['id', 'data-t-redirect', 'data-t-fields', 'data-t-hp', 'data-t-ts', '_method']);
                         const consider = (c) => {
                             const n = c.getAttribute('name');
                             if (!n || skip.has(n) || seen.has(n) || c.hasAttribute('disabled')) return;

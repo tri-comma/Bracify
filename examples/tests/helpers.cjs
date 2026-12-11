@@ -82,4 +82,25 @@ async function startServer(appDir, mode = ['--dev']) {
     };
 }
 
-module.exports = { REPO_ROOT, APP_DIR, ENGINE_LIB, makeAppCopy, removeDir, copyDir, startServer };
+/**
+ * Spam protection (#124): SSR puts <input type="hidden" name="data-t-ts" value="v1.<ms>.<sig>"> into every public form
+ * (data-t-access="public"). A public write must send it back, and not sooner than 2 s after the page was rendered
+ * (a child process cannot lower that), so tests fetch the page, wait, then submit.
+ */
+const TS_MIN_WAIT_MS = 2200;
+function tsFromHtml(html, index = 0) {
+    const tags = (String(html).match(/<input\b[^>]*>/gi) || []).filter(t => /\sname\s*=\s*"data-t-ts"/i.test(t));
+    const m = tags[index] && tags[index].match(/\svalue\s*=\s*"([^"]*)"/i);
+    return m ? m[1] : null;
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+/** GET a page, return its data-t-ts token once it is old enough for the server (throws when the page has none). */
+async function fetchAgedToken(url) {
+    const html = await (await fetch(url)).text();
+    const token = tsFromHtml(html);
+    if (!token) throw new Error('no data-t-ts input in ' + url);
+    await sleep(TS_MIN_WAIT_MS);
+    return token;
+}
+
+module.exports = { REPO_ROOT, APP_DIR, ENGINE_LIB, makeAppCopy, removeDir, copyDir, startServer, tsFromHtml, fetchAgedToken, sleep, TS_MIN_WAIT_MS };

@@ -12,6 +12,7 @@ const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 const auth = require('./auth.cjs');
+const protection = require('./protection.cjs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
 // a repeated param resolves to its LAST value, and `a[b]=1` stays a flat key instead of Express/qs nesting (Issue #47).
@@ -59,6 +60,35 @@ function builtInLoginPage(next, error) {
         '<button type="submit">Log in</button></form></body></html>';
 }
 
+// Spam protection (#124): limits that are not settings
+const PUBLIC_MIN_MS = 2000;
+const PUBLIC_MAX_BYTES = 32768;
+const PUBLIC_MAX_FIELDS = 100;
+const PROTECTION_MSG = {
+    reload: 'Please reload the page and send the form again.',
+    again: 'Please send the form again.',
+    rate: 'Too many submissions. Please wait a while and try again.',
+    cap: 'This form is not accepting submissions right now.',
+    big: 'The form is too large.'
+};
+// Written by the server into public forms; never part of a record
+const PROTECTION_FIELDS = ['data-t-hp', 'data-t-ts'];
+const RESERVED_FIELDS = ['data-t-redirect', 'data-t-fields', ...PROTECTION_FIELDS];
+
+// Number of values in a record, counting every nested key and array element (iterative, stops early past the limit)
+function countFields(value) {
+    let n = 0;
+    const stack = [value];
+    while (stack.length) {
+        const v = stack.pop();
+        for (const child of Array.isArray(v) ? v : Object.values(v)) {
+            if (child !== null && typeof child === 'object') stack.push(child);
+            else if (++n > PUBLIC_MAX_FIELDS) return n;
+        }
+    }
+    return n;
+}
+
 class EngineServer {
     constructor(port, logger, options = {}) {
         this.port = (port !== undefined && port !== null) ? port : 8080;
@@ -92,6 +122,11 @@ class EngineServer {
         // Admin protection (writes, protected pages) is enforced on project servers in production only; Studio never enforces
         this.enforceAccess = !this.dev && !this.manageProjects;
         this.rateLimiter = auth.createRateLimiter();
+        // Spam protection for forms anyone can send (#124): send limiter per client, refusal counters per data folder.
+        // publicMinMs (tests only, not documented): the shortest time between rendering a form and sending it.
+        this.publicMinMs = Number.isFinite(options.publicMinMs) && options.publicMinMs >= 0 ? options.publicMinMs : PUBLIC_MIN_MS;
+        this.sendLimiter = protection.createSendLimiter();
+        this.protectionStatsCache = null;
         this.accessWarnedFor = null;
         this.processManager = new ProcessManager(this.logger, {
             onUnexpectedExit: (id) => this.markProjectStopped(id)
@@ -282,8 +317,10 @@ class EngineServer {
     }
 
     setup() {
-        this.app.use(bodyParser.json({ limit: this.bodyLimit }));
-        this.app.use(bodyParser.urlencoded({ extended: true, limit: this.bodyLimit }));
+        // The real size of the body is recorded for the public write limit (#124): Content-Length is absent on chunked requests
+        const measure = (req, res, buf) => { req.bodyBytes = (req.bodyBytes || 0) + buf.length; };
+        this.app.use(bodyParser.json({ limit: this.bodyLimit, verify: measure }));
+        this.app.use(bodyParser.urlencoded({ extended: true, limit: this.bodyLimit, verify: measure }));
 
         // Body parser failures: generic responses, real error only in the log (Issue #44)
         this.app.use((err, req, res, next) => {
@@ -407,8 +444,10 @@ class EngineServer {
             try {
                 // Write protection (#106): the administrator, or a data-t-access="public" form of the same kind, may write.
                 // Everyone else is refused in production and only warned about in dev. The Studio server is exempt.
-                if (!this.manageProjects && (method === 'POST' || method === 'PUT' || method === 'DELETE') && !req.bracifyUser
-                    && !(await this.isPublicWrite(entity, method))) {
+                const isWrite = method === 'POST' || method === 'PUT' || method === 'DELETE';
+                const anonymousWrite = !this.manageProjects && isWrite && !req.bracifyUser;
+                const publicWrite = anonymousWrite && await this.isPublicWrite(entity, method);
+                if (anonymousWrite && !publicWrite) {
                     const hasCredential = !!this.adminCredential();
                     if (this.enforceAccess) {
                         this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
@@ -420,7 +459,34 @@ class EngineServer {
                 }
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
                 let unflattenedBody = this.unflatten(req.body);
-
+                // Spam protection (#124) for writes anyone may send: size, honeypot, time token, send limit, then the record cap
+                let capToCheck = null; // set for a public create: the cap that applies
+                if (publicWrite) {
+                    const stats = this.getProtectionStats();
+                    const turnAway = (reason, status, message) => { stats.refuse(reason); return refuse(status, message); };
+                    if (Math.max(Number(req.headers['content-length']) || 0, req.bodyBytes || 0) > PUBLIC_MAX_BYTES || countFields(unflattenedBody) > PUBLIC_MAX_FIELDS) {
+                        return turnAway('size', 413, PROTECTION_MSG.big);
+                    }
+                    const trap = req.body['data-t-hp'];
+                    if (trap !== undefined && trap !== null && String(trap) !== '') {
+                        // A bot gets the answer of a successful save, so it has no reason to change its behaviour
+                        stats.refuse('honeypot');
+                        return res.redirect(redirect);
+                    }
+                    const verdict = protection.checkToken(auth.loadSessionKey(this.sessionKeyDir()), req.body['data-t-ts'], Date.now(), { minMs: this.publicMinMs });
+                    if (verdict === 'fast') return turnAway('tooFast', 400, PROTECTION_MSG.again);
+                    if (verdict !== 'ok') return turnAway('token', 400, PROTECTION_MSG.reload);
+                    const limits = settings.effective(this.currentProjectPath);
+                    if (this.sendLimiter.hit(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') {
+                        return turnAway('rate', 429, PROTECTION_MSG.rate);
+                    }
+                    if (method === 'POST') {
+                        capToCheck = limits.publicMaxRecords;
+                        const existingCount = await db.count(entity, {});
+                        if (existingCount >= capToCheck) return turnAway('cap', 429, PROTECTION_MSG.cap);
+                        capToCheck = { cap: capToCheck, count: existingCount };
+                    }
+                }
                 switch (method) {
                     case 'POST': {
                         const bodyId = ownId(unflattenedBody), queryId = ownId(filters);
@@ -434,6 +500,7 @@ class EngineServer {
                             if (await db.exists(entity, candidate)) return refuse(409, 'A record with this id already exists (use PUT to overwrite)');
                         }
                         await db.save(entity, null, unflattenedBody);
+                        if (capToCheck) this.getProtectionStats().nearCap(entity, capToCheck.count + 1, capToCheck.cap);
                         res.redirect(redirect);
                         break;
                     }
@@ -507,7 +574,8 @@ class EngineServer {
             const result = {};
             const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
             for (const [key, value] of Object.entries(data)) {
-                if (key === 'data-t-redirect' || key === 'data-t-fields') continue;
+                // Engine-written fields (and any dotted / bracketed child of them) are never part of a record
+                if (RESERVED_FIELDS.includes(key.split(/[.\[]/)[0])) continue;
                 const parts = key.split('.');
                 if (parts.some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) continue;
                 let current = result;
@@ -653,6 +721,9 @@ class EngineServer {
                     const data = { _sys: _sysData };
                     this.logger(`[Bracify] SSR Start: ${req.url}`);
 
+                    // Spam protection (#124): runs on every render, after the cached composed template was used, so no token is ever cached
+                    let hasProtectedForm = false;
+                    const beforeSerialize = this.manageProjects ? undefined : (document) => { hasProtectedForm = this.injectProtectionFields(document); };
                     let processed = await renderer.processHTML(htmlContent, data, async (includePath) => {
                         // Built files already have includes resolved, but just in case
                         return this.resolveInclude(includePath);
@@ -716,7 +787,7 @@ class EngineServer {
                             }
                         }
                         return null;
-                    }, this.logger);
+                    }, this.logger, { beforeSerialize });
 
                     // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
                     // decide before anything is sent
@@ -753,6 +824,7 @@ class EngineServer {
 
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
+                    if (hasProtectedForm) res.set('Cache-Control', 'no-cache');
                     if (protectedPage) res.set('Cache-Control', 'private, no-store');
                     res.send(processed);
                 } catch (e) {
@@ -810,6 +882,53 @@ class EngineServer {
             this.logger(`[Access] Session check failed: ${e.message}`);
             return null;
         }
+    }
+
+    // Refusal counters of the spam protection (#124), kept in the data folder next to session.key
+    getProtectionStats() {
+        const dir = this.sessionKeyDir();
+        if (!this.protectionStatsCache || this.protectionStatsCache.dir !== dir) {
+            this.protectionStatsCache = { dir, stats: protection.createStats(dir) };
+        }
+        return this.protectionStatsCache.stats;
+    }
+
+    // Spam protection (#124): puts the honeypot and the signed time token into every public POST form of a rendered
+    // document (first children, so hydration and SPA navigation keep them). Returns true when a form was changed.
+    injectProtectionFields(document) {
+        let token = null;
+        let changed = false;
+        for (const form of Array.from(document.querySelectorAll('form'))) {
+            if (String(form.getAttribute('data-t-access') || '').trim().toLowerCase() !== 'public') continue;
+            if (String(form.getAttribute('method') || '').trim().toLowerCase() !== 'post') continue;
+            if (!schemaScanner.entityFromHref(form.getAttribute('action'))) continue;
+            if (token === null) {
+                try { token = protection.issueToken(auth.loadSessionKey(this.sessionKeyDir()), Date.now()); }
+                catch (e) {
+                    this.logger(`[Access] WARNING: the spam protection token could not be created (${e.message}); public forms are served without it`);
+                    return changed;
+                }
+            }
+            // A hand-written field with a reserved name would only confuse the check
+            for (const el of Array.from(form.querySelectorAll('input[name]'))) {
+                if (PROTECTION_FIELDS.includes(el.getAttribute('name'))) el.remove();
+            }
+            const trap = document.createElement('div');
+            trap.setAttribute('aria-hidden', 'true');
+            trap.setAttribute('style', 'position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden');
+            const label = document.createElement('label');
+            label.appendChild(document.createTextNode('Leave this field empty '));
+            const hp = document.createElement('input');
+            for (const [k, v] of [['type', 'text'], ['name', 'data-t-hp'], ['value', ''], ['tabindex', '-1'], ['autocomplete', 'off']]) hp.setAttribute(k, v);
+            label.appendChild(hp);
+            trap.appendChild(label);
+            const ts = document.createElement('input');
+            for (const [k, v] of [['type', 'hidden'], ['name', 'data-t-ts'], ['value', token]]) ts.setAttribute(k, v);
+            form.insertBefore(ts, form.firstChild);
+            form.insertBefore(trap, form.firstChild);
+            changed = true;
+        }
+        return changed;
     }
 
     // Whether a data-t-access="public" form of the project opens this kind of write (POST / PUT / DELETE) for the entity.

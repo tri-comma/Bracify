@@ -412,9 +412,13 @@ test('#118 Studio SSR data source _sys/studio/settings.json', async (t) => {
             fs.rmSync(settingsFile(userDir), { force: true });
             const s = await source();
             assert.strictEqual(s.maxLimit, undefined);
-            assert.deepStrictEqual(s.effective, { maxLimit: 1000 });
-            assert.deepStrictEqual(s.defaults, { maxLimit: 1000 });
-            assert.deepStrictEqual(s.env, { maxLimit: '', adminPassword: '' });
+            // #124 added publicPerMinute / publicPerDay / publicMaxRecords: maxLimit itself is unchanged
+            assert.strictEqual(s.effective.maxLimit, 1000);
+            assert.strictEqual(s.defaults.maxLimit, 1000);
+            assert.strictEqual(s.env.maxLimit, '');
+            assert.strictEqual(s.env.adminPassword, '');
+            assert.deepStrictEqual(Object.keys(s.effective).sort(), ['maxLimit', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute']);
+            assert.deepStrictEqual(Object.keys(s.defaults).sort(), ['maxLimit', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute']);
         });
 
         await t.test('saved value is reported and effective', async () => {

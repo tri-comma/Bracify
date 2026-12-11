@@ -19,6 +19,9 @@ const titles = (doc) => texts(doc, 'tbody tr td:nth-child(2) a');
 /** Everything a user can see or submit in <main>: text, form control state and link targets. */
 function snapshot(doc) {
     const main = doc.querySelector('main');
+    // The spam protection fields of public forms (#124) are added only by the server: local mode has no writes (#56).
+    main.querySelectorAll('input[name="data-t-ts"]').forEach(el => el.remove());
+    main.querySelectorAll('input[name="data-t-hp"]').forEach(el => (el.closest('[aria-hidden="true"]') || el).remove());
     return {
         // The server leaves \{escaped\} placeholders for the client engine to unescape, so compare the unescaped text.
         text: text(main).replace(/\\\{/g, '{').replace(/\\\}/g, '}'),

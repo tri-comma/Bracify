@@ -449,6 +449,11 @@ describe('Bracify Books: server mode (SSR + SQLite over HTTP)', () => {
 
         test('review form POST appends a review to the book page', async () => {
             const doc = await page('book.html?id=1');
+            // Spam protection (#124): the rendered public form carries data-t-hp (empty) and data-t-ts; a send sooner than 2 s after the page was rendered is refused
+            const rendered = doc.querySelector('form[action="/_sys/data/reviews.json"]');
+            assert.ok(rendered.querySelector('input[name="data-t-ts"]'), 'the review form has the time stamp');
+            assert.strictEqual(rendered.querySelectorAll('input[name="data-t-hp"]').length, 1, 'and one honeypot');
+            await h.sleep(h.TS_MIN_WAIT_MS);
             const res = await submitForm(doc, 'form[action="/_sys/data/reviews.json"]', { reviewer: 'Zed', rating: '3', comment: 'Posted by the test.' });
             assert.strictEqual(res.status, 302);
             assert.strictEqual(res.location, '/book.html?id=1&saved=1');
@@ -546,10 +551,11 @@ describe('Bracify Books: server mode (SSR + SQLite over HTTP)', () => {
         });
 
         test('without data-t-redirect the server redirects back to the Referer', async () => {
+            const ts = await h.fetchAgedToken(url('book.html?id=3')); // #124: the public form's signed time stamp
             const res = await fetch(url('_sys/data/reviews.json'), {
                 method: 'POST', redirect: 'manual',
                 headers: { 'content-type': 'application/x-www-form-urlencoded', Referer: url('book.html?id=3') },
-                body: 'book_id=3&reviewer=Ref&rating=4'
+                body: 'book_id=3&reviewer=Ref&rating=4&data-t-ts=' + encodeURIComponent(ts)
             });
             assert.strictEqual(res.status, 302);
             assert.strictEqual(res.headers.get('location'), '/book.html?id=3'); // same-origin root-relative path (#45)

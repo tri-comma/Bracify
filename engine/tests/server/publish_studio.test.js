@@ -471,3 +471,91 @@ test('#105 studio/project.html links to publish.html?project={project.id}', asyn
     const rendered = await (await fetch(`${base}/project.html?id=l`)).text();
     assert.match(rendered, /href="\/?publish\.html\?project=l"/);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Issue #124: the refused-sends summary the publisher read from the server
+//   publishImpl may resolve { ..., protection }; the job saves it on Studio's own `projects` record as
+//   `publish_protection` (an object) and the data source returns it as `protection`, so studio/publish.html can show a short
+//   summary ({publish.protection...}). Without it (an older server, no file) the page shows no summary.
+// ---------------------------------------------------------------------------------------------
+const hasNum = (html, n) => new RegExp(`(^|[^0-9A-Za-z.])${n}([^0-9A-Za-z]|$)`).test(html.replace(/<[^>]*>/g, ' '));
+const PROTECTION_RESULT = {
+    version: 1, since: '2026-12-01T00:00:00.000Z',
+    today: { date: '2026-12-11', rate: 83, honeypot: 0, tooFast: 0, token: 0, cap: 0, size: 0 },
+    total: { rate: 646, honeypot: 0, tooFast: 0, token: 0, cap: 0, size: 0 },
+    nearCap: { contacts_zz: { count: 850, cap: 1000, at: '2026-12-10T10:00:00.000Z' } }
+};
+
+test('#124 publish: the protection summary is saved on the project record and shown on the Publish page', async (t) => {
+    await setup();
+    await addProject('pr');
+    const fake = makeImpl({ immediate: { ...RESULT, protection: PROTECTION_RESULT } });
+    withImpl(fake.impl);
+    const r = await post('/_sys/studio/publish?project=pr', FIELDS);
+    assert.strictEqual(r.status, 303);
+    const s = await until(async () => { const v = await src('pr'); return v && v.job && v.job.status === 'done' ? v : null; });
+
+    await t.test('publish_protection is an object on the record, next to the other publish_* fields', async () => {
+        const rec = await record('pr');
+        assert.strictEqual(typeof rec.publish_protection, 'object');
+        assert.ok(rec.publish_protection);
+        assert.deepStrictEqual(rec.publish_protection, PROTECTION_RESULT);
+        assert.strictEqual(rec.publish_url, RESULT.url);
+        assert.ok(rec.publish_fingerprint);
+    });
+
+    await t.test('the data source returns it as `protection`', () => {
+        assert.ok(s.protection, 'protection in the source');
+        const j = JSON.stringify(s.protection);
+        assert.ok(j.includes('646') && j.includes('83'), j);
+    });
+
+    await t.test('the Publish page shows a summary with the counts', async () => {
+        const html = await pageOf('pr');
+        assert.ok(hasNum(html, 646), 'the total count is shown');
+        assert.ok(hasNum(html, 83), "today's count is shown");
+        assert.ok(!html.includes('{publish.protection'), 'no unresolved placeholder');
+        assert.ok(!/NaN|undefined|\[object/.test(html.replace(/<script[\s\S]*?<\/script>/g, '')));
+    });
+});
+
+test('#124 publish: no protection in the result -> nothing is kept or shown (also after an earlier summary)', async () => {
+    await setup();
+    await addProject('np');
+    // the page and the source work with no summary at all
+    const none = makeImpl({ immediate: RESULT });
+    withImpl(none.impl);
+    await post('/_sys/studio/publish?project=np', FIELDS);
+    await until(async () => { const v = await src('np'); return v && v.job && v.job.status === 'done'; });
+    const rec = await record('np');
+    assert.ok(!rec.publish_protection || Object.keys(rec.publish_protection).length === 0, JSON.stringify(rec.publish_protection));
+    const html = await pageOf('np');
+    assert.ok(!hasNum(html, 646));
+    assert.ok(!html.includes('{publish.protection'));
+
+    // a summary, then a publish whose server had none: the old numbers must not stay
+    const withIt = makeImpl({ immediate: { ...RESULT, protection: PROTECTION_RESULT } });
+    withImpl(withIt.impl);
+    await post('/_sys/studio/publish?project=np', FIELDS);
+    await until(() => withIt.calls.length === 1);
+    await until(async () => { const r2 = await record('np'); return r2.publish_protection && Object.keys(r2.publish_protection).length; });
+    assert.ok(hasNum(await pageOf('np'), 646));
+    const again = makeImpl({ immediate: RESULT });
+    withImpl(again.impl);
+    await post('/_sys/studio/publish?project=np', FIELDS);
+    await until(() => again.calls.length === 1);
+    await until(async () => { const r3 = await record('np'); return !r3.publish_protection || Object.keys(r3.publish_protection).length === 0; });
+    assert.ok(!hasNum(await pageOf('np'), 646), 'the stale summary is gone');
+});
+
+test('#124 publish: a failed publish does not touch the saved summary', async () => {
+    await setup();
+    await addProject('pf');
+    withImpl(makeImpl({ immediate: { ...RESULT, protection: PROTECTION_RESULT } }).impl);
+    await post('/_sys/studio/publish?project=pf', FIELDS);
+    await until(async () => { const r = await record('pf'); return r.publish_protection && Object.keys(r.publish_protection).length; });
+    withImpl(makeImpl({ immediate: new UserError('The server is not reachable.') }).impl);
+    await post('/_sys/studio/publish?project=pf', FIELDS);
+    await until(async () => { const v = await src('pf'); return v && v.job && v.job.status === 'failed'; });
+    assert.deepStrictEqual((await record('pf')).publish_protection, PROTECTION_RESULT);
+});

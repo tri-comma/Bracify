@@ -93,7 +93,7 @@ const loadSessionKey = (dir, create = true) => {
             fs.writeFileSync(file, fresh.toString('hex') + '\n', { flag: 'wx', mode: 0o600 });
             key = fresh;
             // Keep the key out of version control: a .gitignore next to it, but never touch an existing one
-            try { fs.writeFileSync(path.join(resolved, '.gitignore'), 'session.key\n', { flag: 'wx' }); } catch (e) { /* exists or not writable */ }
+            try { fs.writeFileSync(path.join(resolved, '.gitignore'), 'session.key\nprotection.json\n', { flag: 'wx' }); } catch (e) { /* exists or not writable */ }
         } catch (e) {
             if (e.code !== 'EEXIST') throw e;
             key = read();

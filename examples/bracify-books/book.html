@@ -19,7 +19,8 @@
     <span data-t-content="page-title">Book details</span>
 
     <div data-t-content="main-body">
-        <p class="notice ok" data-t-if="_sys.query.saved">Saved.</p>
+        <p class="notice ok" data-t-if="_sys.query.saved !_sys.query.error">Saved.</p>
+        <p class="notice warn" data-t-if="_sys.query.error">{_sys.query.error}</p>
         <p class="notice warn" data-t-if="!_sys.query.id">No book selected. <a href="books.html">Browse books</a>.</p>
 
         <p class="notice warn" data-t-if="_sys.query.id !book.title">Book not found.</p>

@@ -16,6 +16,24 @@ const parseNonNegativeInt = (v) => {
     return undefined;
 };
 
+// Whole number within [min, max]; the Studio form sends strings, the file must hold real numbers
+const rangedInt = (min, max) => {
+    const parse = (v) => {
+        const n = parseNonNegativeInt(v);
+        return n !== undefined && n >= min && n <= max ? n : undefined;
+    };
+    return { parse, parseFile: (v) => (typeof v === 'number' ? parse(v) : undefined) };
+};
+
+// Spam protection limits for public forms (#124). No environment variables.
+const publicSetting = (key, def, max, label) => ({
+    key,
+    env: '',
+    default: def,
+    ...rangedInt(1, max),
+    message: `${key} must be a whole number from 1 to ${max} (${label})`
+});
+
 const REGISTRY = [
     {
         key: 'maxLimit',
@@ -25,7 +43,10 @@ const REGISTRY = [
         parseFile: (v) => (typeof v === 'number' ? parseNonNegativeInt(v) : undefined),
         parse: parseNonNegativeInt,
         message: 'maxLimit must be a whole number of 0 or more (0 = no cap)'
-    }
+    },
+    publicSetting('publicPerMinute', 5, 100000, 'public sends per minute'),
+    publicSetting('publicPerDay', 100, 100000, 'public sends per day'),
+    publicSetting('publicMaxRecords', 10000, 10000000, 'public record cap')
 ];
 
 const FILE_REL = path.join('_sys', 'settings.json');

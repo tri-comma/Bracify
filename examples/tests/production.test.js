@@ -78,9 +78,15 @@ describe('bracify-books in production mode with an admin password', () => {
     });
 
     test('the public review form works anonymously; changing a review anonymously is refused', async () => {
-        const home = new JSDOM(await (await get('/book.html?id=1')).text()).window.document;
+        const bookHtml = await (await get('/book.html?id=1')).text();
+        const home = new JSDOM(bookHtml).window.document;
         assert.ok(home.body.textContent.includes('Log in'), 'anonymous header shows Log in');
-        const created = await post('/_sys/data/reviews.json', { book_id: '1', reviewer: 'Anon Reader', rating: '4', comment: 'ok', 'data-t-redirect': '/book.html?id=1&saved=1' });
+        // Spam protection (#124): the public form carries a signed time stamp (data-t-ts) that must be at least 2 s old
+        const ts = h.tsFromHtml(bookHtml);
+        assert.ok(ts, 'the public review form has a data-t-ts token');
+        assert.ok(home.querySelector('form[action="/_sys/data/reviews.json"] input[name="data-t-hp"]'), 'and a honeypot');
+        await h.sleep(h.TS_MIN_WAIT_MS);
+        const created = await post('/_sys/data/reviews.json', { book_id: '1', reviewer: 'Anon Reader', rating: '4', comment: 'ok', 'data-t-ts': ts, 'data-t-redirect': '/book.html?id=1&saved=1' });
         assert.ok(created.status >= 300 && created.status < 400, 'status ' + created.status);
         assert.ok(!/error=/.test(loc(created)), loc(created));
         assert.ok((await (await get('/book.html?id=1')).text()).includes('Anon Reader'));
