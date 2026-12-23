@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>施工事例｜有限会社 足立塗装</title>
+    <meta name="description" content="足立塗装の施工事例。横浜市内・市外の戸建住宅から、マンション・ビル・施設まで、外壁・屋根塗装と防水工事の施工前後の写真をご覧いただけます。">
+    <link data-t-source="categories" href="_sys/data/categories.json">
+    <link data-t-source="works" href="_sys/data/works.json?published=true&category_id={?category_id}&_sort=sort&_order=desc&_limit=12&_offset={?_offset}&_fields=id,ward,building,customer,summary,category_id,before,after">
+    <link data-t-source="all" href="_sys/data/works.json?published=true&_fields=id">
+    <link data-t-source="c1" href="_sys/data/works.json?published=true&category_id=1&_fields=id">
+    <link data-t-source="c2" href="_sys/data/works.json?published=true&category_id=2&_fields=id">
+    <link data-t-source="c3" href="_sys/data/works.json?published=true&category_id=3&_fields=id">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/works/81-1.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">Works</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>施工事例</h1>
+                <p>横浜を中心に手がけてきた工事の一部をご紹介します。写真にカーソルを合わせると施工前の様子に切り替わります。各事例のページでは、施工前後の写真を並べて比べられます。</p>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>施工事例</li></ol></nav>
+        <h2 class="sr-only">施工事例の一覧</h2>
+
+        <section class="section">
+            <div class="wrap">
+                <nav class="tabs" aria-label="お客様の種類で絞り込む">
+                    <a class="tab is-active" data-t-if="!_sys.query.category_id" href="works.html" aria-current="page">すべて <span class="count">{all._length}</span></a>
+                    <a class="tab" data-t-if="_sys.query.category_id" href="works.html">すべて <span class="count">{all._length}</span></a>
+
+                    <a class="tab is-active" data-t-if="_sys.query.category_id=1" href="works.html?category_id=1" aria-current="page">市内・戸建て <span class="count">{c1._length}</span></a>
+                    <a class="tab" data-t-if="_sys.query.category_id:ne=1" href="works.html?category_id=1">市内・戸建て <span class="count">{c1._length}</span></a>
+
+                    <a class="tab is-active" data-t-if="_sys.query.category_id=2" href="works.html?category_id=2" aria-current="page">市外・戸建て <span class="count">{c2._length}</span></a>
+                    <a class="tab" data-t-if="_sys.query.category_id:ne=2" href="works.html?category_id=2">市外・戸建て <span class="count">{c2._length}</span></a>
+
+                    <a class="tab is-active" data-t-if="_sys.query.category_id=3" href="works.html?category_id=3" aria-current="page">オーナー様・法人様 <span class="count">{c3._length}</span></a>
+                    <a class="tab" data-t-if="_sys.query.category_id:ne=3" href="works.html?category_id=3">オーナー様・法人様 <span class="count">{c3._length}</span></a>
+                </nav>
+
+                <div class="result-line">
+                    <span><b>{works._total}</b>件の施工事例</span>
+                    <span>{_sys.query._offset / 12 + 1} ページ目を表示中</span>
+                </div>
+
+                <p class="alert" data-t-if="!works._length">該当する施工事例はまだありません。</p>
+
+                <div class="works-grid">
+                    <a class="work-card reveal" data-t-list="works" href="work.html?id={works.id}">
+                        <div class="ph">
+                            <span class="ba-badge" aria-hidden="true"><span class="a">AFTER</span><span class="b">BEFORE</span></span>
+                            <img class="after" src="{works.after.url}" alt="{works.ward} {works.building} {works.summary}（施工後）" loading="lazy">
+                            <img class="before" src="{works.before.url}" alt="" loading="lazy">
+                        </div>
+                        <div class="meta"><span class="chip c{works.category_id}">{works.category.name}</span><span>{works.ward}</span></div>
+                        <h3>{works.ward}・{works.building}　<span class="nowrap">{works.customer}</span></h3>
+                        <p class="sum">{works.summary}</p>
+                    </a>
+                </div>
+
+                <nav class="pager" aria-label="ページ送り">
+                    <a data-t-if="_sys.query._offset:gt=0" href="works.html?category_id={_sys.query.category_id}&_offset={_sys.query._offset - 12}">&larr; 前へ</a>
+                    <span class="now">PAGE {_sys.query._offset / 12 + 1}</span>
+                    <a data-t-if="works._total:gt={_sys.query._offset + 12}" href="works.html?category_id={_sys.query.category_id}&_offset={_sys.query._offset + 12}">次へ &rarr;</a>
+                </nav>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

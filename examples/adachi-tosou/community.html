@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>地域貢献｜有限会社 足立塗装</title>
+    <meta name="description" content="足立塗装の地域への取り組み。港南台第一中学校の職業体験の受け入れなど、地域とともに歩む活動をご紹介します。">
+    <link data-t-source="activities" href="_sys/data/activities.json?published=true&_sort=sort&_order=desc">
+    <link data-t-source="aphotos" href="_sys/data/activity_photos.json?_sort=sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/community.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">Community</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>地域への貢献</h1>
+                <p>私たちを育ててくれた港南台の街に、仕事を通じて恩返しを。足立塗装の地域での活動をご紹介します。</p>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>地域貢献</li></ol></nav>
+
+        <article class="section activity" data-t-list="activities" id="activity-{activities.id}">
+            <div class="wrap">
+                <div class="feature">
+                    <div class="feature-media reveal"><img src="{activities.cover.url}" alt="{activities.title}" loading="lazy"></div>
+                    <div class="feature-text reveal">
+                        <span class="eyebrow">{activities.subtitle}</span>
+                        <h2 class="display">{activities.title}</h2>
+                        <p class="prose mt-s">{activities.lead}</p>
+                    </div>
+                </div>
+                <div class="article-body wrap-narrow">{activities.body}</div>
+                <div class="pics mt-m">
+                    <figure class="reveal" data-t-list="aphotos" data-t-if="aphotos.activity_id={activities.id}"><img src="{aphotos.photo.url}" alt="{activities.title}の様子" loading="lazy"><figcaption data-t-if="aphotos.caption">{aphotos.caption}</figcaption></figure>
+                </div>
+            </div>
+        </article>
+
+        <section class="section-sm bg-paper">
+            <div class="wrap center">
+                <p class="h3">足立塗装では、塗装の仕事に興味をもつ仲間を募集しています。</p>
+                <a class="btn btn-outline mt-s" href="recruit.html">採用情報を見る</a>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

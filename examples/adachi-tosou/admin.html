@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>ダッシュボード | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 件数だけを知りたいデータは _limit=1&_fields=id で 1 件だけ読み、全体の件数を表示します（件数の表示は ._total） -->
+    <link data-t-source="worksAll" href="_sys/data/works.json?_limit=1&_fields=id">
+    <link data-t-source="worksPub" href="_sys/data/works.json?published=true&_limit=1&_fields=id">
+    <link data-t-source="newsAll" href="_sys/data/news.json?_limit=1&_fields=id">
+    <link data-t-source="newsLatest" href="_sys/data/news.json?_sort=date&_order=desc&_limit=3&_fields=id,date,title,published">
+    <link data-t-source="faqsAll" href="_sys/data/faqs.json?_limit=1&_fields=id">
+    <link data-t-source="jobsOpen" href="_sys/data/jobs.json?open=true&_limit=1&_fields=id">
+    <link data-t-source="contacts" href="_sys/data/contacts.json?_sort=received_at&_order=desc&_limit=5&_fields=id,company,name,kind,message,received_at">
+    <link data-t-source="entries" href="_sys/data/entries.json?_sort=received_at&_order=desc&_limit=5&_fields=id,name,job,received_at">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-dashboard" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">ダッシュボード</span>
+    <div data-t-content="actions">
+        <a class="btn" href="index.html" target="_blank" rel="noopener">サイトを見る ↗</a>
+        <a class="btn primary" href="admin-work-edit.html">＋ 施工事例を登録</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="notice info" data-t-if="_sys.query.logout">ログアウトしました。</p>
+        <p class="lead">ホームページの内容は、左のメニューから直せます。保存すると、公開中のホームページにすぐ反映されます。</p>
+
+        <div class="stats">
+            <a class="stat accent" href="admin-contacts.html">
+                <span class="stat-label">お問い合わせ</span>
+                <span class="stat-num">{contacts._total}<small>件</small></span>
+                <span class="stat-sub">受け付けた内容の合計</span>
+            </a>
+            <a class="stat accent" href="admin-entries.html">
+                <span class="stat-label">求人への応募</span>
+                <span class="stat-num">{entries._total}<small>件</small></span>
+                <span class="stat-sub">受け付けた内容の合計</span>
+            </a>
+            <a class="stat" href="admin-works.html">
+                <span class="stat-label">施工事例</span>
+                <span class="stat-num">{worksAll._total}<small>件</small></span>
+                <span class="stat-sub">うち公開中 {worksPub._total} 件</span>
+            </a>
+            <a class="stat" href="admin-news.html">
+                <span class="stat-label">お知らせ</span>
+                <span class="stat-num">{newsAll._total}<small>件</small></span>
+                <span class="stat-sub">新しい順に表示されます</span>
+            </a>
+            <a class="stat" href="admin-faqs.html">
+                <span class="stat-label">よくある質問</span>
+                <span class="stat-num">{faqsAll._total}<small>件</small></span>
+                <span class="stat-sub">4 つの分類に表示</span>
+            </a>
+            <a class="stat" href="admin-jobs.html">
+                <span class="stat-label">募集中の求人</span>
+                <span class="stat-num">{jobsOpen._total}<small>件</small></span>
+                <span class="stat-sub">求人ページに表示</span>
+            </a>
+        </div>
+
+        <div class="cols">
+            <div>
+                <section class="card">
+                    <h2>最近のお問い合わせ <a class="btn small" href="admin-contacts.html">すべて見る</a></h2>
+                    <p class="empty" data-t-if="!contacts">まだお問い合わせはありません。</p>
+                    <ul class="mini-list" data-t-if="contacts">
+                        <li data-t-list="contacts">
+                            <span>
+                                <span class="who">{contacts.name | default: '（お名前なし）'} 様</span>
+                                <span data-t-if="contacts.company">（{contacts.company}）</span>
+                                <span class="what">{contacts.kind} {contacts.message | truncate: 40}</span>
+                            </span>
+                            <time>{contacts.received_at | date: 'yyyy/mm/dd HH:MM'}</time>
+                        </li>
+                    </ul>
+                </section>
+
+                <section class="card">
+                    <h2>最近の応募 <a class="btn small" href="admin-entries.html">すべて見る</a></h2>
+                    <p class="empty" data-t-if="!entries">まだ応募はありません。</p>
+                    <ul class="mini-list" data-t-if="entries">
+                        <li data-t-list="entries">
+                            <span><span class="who">{entries.name} 様</span><span class="what">{entries.job}</span></span>
+                            <time>{entries.received_at | date: 'yyyy/mm/dd HH:MM'}</time>
+                        </li>
+                    </ul>
+                </section>
+
+                <section class="card">
+                    <h2>最近のお知らせ <a class="btn small" href="admin-news-edit.html">＋ 書く</a></h2>
+                    <ul class="mini-list">
+                        <li data-t-list="newsLatest">
+                            <span><a href="admin-news-edit.html?id={newsLatest.id}">{newsLatest.title}</a>
+                                <span class="badge off" data-t-if="!newsLatest.published">非公開</span></span>
+                            <time>{newsLatest.date | date: 'yyyy/mm/dd'}</time>
+                        </li>
+                    </ul>
+                </section>
+            </div>
+
+            <div>
+                <section class="card">
+                    <h2>よく使う操作</h2>
+                    <div class="quick">
+                        <a href="admin-work-edit.html">施工事例を登録<span>写真と工事内容を追加</span></a>
+                        <a href="admin-news-edit.html">お知らせを書く<span>トップと一覧に表示</span></a>
+                        <a href="admin-works.html">施工事例の一覧<span>公開・並び順の変更</span></a>
+                        <a href="admin-site.html">会社情報を直す<span>電話番号・営業時間など</span></a>
+                    </div>
+                </section>
+
+                <section class="card help">
+                    <h2>どこが変わる？</h2>
+                    <dl>
+                        <dt>施工事例</dt>
+                        <dd>トップページの「施工事例」と、施工事例の一覧・詳細ページ。「公開する」を外すと表示されません。「おすすめにする」を付けると、おすすめの事例として目立つ場所に表示されます。</dd>
+                        <dt>お知らせ</dt>
+                        <dd>トップページの「お知らせ」と、お知らせの一覧・記事ページ。日付の新しい順に並びます。</dd>
+                        <dt>よくある質問</dt>
+                        <dd>よくある質問のページ。分類ごとに、並び順の小さい順に並びます。</dd>
+                        <dt>求人情報</dt>
+                        <dd>採用情報のページの募集要項。「募集中」を外すと表示されません。</dd>
+                        <dt>会社情報</dt>
+                        <dd>すべてのページの上と下（電話番号・営業時間・LINE など）と、会社概要のページ。</dd>
+                        <dt>お問い合わせ・応募</dt>
+                        <dd>ホームページのフォームから届いた内容です。ここでは確認と削除ができます（公開はされません）。</dd>
+                    </dl>
+                </section>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>

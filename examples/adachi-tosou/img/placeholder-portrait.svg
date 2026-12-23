@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" role="img" aria-label="仮の画像（代表写真）">
+  <rect width="600" height="800" fill="#e9e5dc"/>
+  <circle cx="300" cy="300" r="120" fill="#cfc8ba"/>
+  <path d="M90 800c0-140 94-250 210-250s210 110 210 250z" fill="#cfc8ba"/>
+  <text x="300" y="720" text-anchor="middle" font-family="sans-serif" font-size="30" letter-spacing="6" fill="#8a8273">仮の画像</text>
+</svg>

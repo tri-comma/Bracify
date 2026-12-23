@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>施工事例の登録・編集 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <link data-t-source="categories" href="_sys/data/categories.json?_fields=id,name">
+    <!-- 編集するとき（?id= があるとき）の事例。?id= が無ければ何も読みません -->
+    <link data-t-source="rec" href="_sys/data/works.json?id={?id}&_limit=1">
+    <!-- 新しく登録するときの並び順の初期値（今いちばん大きい並び順 + 1）に使います -->
+    <link data-t-source="latest" href="_sys/data/works.json?_sort=sort&_order=desc&_limit=1&_fields=id,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-works" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title"><span data-t-if="!_sys.query.id">施工事例の新規登録</span><span data-t-if="_sys.query.id">施工事例の編集</span></span>
+    <div data-t-content="actions">
+        <a class="btn" href="admin-works.html">← 一覧へ戻る</a>
+        <a class="btn" data-t-if="rec.id" href="admin-work-photos.html?work_id={rec.id}">詳細写真の管理</a>
+        <a class="btn" data-t-if="rec.id" href="work.html?id={rec.id}" target="_blank" rel="noopener">公開ページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="notice warn" data-t-if="_sys.query.id !rec.id">この施工事例は見つかりませんでした（削除された可能性があります）。<a href="admin-works.html">一覧へ戻る</a></p>
+
+        <!-- 編集: ?_method=PUT で、送った項目だけを書き換えます。写真の欄を空のまま保存すると、今の写真が残ります -->
+        <form class="card" data-t-if="_sys.query.id rec.id" data-t-scope="rec" method="POST" action="/_sys/data/works.json?_method=PUT" enctype="multipart/form-data" data-t-redirect="admin-works.html?saved=1">
+            <input type="hidden" name="id">
+                <h2 class="form-section">基本情報</h2>
+                <div class="form-grid">
+                    <div class="field wide">
+                        <div class="lab"><label for="title">タイトル</label><span class="req">必須</span></div>
+                        <input type="text" id="title" name="title" required maxlength="200" aria-describedby="title-hint">
+                        <span class="hint" id="title-hint">一覧や詳細ページの見出しになります。例: 横浜市栄区 戸建 外壁・屋根塗装（M様邸）</span>
+                        <p class="field-error" data-t-if="_sys.errors.title">{_sys.errors.title}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="category_id">分類</label><span class="req">必須</span></div>
+                        <select id="category_id" name="category_id" required>
+                            <option value="">選んでください</option>
+                            <option data-t-list="categories" value="{categories.id}">{categories.name}</option>
+                        </select>
+                        <p class="field-error" data-t-if="_sys.errors.category_id">{_sys.errors.category_id}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="summary">工事の概要</label><span class="req">必須</span></div>
+                        <input type="text" id="summary" name="summary" required maxlength="200" aria-describedby="summary-hint">
+                        <span class="hint" id="summary-hint">一覧のカードに表示される短い説明です。例: 外壁・屋根塗装</span>
+                        <p class="field-error" data-t-if="_sys.errors.summary">{_sys.errors.summary}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="city">市区町村</label><span class="opt">任意</span></div>
+                        <input type="text" id="city" name="city" aria-describedby="city-hint">
+                        <span class="hint" id="city-hint">例: 横浜市栄区</span>
+                        <p class="field-error" data-t-if="_sys.errors.city">{_sys.errors.city}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="ward">地域（区・市の名前）</label><span class="req">必須</span></div>
+                        <input type="text" id="ward" name="ward" required aria-describedby="ward-hint">
+                        <span class="hint" id="ward-hint">一覧のカードに表示されます。例: 栄区</span>
+                        <p class="field-error" data-t-if="_sys.errors.ward">{_sys.errors.ward}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="building">建物の種類</label><span class="opt">任意</span></div>
+                        <input type="text" id="building" name="building" aria-describedby="building-hint">
+                        <span class="hint" id="building-hint">例: 戸建、マンション、アパート</span>
+                        <p class="field-error" data-t-if="_sys.errors.building">{_sys.errors.building}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="customer">お客様名</label><span class="opt">任意</span></div>
+                        <input type="text" id="customer" name="customer" aria-describedby="customer-hint">
+                        <span class="hint" id="customer-hint">例: M様邸（個人のお名前は「様邸」の形で）</span>
+                        <p class="field-error" data-t-if="_sys.errors.customer">{_sys.errors.customer}</p>
+                    </div>
+                </div>
+                <h2 class="form-section">写真</h2>
+                <div class="images">
+                    <div class="field">
+                        <div class="lab"><label for="before">施工前の写真</label><span class="opt">任意</span></div>
+                        <div class="file-now" data-t-if="rec.before.url"><a href="{rec.before.url}" target="_blank" rel="noopener"><img src="{rec.before.url}" alt="今の施工前の写真"></a><span>今の写真<br>{rec.before.name}</span></div>
+                        <div class="file-now" data-t-if="!rec.before.url"><span>まだ写真はありません</span></div>
+                        <input type="file" id="before" name="before" accept="image/*" aria-describedby="before-hint">
+                        <span class="hint" id="before-hint">ファイルを選ばずに保存すると、今の写真がそのまま残ります。選ぶと新しい写真に差し替わります。</span>
+                        <p class="field-error" data-t-if="_sys.errors.before">{_sys.errors.before}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="after">施工後の写真</label><span class="opt">任意</span></div>
+                        <div class="file-now" data-t-if="rec.after.url"><a href="{rec.after.url}" target="_blank" rel="noopener"><img src="{rec.after.url}" alt="今の施工後の写真"></a><span>今の写真<br>{rec.after.name}</span></div>
+                        <div class="file-now" data-t-if="!rec.after.url"><span>まだ写真はありません</span></div>
+                        <input type="file" id="after" name="after" accept="image/*" aria-describedby="after-hint">
+                        <span class="hint" id="after-hint">ファイルを選ばずに保存すると、今の写真がそのまま残ります。選ぶと新しい写真に差し替わります。</span>
+                        <p class="field-error" data-t-if="_sys.errors.after">{_sys.errors.after}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="survey">アンケートの画像</label><span class="opt">任意</span></div>
+                        <div class="file-now" data-t-if="rec.survey.url"><a href="{rec.survey.url}" target="_blank" rel="noopener"><img src="{rec.survey.url}" alt="今のアンケートの画像"></a><span>今の写真<br>{rec.survey.name}</span></div>
+                        <div class="file-now" data-t-if="!rec.survey.url"><span>まだ写真はありません</span></div>
+                        <input type="file" id="survey" name="survey" accept="image/*" aria-describedby="survey-hint">
+                        <span class="hint" id="survey-hint">ファイルを選ばずに保存すると、今の写真がそのまま残ります。選ぶと新しい写真に差し替わります。</span>
+                        <p class="field-error" data-t-if="_sys.errors.survey">{_sys.errors.survey}</p>
+                    </div>
+                </div>
+                <h2 class="form-section">工事の内容</h2>
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="scope">施工箇所</label><span class="opt">任意</span></div>
+                        <input type="text" id="scope" name="scope" aria-describedby="scope-hint">
+                        <span class="hint" id="scope-hint">例: 外壁・屋根・付帯部</span>
+                        <p class="field-error" data-t-if="_sys.errors.scope">{_sys.errors.scope}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="period">工期</label><span class="opt">任意</span></div>
+                        <input type="text" id="period" name="period" aria-describedby="period-hint">
+                        <span class="hint" id="period-hint">例: 約2週間</span>
+                        <p class="field-error" data-t-if="_sys.errors.period">{_sys.errors.period}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="spec">仕様（使った塗料など）</label><span class="opt">任意</span></div>
+                        <textarea id="spec" name="spec" rows="5" aria-describedby="spec-hint"></textarea>
+                        <span class="hint" id="spec-hint">1 行に 1 つずつ書けます。改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.spec">{_sys.errors.spec}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="other_work">その他の工事</label><span class="opt">任意</span></div>
+                        <textarea id="other_work" name="other_work" rows="4" aria-describedby="other_work-hint"></textarea>
+                        <span class="hint" id="other_work-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.other_work">{_sys.errors.other_work}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="notes">備考・コメント</label><span class="opt">任意</span></div>
+                        <textarea id="notes" name="notes" rows="4" aria-describedby="notes-hint"></textarea>
+                        <span class="hint" id="notes-hint">お客様の声や工事のポイントなど。</span>
+                        <p class="field-error" data-t-if="_sys.errors.notes">{_sys.errors.notes}</p>
+                    </div>
+                </div>
+                <h2 class="form-section">表示の設定</h2>
+                <div class="form-grid">
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="published" value="true"><span><strong>公開する</strong><span>外すと、ホームページに表示されません（下書きとして残ります）。</span></span></label>
+                        <label class="check"><input type="checkbox" name="featured" value="true"><span><strong>おすすめにする</strong><span>おすすめの事例として目立つ場所に表示されます。</span></span></label>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">数字が大きいほど上（新しい事例）に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">変更を保存する</button>
+                <a class="btn" href="admin-works.html">キャンセル</a>
+            </div>
+        </form>
+
+        <!-- 新規登録: ?id= が無いとき -->
+        <form class="card" data-t-if="!_sys.query.id" method="POST" action="/_sys/data/works.json" enctype="multipart/form-data" data-t-redirect="admin-works.html?saved=1">
+                <h2 class="form-section">基本情報</h2>
+                <div class="form-grid">
+                    <div class="field wide">
+                        <div class="lab"><label for="title">タイトル</label><span class="req">必須</span></div>
+                        <input type="text" id="title" name="title" required maxlength="200" aria-describedby="title-hint">
+                        <span class="hint" id="title-hint">一覧や詳細ページの見出しになります。例: 横浜市栄区 戸建 外壁・屋根塗装（M様邸）</span>
+                        <p class="field-error" data-t-if="_sys.errors.title">{_sys.errors.title}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="category_id">分類</label><span class="req">必須</span></div>
+                        <select id="category_id" name="category_id" required>
+                            <option value="">選んでください</option>
+                            <option data-t-list="categories" value="{categories.id}">{categories.name}</option>
+                        </select>
+                        <p class="field-error" data-t-if="_sys.errors.category_id">{_sys.errors.category_id}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="summary">工事の概要</label><span class="req">必須</span></div>
+                        <input type="text" id="summary" name="summary" required maxlength="200" aria-describedby="summary-hint">
+                        <span class="hint" id="summary-hint">一覧のカードに表示される短い説明です。例: 外壁・屋根塗装</span>
+                        <p class="field-error" data-t-if="_sys.errors.summary">{_sys.errors.summary}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="city">市区町村</label><span class="opt">任意</span></div>
+                        <input type="text" id="city" name="city" aria-describedby="city-hint">
+                        <span class="hint" id="city-hint">例: 横浜市栄区</span>
+                        <p class="field-error" data-t-if="_sys.errors.city">{_sys.errors.city}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="ward">地域（区・市の名前）</label><span class="req">必須</span></div>
+                        <input type="text" id="ward" name="ward" required aria-describedby="ward-hint">
+                        <span class="hint" id="ward-hint">一覧のカードに表示されます。例: 栄区</span>
+                        <p class="field-error" data-t-if="_sys.errors.ward">{_sys.errors.ward}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="building">建物の種類</label><span class="opt">任意</span></div>
+                        <input type="text" id="building" name="building" aria-describedby="building-hint">
+                        <span class="hint" id="building-hint">例: 戸建、マンション、アパート</span>
+                        <p class="field-error" data-t-if="_sys.errors.building">{_sys.errors.building}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="customer">お客様名</label><span class="opt">任意</span></div>
+                        <input type="text" id="customer" name="customer" aria-describedby="customer-hint">
+                        <span class="hint" id="customer-hint">例: M様邸（個人のお名前は「様邸」の形で）</span>
+                        <p class="field-error" data-t-if="_sys.errors.customer">{_sys.errors.customer}</p>
+                    </div>
+                </div>
+                <h2 class="form-section">写真</h2>
+                <div class="images">
+                    <div class="field">
+                        <div class="lab"><label for="before">施工前の写真</label><span class="req">必須</span></div>
+                        <input type="file" id="before" name="before" accept="image/*" required aria-describedby="before-hint">
+                        <span class="hint" id="before-hint">スマートフォンで撮った写真をそのまま選べます（20MB まで）。</span>
+                        <p class="field-error" data-t-if="_sys.errors.before">{_sys.errors.before}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="after">施工後の写真</label><span class="req">必須</span></div>
+                        <input type="file" id="after" name="after" accept="image/*" required aria-describedby="after-hint">
+                        <span class="hint" id="after-hint">一覧のサムネイルにも使われます（20MB まで）。</span>
+                        <p class="field-error" data-t-if="_sys.errors.after">{_sys.errors.after}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="survey">アンケートの画像</label><span class="opt">任意</span></div>
+                        <input type="file" id="survey" name="survey" accept="image/*" aria-describedby="survey-hint">
+                        <span class="hint" id="survey-hint">お客様アンケートの画像があれば選んでください。</span>
+                        <p class="field-error" data-t-if="_sys.errors.survey">{_sys.errors.survey}</p>
+                    </div>
+                </div>
+                <h2 class="form-section">工事の内容</h2>
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="scope">施工箇所</label><span class="opt">任意</span></div>
+                        <input type="text" id="scope" name="scope" aria-describedby="scope-hint">
+                        <span class="hint" id="scope-hint">例: 外壁・屋根・付帯部</span>
+                        <p class="field-error" data-t-if="_sys.errors.scope">{_sys.errors.scope}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="period">工期</label><span class="opt">任意</span></div>
+                        <input type="text" id="period" name="period" aria-describedby="period-hint">
+                        <span class="hint" id="period-hint">例: 約2週間</span>
+                        <p class="field-error" data-t-if="_sys.errors.period">{_sys.errors.period}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="spec">仕様（使った塗料など）</label><span class="opt">任意</span></div>
+                        <textarea id="spec" name="spec" rows="5" aria-describedby="spec-hint"></textarea>
+                        <span class="hint" id="spec-hint">1 行に 1 つずつ書けます。改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.spec">{_sys.errors.spec}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="other_work">その他の工事</label><span class="opt">任意</span></div>
+                        <textarea id="other_work" name="other_work" rows="4" aria-describedby="other_work-hint"></textarea>
+                        <span class="hint" id="other_work-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.other_work">{_sys.errors.other_work}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="notes">備考・コメント</label><span class="opt">任意</span></div>
+                        <textarea id="notes" name="notes" rows="4" aria-describedby="notes-hint"></textarea>
+                        <span class="hint" id="notes-hint">お客様の声や工事のポイントなど。</span>
+                        <p class="field-error" data-t-if="_sys.errors.notes">{_sys.errors.notes}</p>
+                    </div>
+                </div>
+                <h2 class="form-section">表示の設定</h2>
+                <div class="form-grid">
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="published" value="true" checked><span><strong>公開する</strong><span>外すと、ホームページに表示されません（下書きとして残ります）。</span></span></label>
+                        <label class="check"><input type="checkbox" name="featured" value="true"><span><strong>おすすめにする</strong><span>おすすめの事例として目立つ場所に表示されます。</span></span></label>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required value="{latest.sort + 1}" aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">数字が大きいほど上（新しい事例）に表示されます。新しく登録するときは、いちばん上になる数字が入っています。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">登録する</button>
+                <a class="btn" href="admin-works.html">キャンセル</a>
+            </div>
+        </form>
+    </div>
+</body>
+
+</html>

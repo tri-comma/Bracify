@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>お問い合わせ・無料お見積り｜有限会社 足立塗装</title>
+    <meta name="description" content="外壁・屋根塗装、防水工事のご相談・無料お見積りはこちら。フォーム、LINE、お電話で受け付けています。横浜市港南区の足立塗装。">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/works/81-2.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">Contact</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>お問い合わせ・無料お見積り</h1>
+                <p>お住まいの「気になるところ」のご相談を承ります。現地調査・お見積りは無料です。</p>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>お問い合わせ</li></ol></nav>
+        <div class="wrap" data-t-if="_sys.query.error"><p class="alert mt-s" role="alert">送信できませんでした：{_sys.query.error} <a href="#form">入力欄へ戻る</a></p></div>
+
+        <section class="section-sm">
+            <div class="wrap">
+                <div class="sec-head center"><span class="eyebrow">3 ways</span><h2>3つのお問い合わせ方法</h2></div>
+                <div class="way-cards">
+                    <a href="#form">
+                        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+                        <b>フォームから</b><small>24時間受付・写真も添付できます</small>
+                    </a>
+                    <a href="#line">
+                        <span class="ic"><svg viewBox="0 0 24 24" fill="#06c755" aria-hidden="true"><path d="M12 3C6.5 3 2 6.6 2 11c0 3.9 3.5 7.2 8.3 7.9.3.1.8.2.9.5.1.3.1.7 0 1l-.1.9c0 .3-.2 1 .9.5s6-3.5 8.2-6C21.4 14.2 22 12.7 22 11c0-4.4-4.5-8-10-8Z"/></svg></span>
+                        <b>LINEから</b><small>写真を送るだけで概算見積り</small>
+                    </a>
+                    <a href="tel:{site.tel}">
+                        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg></span>
+                        <b>お電話から</b><span class="tel">{site.tel}</span><small>受付 {site.hours}（{site.holidays}を除く）</small>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section class="section bg-paper" id="form">
+            <div class="wrap-narrow">
+                <div class="sec-head center">
+                    <span class="en">Contact form</span>
+                    <h2>お問い合わせフォーム</h2>
+                    <p class="lead">必要事項をご入力のうえ、送信してください。自動返信メールの後、担当者よりご連絡いたします。<br>携帯電話のメールアドレスの場合、「adachi-tosou.co.jp」からのメールを受信できるよう設定をお願いします。</p>
+                </div>
+                <p class="alert" data-t-if="_sys.query.error" id="form-error">{_sys.query.error}</p>
+                <form class="form" method="POST" action="/_sys/data/contacts.json" enctype="multipart/form-data" data-t-access="public" data-t-notify data-t-autoreply data-t-redirect="contact-thanks.html">
+                    <fieldset class="field">
+                        <legend class="label is-req">ご相談の内容</legend>
+                        <div>
+                            <div class="radios">
+                                <label><input type="radio" name="kind" value="外壁・屋根塗装" required> 外壁・屋根塗装</label>
+                                <label><input type="radio" name="kind" value="防水工事・雨漏り"> 防水工事・雨漏り</label>
+                                <label><input type="radio" name="kind" value="タイル補修（YT工法）"> タイル補修（YT工法）</label>
+                                <label><input type="radio" name="kind" value="ドローン点検・建物診断"> ドローン点検・建物診断</label>
+                                <label><input type="radio" name="kind" value="その他"> その他</label>
+                            </div>
+                            <p class="err" data-t-if="_sys.errors.kind">{_sys.errors.kind}</p>
+                        </fieldset>
+                    </div>
+                    <div class="field">
+                        <label for="c-company" class="is-opt">会社名</label>
+                        <div><input id="c-company" type="text" name="company" maxlength="100" autocomplete="organization" placeholder="個人の方は空欄で結構です"></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-name" class="is-req">お名前</label>
+                        <div><input id="c-name" type="text" name="name" required maxlength="50" autocomplete="name" placeholder="例）港南 花子"><p class="err" data-t-if="_sys.errors.name">{_sys.errors.name}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-email" class="is-req">メールアドレス</label>
+                        <div><input id="c-email" type="email" name="email" required maxlength="200" autocomplete="email" placeholder="例）info@example.com"><p class="err" data-t-if="_sys.errors.email">{_sys.errors.email}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-tel" class="is-req">電話番号</label>
+                        <div><input id="c-tel" type="tel" name="tel" required pattern="[0-9\-]{10,13}" autocomplete="tel" placeholder="例）045-123-4567" data-t-message="電話番号は半角数字とハイフンで入力してください。"><p class="err" data-t-if="_sys.errors.tel">{_sys.errors.tel}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-postal" class="is-opt">郵便番号</label>
+                        <div><input id="c-postal" class="input-short" type="text" name="postal" pattern="[0-9]{3}-?[0-9]{4}" inputmode="numeric" autocomplete="postal-code" placeholder="例）234-0054" data-t-message="郵便番号は7桁の数字で入力してください。"><p class="err" data-t-if="_sys.errors.postal">{_sys.errors.postal}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-address" class="is-opt">ご住所（工事場所）</label>
+                        <div><input id="c-address" type="text" name="address" maxlength="200" autocomplete="street-address" placeholder="例）横浜市港南区港南台2-23-6 ○○マンション101"></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-message" class="is-req">ご相談内容</label>
+                        <div><textarea id="c-message" name="message" required maxlength="4000" placeholder="例）築15年の戸建てです。外壁のひび割れが気になるので、点検とお見積りをお願いします。"></textarea><p class="err" data-t-if="_sys.errors.message">{_sys.errors.message}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="c-photo1" class="is-opt">写真・図面</label>
+                        <div>
+                            <input id="c-photo1" type="file" name="photo1" accept="image/*,.pdf">
+                            <input class="mt-s" id="c-photo2" type="file" name="photo2" accept="image/*,.pdf" aria-label="写真・図面（2枚目）">
+                            <p class="hint">建物の外観や気になる箇所の写真、図面（画像またはPDF）を2点まで添付できます。</p>
+                            <p class="err" data-t-if="_sys.errors.photo1">{_sys.errors.photo1}</p>
+                            <p class="err" data-t-if="_sys.errors.photo2">{_sys.errors.photo2}</p>
+                        </div>
+                    </div>
+                    <p class="center muted">※塗装工事に関するご相談・ご依頼のためのフォームです。営業・売り込みのご連絡はご遠慮ください。</p>
+                    <label class="consent"><input type="checkbox" name="consent" value="同意する" required> <span><a href="privacy.html" target="_blank">プライバシーポリシー</a>に同意する</span></label>
+                    <div class="form-actions"><button class="btn btn-red" type="submit">この内容で送信する</button></div>
+                </form>
+            </div>
+        </section>
+
+        <section class="section" id="line">
+            <div class="wrap">
+                <div class="sec-head center">
+                    <span class="en">LINE</span>
+                    <h2>LINEで簡単お見積り</h2>
+                    <p class="lead">建物の外観写真や図面を送るだけで、概算のお見積りをご確認いただけます。24時間以内に、状態の確認や概算見積りをご返信します。</p>
+                </div>
+                <ol class="line-steps">
+                    <li class="reveal"><span class="k">STEP 1</span><h3>LINEをインストール</h3><p>スマートフォン（iPhone・Android）のほか、パソコンでもご利用いただけます。インストール済みの方はSTEP 2へ。</p></li>
+                    <li class="reveal"><span class="k">STEP 2</span><h3>足立塗装を友だちに追加</h3><p>QRコードを読み取るか、LINE IDで検索してください。<br>LINE ID：<b>{site.line_id}</b></p><img src="img/line_qr.webp" alt="足立塗装 LINE公式アカウントのQRコード" loading="lazy" width="160" height="160"></li>
+                    <li class="reveal"><span class="k">STEP 3</span><h3>写真を撮って送信</h3><p>建物の外観写真と、ご検討の内容（雨漏りを見てほしい、外壁のひび割れを直したい等）をお送りください。内容により、築年数や建坪、屋根材などをお伺いすることがあります。</p></li>
+                </ol>
+                <p class="center mt-m"><a class="btn btn-line" href="{site.line_url}" target="_blank" rel="noopener">LINEで友だち追加する</a></p>
+            </div>
+        </section>
+    </div>
+    <div data-t-content="cta"></div>
+</body>
+
+</html>

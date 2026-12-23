@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>ログイン | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <script src="bracify.js"></script>
+</head>
+
+<!-- 管理画面のログイン画面です（この画面は誰でも開けます）。
+     管理者パスワードは Bracify Studio の「Settings」→「Admin password」で決めます。 -->
+<body class="login-page">
+    <main class="login-card">
+        <div class="adm-brand">
+            <span class="adm-brand-mark" aria-hidden="true" style="color:#fff">足</span>
+            <span class="adm-brand-text"><strong>有限会社 足立塗装</strong><small>ホームページ管理画面</small></span>
+        </div>
+        <h1>ログイン</h1>
+        <p class="hint" style="margin:0 0 18px">管理者のパスワードを入れてください。</p>
+
+        <p class="notice ok" role="status" data-t-if="_sys.user.role">ログインしています。<a href="admin.html">管理画面へ</a></p>
+        <p class="notice info" role="status" data-t-if="_sys.query.logout">ログアウトしました。</p>
+        <p class="notice info" data-t-if="_sys.query.next">このページを開くには、ログインが必要です。</p>
+        <p class="notice err" role="alert" data-t-if="_sys.query.error">{_sys.query.error}</p>
+
+        <!-- 正しければ next（ログインが必要なページから来たときの元のページ）、なければ admin.html へ移動します -->
+        <form method="POST" action="/_sys/auth/login" data-t-redirect="/admin.html">
+            <input type="hidden" name="next" value="{_sys.query.next}">
+            <div class="field">
+                <label for="password">パスワード</label>
+                <input type="password" id="password" name="password" required autocomplete="current-password" autofocus>
+            </div>
+            <button type="submit" class="btn primary big">ログイン</button>
+        </form>
+        <p class="login-back"><a href="index.html">← ホームページへ戻る</a></p>
+    </main>
+</body>
+
+</html>

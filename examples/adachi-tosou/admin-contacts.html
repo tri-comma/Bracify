@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>お問い合わせ | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 受け付けた新しい順（received_at の降順）に 50 件ずつ。?_offset= でページを送ります -->
+    <link data-t-source="contacts" href="_sys/data/contacts.json?_sort=received_at&_order=desc&_limit=50&_offset={?_offset}">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-contacts" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">お問い合わせ</span>
+    <div data-t-content="actions">
+        <a class="btn" href="contact.html" target="_blank" rel="noopener">フォームのページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">ホームページのお問い合わせフォームから届いた内容です（新しい順）。ここに表示される内容は公開されません。対応が終わったものは削除できます。</p>
+        <section class="card flush">
+            <p class="empty" data-t-if="!contacts">まだ届いていません。</p>
+            <div data-t-if="contacts">
+                <article class="msg" data-t-list="contacts">
+                    <div class="msg-head">
+                        <h3>{contacts.name} 様 <span class="badge cat" data-t-if="contacts.kind">{contacts.kind}</span></h3>
+                        <time datetime="{contacts.received_at}">受付 {contacts.received_at | date: 'yyyy/mm/dd HH:MM'}</time>
+                        <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>この内容を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/contacts.json?id={contacts.id}&_method=DELETE" data-t-redirect="admin-contacts.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                    </div>
+                    <dl>
+                        <dt data-t-if="contacts.company">会社名</dt>
+                        <dd data-t-if="contacts.company">{contacts.company}</dd>
+                        <dt data-t-if="contacts.name">お名前</dt>
+                        <dd data-t-if="contacts.name">{contacts.name}</dd>
+                        <dt data-t-if="contacts.email">メールアドレス</dt>
+                        <dd data-t-if="contacts.email"><a href="mailto:{contacts.email}">{contacts.email}</a></dd>
+                        <dt data-t-if="contacts.tel">電話番号</dt>
+                        <dd data-t-if="contacts.tel"><a href="tel:{contacts.tel}">{contacts.tel}</a></dd>
+                        <dt data-t-if="contacts.postal">郵便番号</dt>
+                        <dd data-t-if="contacts.postal">{contacts.postal}</dd>
+                        <dt data-t-if="contacts.address">住所</dt>
+                        <dd data-t-if="contacts.address">{contacts.address}</dd>
+                        <dt data-t-if="contacts.kind">ご相談の種類</dt>
+                        <dd data-t-if="contacts.kind">{contacts.kind}</dd>
+                        <dt data-t-if="contacts.message">お問い合わせ内容</dt>
+                        <dd data-t-if="contacts.message">{contacts.message}</dd>
+                        <dt data-t-if="contacts.consent">個人情報の取り扱い</dt>
+                        <dd data-t-if="contacts.consent">同意済み</dd>
+                        <dt data-t-if="contacts.photo1.url">添付写真</dt>
+                        <dd data-t-if="contacts.photo1.url">
+                            <div class="msg-photos">
+                                <a data-t-if="contacts.photo1.url" href="{contacts.photo1.url}" target="_blank" rel="noopener" title="{contacts.photo1.name}"><img src="{contacts.photo1.url}" alt="添付写真 {contacts.photo1.name}" loading="lazy"></a>
+                                <a data-t-if="contacts.photo2.url" href="{contacts.photo2.url}" target="_blank" rel="noopener" title="{contacts.photo2.name}"><img src="{contacts.photo2.url}" alt="添付写真 {contacts.photo2.name}" loading="lazy"></a>
+                            </div>
+                        </dd>
+                        <dt data-t-if="!contacts.photo1.url contacts.photo2.url">添付写真</dt>
+                        <dd data-t-if="!contacts.photo1.url contacts.photo2.url">
+                            <div class="msg-photos">
+                                <a data-t-if="contacts.photo1.url" href="{contacts.photo1.url}" target="_blank" rel="noopener" title="{contacts.photo1.name}"><img src="{contacts.photo1.url}" alt="添付写真 {contacts.photo1.name}" loading="lazy"></a>
+                                <a data-t-if="contacts.photo2.url" href="{contacts.photo2.url}" target="_blank" rel="noopener" title="{contacts.photo2.name}"><img src="{contacts.photo2.url}" alt="添付写真 {contacts.photo2.name}" loading="lazy"></a>
+                            </div>
+                        </dd>
+                    </dl>
+                </article>
+            </div>
+            <div class="pager" data-t-if="contacts">
+                <span>全 {contacts._total} 件</span>
+                <span class="pager-links">
+                    <a class="btn small" data-t-if="_sys.query._offset:gt=0" href="admin-contacts.html?_offset={_sys.query._offset - 50}">← 新しい 50 件</a>
+                    <a class="btn small" data-t-if="contacts._total:gt={_sys.query._offset + 50}" href="admin-contacts.html?_offset={_sys.query._offset + 50}">古い 50 件 →</a>
+                </span>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>入力内容の確認｜Webエントリー｜有限会社 足立塗装</title>
+    <meta name="robots" content="noindex">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="section">
+            <div class="wrap-narrow">
+                <div class="sec-head center"><span class="en">Confirm</span><h1>入力内容の確認</h1></div>
+                <ol class="steps"><li><span>1</span>入力</li><li class="on"><span>2</span>確認</li><li><span>3</span>完了</li></ol>
+                <p class="alert" data-t-if="_sys.query.error">{_sys.query.error}</p>
+                <p class="alert" data-t-if="!_sys.form.name">入力内容が見つかりませんでした。お手数ですが、<a href="recruit.html#entry">入力画面</a>からもう一度ご入力ください。</p>
+                <div data-t-if="_sys.form.name">
+                    <p class="center muted">以下の内容でよろしければ「応募する」を押してください。</p>
+                    <dl class="spec mt-m">
+                        <div><dt>希望する雇用形態</dt><dd>{_sys.form.job}</dd></div>
+                        <div><dt>お名前</dt><dd>{_sys.form.name}（{_sys.form.kana}）</dd></div>
+                        <div><dt>年齢</dt><dd>{_sys.form.age | default: '—'}</dd></div>
+                        <div><dt>電話番号</dt><dd>{_sys.form.tel}</dd></div>
+                        <div><dt>メールアドレス</dt><dd>{_sys.form.email | default: '—'}</dd></div>
+                        <div><dt>塗装の実務経験</dt><dd>{_sys.form.experience}</dd></div>
+                        <div><dt>保有資格・自己PRなど</dt><dd>{_sys.form.message | default: '—'}</dd></div>
+                    </dl>
+                    <form class="form-actions mt-m" method="POST" action="/_sys/data/entries.json?_confirm=1">
+                        <a class="btn btn-outline btn-plain" href="recruit.html#entry">修正する</a>
+                        <button class="btn btn-red" type="submit">応募する</button>
+                    </form>
+                </div>
+            </div>
+        </section>
+    </div>
+    <div data-t-content="cta"></div>
+</body>
+
+</html>

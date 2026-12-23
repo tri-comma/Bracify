@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>詳細写真の管理 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- どの施工事例の写真か（?work_id=） -->
+    <link data-t-source="work" href="_sys/data/works.json?id={?work_id}&_limit=1&_fields=id,title,published">
+    <!-- その事例の詳細写真。並び順の小さい順（ホームページと同じ順） -->
+    <link data-t-source="photos" href="_sys/data/work_photos.json?work_id={?work_id}&_sort=sort&_order=asc&_limit=300&_fields=id,photo,caption,sort">
+    <!-- 追加する写真の並び順の初期値（今いちばん大きい並び順 + 1）に使います -->
+    <link data-t-source="lastPhoto" href="_sys/data/work_photos.json?work_id={?work_id}&_sort=sort&_order=desc&_limit=1&_fields=id,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-works" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">詳細写真の管理</span>
+    <div data-t-content="actions">
+        <a class="btn" href="admin-works.html">← 施工事例の一覧</a>
+        <a class="btn" data-t-if="work.id" href="admin-work-edit.html?id={work.id}">事例の内容を編集</a>
+        <a class="btn" data-t-if="work.id" href="work.html?id={work.id}" target="_blank" rel="noopener">公開ページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="notice warn" data-t-if="!work.id">施工事例が選ばれていないか、見つかりませんでした。<a href="admin-works.html">施工事例の一覧</a>から「写真」を押してください。</p>
+
+        <div data-t-if="work.id">
+            <p class="crumb">施工事例</p>
+            <p class="lead"><strong>{work.title}</strong><br>詳細ページの下に並ぶ写真です。並び順の数字が小さいものから順に表示されます。</p>
+
+            <!-- 写真の追加 -->
+            <form class="card" method="POST" action="/_sys/data/work_photos.json" enctype="multipart/form-data" data-t-redirect="admin-work-photos.html?work_id={work.id}&saved=1">
+                <h2>写真を追加する</h2>
+                <input type="hidden" name="work_id" value="{work.id}">
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="photo">写真</label><span class="req">必須</span></div>
+                        <input type="file" id="photo" name="photo" accept="image/*" required aria-describedby="photo-hint">
+                        <span class="hint" id="photo-hint">スマートフォンで撮った写真をそのまま選べます（1 枚 20MB まで。1 回に 1 枚）。</span>
+                        <p class="field-error" data-t-if="_sys.errors.photo">{_sys.errors.photo}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="caption">説明</label><span class="opt">任意</span></div>
+                        <input type="text" id="caption" name="caption" maxlength="200" aria-describedby="caption-hint">
+                        <span class="hint" id="caption-hint">例: 高圧洗浄の様子</span>
+                        <p class="field-error" data-t-if="_sys.errors.caption">{_sys.errors.caption}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required value="{lastPhoto.sort + 1}" aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">いちばん後ろに並ぶ数字が入っています。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                </div>
+                <div class="card-foot">
+                    <button type="submit" class="btn primary">写真を追加する</button>
+                </div>
+            </form>
+
+            <section class="card">
+                <h2>登録済みの写真 <small>{photos._length} 枚</small></h2>
+                <p class="empty" data-t-if="!photos">まだ詳細写真はありません。上のフォームから追加してください。</p>
+                <div class="photo-grid" data-t-if="photos">
+                    <div class="photo" data-t-list="photos">
+                        <a data-t-if="photos.photo.url" href="{photos.photo.url}" target="_blank" rel="noopener"><img src="{photos.photo.url}" alt="{photos.caption | default: '詳細写真'}" loading="lazy"></a>
+                        <div class="photo-body">
+                            <!-- 説明と並び順の変更（この写真だけを書き換えます） -->
+                            <form method="POST" action="/_sys/data/work_photos.json?_method=PUT" data-t-redirect="admin-work-photos.html?work_id={work.id}&saved=1">
+                                <input type="hidden" name="id" value="{photos.id}">
+                                <div class="field">
+                                    <label for="caption-{photos.id}">説明</label>
+                                    <input type="text" id="caption-{photos.id}" name="caption" maxlength="200" value="{photos.caption}">
+                                </div>
+                                <div class="field">
+                                    <label for="sort-{photos.id}">並び順</label>
+                                    <input type="number" id="sort-{photos.id}" name="sort" min="0" step="1" required value="{photos.sort}">
+                                </div>
+                                <div class="photo-ops" style="margin-top:8px">
+                                    <button type="submit" class="btn small primary">保存</button>
+                                </div>
+                            </form>
+                            <details class="confirm inline">
+                                <summary class="btn small ghost-danger">この写真を削除</summary>
+                                <div class="confirm-box">
+                                    <p>この写真を削除します。元には戻せません。</p>
+                                    <form method="POST" action="/_sys/data/work_photos.json?id={photos.id}&_method=DELETE" data-t-redirect="admin-work-photos.html?work_id={work.id}&deleted=1">
+                                        <button type="submit" class="btn small danger">削除する</button>
+                                    </form>
+                                </div>
+                            </details>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card" data-t-if="photos">
+                <h2>写真をすべて削除</h2>
+                <p class="hint">施工事例そのものを削除する前に使います。この事例の詳細写真 {photos._length} 枚をまとめて削除します。</p>
+                <details class="confirm inline">
+                    <summary class="btn small ghost-danger">写真をすべて削除…</summary>
+                    <div class="confirm-box">
+                        <p>この事例の詳細写真をすべて削除します。元には戻せません。</p>
+                        <form method="POST" action="/_sys/data/work_photos.json?work_id={work.id}&_method=DELETE" data-t-redirect="admin-work-photos.html?work_id={work.id}&deleted=1">
+                            <button type="submit" class="btn small danger">すべて削除する</button>
+                        </form>
+                    </div>
+                </details>
+            </section>
+        </div>
+    </div>
+</body>
+
+</html>

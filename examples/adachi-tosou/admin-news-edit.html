@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>お知らせの登録・編集 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 編集するとき（?id= があるとき）のお知らせ。?id= が無ければ何も読みません -->
+    <link data-t-source="rec" href="_sys/data/news.json?id={?id}&_limit=1">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-news" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title"><span data-t-if="!_sys.query.id">お知らせの新規登録</span><span data-t-if="_sys.query.id">お知らせの編集</span></span>
+    <div data-t-content="actions">
+        <a class="btn" href="admin-news.html">← 一覧へ戻る</a>
+        <a class="btn" data-t-if="rec.id" href="news-item.html?id={rec.id}" target="_blank" rel="noopener">公開ページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="notice warn" data-t-if="_sys.query.id !rec.id">このお知らせは見つかりませんでした（削除された可能性があります）。<a href="admin-news.html">一覧へ戻る</a></p>
+
+        <!-- 編集: ?_method=PUT で、送った項目だけを書き換えます -->
+        <form class="card" data-t-if="_sys.query.id rec.id" data-t-scope="rec" method="POST" action="/_sys/data/news.json?_method=PUT" enctype="multipart/form-data" data-t-redirect="admin-news.html?saved=1">
+            <input type="hidden" name="id">
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="date">日付</label><span class="req">必須</span></div>
+                        <input type="date" id="date" name="date" required aria-describedby="date-hint">
+                        <span class="hint" id="date-hint">お知らせの日付です。新しい日付ほど上に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.date">{_sys.errors.date}</p>
+                    </div>
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="published" value="true"><span><strong>公開する</strong><span>外すと、ホームページに表示されません（下書きとして残ります）。</span></span></label>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="title">タイトル</label><span class="req">必須</span></div>
+                        <input type="text" id="title" name="title" required maxlength="200">
+                        <p class="field-error" data-t-if="_sys.errors.title">{_sys.errors.title}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="lead">リード文（短い紹介）</label><span class="opt">任意</span></div>
+                        <textarea id="lead" name="lead" rows="3" aria-describedby="lead-hint"></textarea>
+                        <span class="hint" id="lead-hint">一覧ページで、タイトルの下に表示される 1〜2 行の文です。</span>
+                        <p class="field-error" data-t-if="_sys.errors.lead">{_sys.errors.lead}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="body">本文</label><span class="req">必須</span></div>
+                        <textarea id="body" name="body" rows="12" required class="tall" aria-describedby="body-hint"></textarea>
+                        <span class="hint" id="body-hint">段落の間は 1 行あけてください（空の行で段落が分かれます）。</span>
+                        <p class="field-error" data-t-if="_sys.errors.body">{_sys.errors.body}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="image">画像</label><span class="opt">任意</span></div>
+                        <div class="file-now" data-t-if="rec.image.url"><a href="{rec.image.url}" target="_blank" rel="noopener"><img src="{rec.image.url}" alt="今の画像"></a><span>今の画像<br>{rec.image.name}</span></div>
+                        <div class="file-now" data-t-if="!rec.image.url"><span>まだ画像はありません</span></div>
+                        <input type="file" id="image" name="image" accept="image/*" aria-describedby="image-hint">
+                        <span class="hint" id="image-hint">ファイルを選ばずに保存すると、今の画像がそのまま残ります。選ぶと新しい画像に差し替わります。</span>
+                        <p class="field-error" data-t-if="_sys.errors.image">{_sys.errors.image}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">変更を保存する</button>
+                <a class="btn" href="admin-news.html">キャンセル</a>
+            </div>
+        </form>
+
+        <!-- 新規登録: ?id= が無いとき -->
+        <form class="card" data-t-if="!_sys.query.id" method="POST" action="/_sys/data/news.json" enctype="multipart/form-data" data-t-redirect="admin-news.html?saved=1">
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="date">日付</label><span class="req">必須</span></div>
+                        <input type="date" id="date" name="date" required aria-describedby="date-hint">
+                        <span class="hint" id="date-hint">お知らせの日付です。新しい日付ほど上に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.date">{_sys.errors.date}</p>
+                    </div>
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="published" value="true" checked><span><strong>公開する</strong><span>外すと、ホームページに表示されません（下書きとして残ります）。</span></span></label>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="title">タイトル</label><span class="req">必須</span></div>
+                        <input type="text" id="title" name="title" required maxlength="200">
+                        <p class="field-error" data-t-if="_sys.errors.title">{_sys.errors.title}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="lead">リード文（短い紹介）</label><span class="opt">任意</span></div>
+                        <textarea id="lead" name="lead" rows="3" aria-describedby="lead-hint"></textarea>
+                        <span class="hint" id="lead-hint">一覧ページで、タイトルの下に表示される 1〜2 行の文です。</span>
+                        <p class="field-error" data-t-if="_sys.errors.lead">{_sys.errors.lead}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="body">本文</label><span class="req">必須</span></div>
+                        <textarea id="body" name="body" rows="12" required class="tall" aria-describedby="body-hint"></textarea>
+                        <span class="hint" id="body-hint">段落の間は 1 行あけてください（空の行で段落が分かれます）。</span>
+                        <p class="field-error" data-t-if="_sys.errors.body">{_sys.errors.body}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="image">画像</label><span class="opt">任意</span></div>
+                        <input type="file" id="image" name="image" accept="image/*" aria-describedby="image-hint">
+                        <span class="hint" id="image-hint">画像があれば選んでください（20MB まで）。</span>
+                        <p class="field-error" data-t-if="_sys.errors.image">{_sys.errors.image}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">登録する</button>
+                <a class="btn" href="admin-news.html">キャンセル</a>
+            </div>
+        </form>
+    </div>
+</body>
+
+</html>

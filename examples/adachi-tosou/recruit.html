@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>採用情報｜塗装スタッフ募集｜有限会社 足立塗装</title>
+    <meta name="description" content="有限会社 足立塗装の採用情報。塗装技能工（正社員・準社員）を募集しています。資格取得支援・社会保険完備。横浜市港南区。">
+    <link data-t-source="jobs" href="_sys/data/jobs.json?open=true&_sort=sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/recruit-2.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">Recruit</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>採用情報</h1>
+                <p>街の景色をつくる仕事を、私たちと一緒に。足立塗装では随時スタッフを募集しています。</p>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>採用情報</li></ol></nav>
+        <div class="wrap" data-t-if="_sys.query.error"><p class="alert mt-s" role="alert">送信できませんでした：{_sys.query.error} <a href="#entry">入力欄へ戻る</a></p></div>
+
+        <section class="section">
+            <div class="wrap feature">
+                <div class="feature-media reveal"><img src="img/recruit-1.webp" alt="現場で作業する足立塗装の職人" loading="lazy"></div>
+                <div class="feature-text reveal">
+                    <span class="eyebrow">Message</span>
+                    <p class="quote mt-s">確かな技術は、<br>一生の財産になる。</p>
+                    <div class="prose mt-s">
+                        <p>足立塗装には、1級塗装技能士や建設塗装基幹技能者など、経験豊富な職人が在籍しています。現場で先輩から技術を学びながら、資格取得支援制度を使って、着実にステップアップしていくことができます。</p>
+                        <p>地域のお客様に「ありがとう」と言っていただける、誇りのもてる仕事です。経験を生かしたい方のご応募をお待ちしています。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="section bg-paper">
+            <div class="wrap">
+                <div class="sec-head"><span class="en">Requirements</span><h2><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>募集要項</h2></div>
+                <p class="alert" data-t-if="!jobs._length">現在募集中の職種はありません。</p>
+                <div class="job reveal" data-t-list="jobs">
+                    <div class="job-head"><span class="chip c1">{jobs.employment}</span><h3>{jobs.title}</h3></div>
+                    <table class="table">
+                        <tbody>
+                            <tr><th scope="row">給与</th><td>{jobs.salary}</td></tr>
+                            <tr><th scope="row">応募資格</th><td>{jobs.qualification}</td></tr>
+                            <tr><th scope="row">待遇</th><td>{jobs.benefits}</td></tr>
+                            <tr><th scope="row">勤務時間</th><td>{jobs.hours}</td></tr>
+                            <tr><th scope="row">休日</th><td>{jobs.holidays}</td></tr>
+                            <tr><th scope="row">応募方法</th><td>{jobs.apply}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <section class="section" id="entry">
+            <div class="wrap-narrow">
+                <div class="sec-head center">
+                    <span class="en">Entry</span>
+                    <h2>Webエントリー</h2>
+                    <p class="lead">お電話（<a href="tel:{site.tel}">{site.tel}</a>）でのご応募のほか、このフォームからもご応募いただけます。担当者より、面接日程などをご連絡いたします。</p>
+                </div>
+                <ol class="steps"><li class="on"><span>1</span>入力</li><li><span>2</span>確認</li><li><span>3</span>完了</li></ol>
+                <p class="alert" data-t-if="_sys.query.error">{_sys.query.error}</p>
+                <form class="form mt-s" method="POST" action="/_sys/data/entries.json" data-t-access="public" data-t-notify data-t-confirm="recruit-confirm.html" data-t-redirect="recruit-thanks.html">
+                    <fieldset class="field">
+                        <legend class="label is-req">希望する雇用形態</legend>
+                        <div>
+                            <div class="radios">
+                                <label><input type="radio" name="job" value="正社員" required> 正社員</label>
+                                <label><input type="radio" name="job" value="準社員"> 準社員</label>
+                                <label><input type="radio" name="job" value="相談して決めたい"> 相談して決めたい</label>
+                            </div>
+                            <p class="err" data-t-if="_sys.errors.job">{_sys.errors.job}</p>
+                        </fieldset>
+                    </div>
+                    <div class="field">
+                        <label for="e-name" class="is-req">お名前</label>
+                        <div><input id="e-name" type="text" name="name" required maxlength="50" autocomplete="name" placeholder="例）港南 太郎"><p class="err" data-t-if="_sys.errors.name">{_sys.errors.name}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="e-kana" class="is-req">ふりがな</label>
+                        <div><input id="e-kana" type="text" name="kana" required maxlength="50" placeholder="例）こうなん たろう"><p class="err" data-t-if="_sys.errors.kana">{_sys.errors.kana}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="e-age" class="is-opt">年齢</label>
+                        <div><input id="e-age" type="number" name="age" min="15" max="99" inputmode="numeric" class="input-short"><p class="err" data-t-if="_sys.errors.age">{_sys.errors.age}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="e-tel" class="is-req">電話番号</label>
+                        <div><input id="e-tel" type="tel" name="tel" required pattern="[0-9\-]{10,13}" autocomplete="tel" placeholder="例）090-1234-5678" data-t-message="電話番号は半角数字とハイフンで入力してください。"><p class="err" data-t-if="_sys.errors.tel">{_sys.errors.tel}</p></div>
+                    </div>
+                    <div class="field">
+                        <label for="e-email" class="is-opt">メールアドレス</label>
+                        <div><input id="e-email" type="email" name="email" maxlength="200" autocomplete="email"><p class="err" data-t-if="_sys.errors.email">{_sys.errors.email}</p></div>
+                    </div>
+                    <fieldset class="field">
+                        <legend class="label is-req">塗装の実務経験</legend>
+                        <div>
+                            <div class="radios">
+                                <label><input type="radio" name="experience" value="5年以上" required> 5年以上</label>
+                                <label><input type="radio" name="experience" value="1〜5年"> 1〜5年</label>
+                                <label><input type="radio" name="experience" value="1年未満"> 1年未満</label>
+                            </div>
+                            <p class="err" data-t-if="_sys.errors.experience">{_sys.errors.experience}</p>
+                        </fieldset>
+                    </div>
+                    <div class="field">
+                        <label for="e-message" class="is-opt">保有資格・自己PRなど</label>
+                        <div><textarea id="e-message" name="message" maxlength="2000" placeholder="保有している資格や、ご質問などがあればご記入ください。"></textarea></div>
+                    </div>
+                    <label class="consent"><input type="checkbox" name="consent" value="同意する" required> <span><a href="privacy.html" target="_blank">プライバシーポリシー</a>に同意する</span></label>
+                    <div class="form-actions"><button class="btn btn-red" type="submit">入力内容を確認する</button></div>
+                </form>
+            </div>
+        </section>
+    </div>
+    <div data-t-content="cta">
+        <section class="cta section" aria-labelledby="cta-title">
+            <div class="media"><img src="img/recruit-2.webp" alt="" loading="lazy"></div>
+            <div class="inner wrap">
+                <div>
+                    <span class="eyebrow">Entry</span>
+                    <h2 id="cta-title">まずは、話を聞きに<br>来てみませんか。</h2>
+                    <p>経験の有無は問いません。現場や会社の雰囲気を知っていただくための見学も歓迎しています。お電話でもお気軽にお問い合わせください。</p>
+                </div>
+                <div class="cta-ways">
+                    <a class="cta-way form" href="#entry">
+                        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+                        <span><small>24時間受付</small><b>応募フォームへ</b></span>
+                    </a>
+                    <a class="cta-way" href="tel:{site.tel}">
+                        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg></span>
+                        <span><small>採用担当まで　受付 {site.hours}</small><span class="tel">{site.tel}</span></span>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>会社情報 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 会社情報は 1 件だけ（id 1）のデータです -->
+    <link data-t-source="rec" href="_sys/data/site.json?id=1&_limit=1">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-site" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">会社情報</span>
+    <div data-t-content="actions">
+        <a class="btn" href="index.html" target="_blank" rel="noopener">サイトを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">電話番号や営業時間は、ホームページのすべてのページの上と下に表示されています。ここで直すと、すべてのページがまとめて変わります。</p>
+        <p class="notice warn" data-t-if="!rec.id">会社情報のデータが見つかりません。</p>
+        <!-- id 1 の会社情報を ?_method=PUT で更新します。このフォームに無い項目（会社名など）はそのまま残ります -->
+        <form class="card" data-t-if="rec.id" data-t-scope="rec" method="POST" action="/_sys/data/site.json?_method=PUT" data-t-redirect="admin-site.html?saved=1">
+            <input type="hidden" name="id">
+            <div class="form-grid">
+                    <h2 class="form-section wide">連絡先（すべてのページの上と下に表示）</h2>
+                    <div class="field">
+                        <div class="lab"><label for="tel">電話番号</label><span class="req">必須</span></div>
+                        <input type="tel" id="tel" name="tel" required aria-describedby="tel-hint">
+                        <span class="hint" id="tel-hint">例: 045-836-1556</span>
+                        <p class="field-error" data-t-if="_sys.errors.tel">{_sys.errors.tel}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="fax">FAX 番号</label><span class="opt">任意</span></div>
+                        <input type="tel" id="fax" name="fax" aria-describedby="fax-hint">
+                        <span class="hint" id="fax-hint">例: 045-836-1557</span>
+                        <p class="field-error" data-t-if="_sys.errors.fax">{_sys.errors.fax}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="hours">営業時間</label><span class="opt">任意</span></div>
+                        <input type="text" id="hours" name="hours" aria-describedby="hours-hint">
+                        <span class="hint" id="hours-hint">例: 8:00〜17:00</span>
+                        <p class="field-error" data-t-if="_sys.errors.hours">{_sys.errors.hours}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="holidays">定休日</label><span class="opt">任意</span></div>
+                        <input type="text" id="holidays" name="holidays" aria-describedby="holidays-hint">
+                        <span class="hint" id="holidays-hint">例: 日曜・祝日</span>
+                        <p class="field-error" data-t-if="_sys.errors.holidays">{_sys.errors.holidays}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="postal">郵便番号</label><span class="opt">任意</span></div>
+                        <input type="text" id="postal" name="postal" aria-describedby="postal-hint">
+                        <span class="hint" id="postal-hint">例: 234-0054（「〒」は付けません）</span>
+                        <p class="field-error" data-t-if="_sys.errors.postal">{_sys.errors.postal}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="address">住所</label><span class="opt">任意</span></div>
+                        <input type="text" id="address" name="address" aria-describedby="address-hint">
+                        <span class="hint" id="address-hint">例: 神奈川県横浜市港南区港南台2-23-6</span>
+                        <p class="field-error" data-t-if="_sys.errors.address">{_sys.errors.address}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="line_id">LINE ID</label><span class="opt">任意</span></div>
+                        <input type="text" id="line_id" name="line_id" aria-describedby="line_id-hint">
+                        <span class="hint" id="line_id-hint">例: @jen5719b</span>
+                        <p class="field-error" data-t-if="_sys.errors.line_id">{_sys.errors.line_id}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="line_url">LINE の友だち追加 URL</label><span class="opt">任意</span></div>
+                        <input type="url" id="line_url" name="line_url" aria-describedby="line_url-hint">
+                        <span class="hint" id="line_url-hint">例: https://line.me/R/ti/p/@jen5719b</span>
+                        <p class="field-error" data-t-if="_sys.errors.line_url">{_sys.errors.line_url}</p>
+                    </div>
+                    <h2 class="form-section wide">会社概要（会社概要のページに表示）</h2>
+                    <div class="field">
+                        <div class="lab"><label for="ceo">代表者</label><span class="opt">任意</span></div>
+                        <input type="text" id="ceo" name="ceo" aria-describedby="ceo-hint">
+                        <span class="hint" id="ceo-hint">例: 足立 晴彦</span>
+                        <p class="field-error" data-t-if="_sys.errors.ceo">{_sys.errors.ceo}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="capital">資本金</label><span class="opt">任意</span></div>
+                        <input type="text" id="capital" name="capital" aria-describedby="capital-hint">
+                        <span class="hint" id="capital-hint">例: 380万円</span>
+                        <p class="field-error" data-t-if="_sys.errors.capital">{_sys.errors.capital}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="business">事業内容</label><span class="opt">任意</span></div>
+                        <textarea id="business" name="business" rows="3" aria-describedby="business-hint"></textarea>
+                        <span class="hint" id="business-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.business">{_sys.errors.business}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="employees">従業員数</label><span class="opt">任意</span></div>
+                        <textarea id="employees" name="employees" rows="4" aria-describedby="employees-hint"></textarea>
+                        <span class="hint" id="employees-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.employees">{_sys.errors.employees}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="license">建設業許可</label><span class="opt">任意</span></div>
+                        <textarea id="license" name="license" rows="3" aria-describedby="license-hint"></textarea>
+                        <span class="hint" id="license-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.license">{_sys.errors.license}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="partners">協力会社</label><span class="opt">任意</span></div>
+                        <textarea id="partners" name="partners" rows="3"></textarea>
+                        <p class="field-error" data-t-if="_sys.errors.partners">{_sys.errors.partners}</p>
+                    </div>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">変更を保存する</button>
+                <a class="btn" href="admin.html">キャンセル</a>
+            </div>
+        </form>
+    </div>
+</body>
+
+</html>

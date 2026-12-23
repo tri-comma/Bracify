@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>求人の登録・編集 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 編集するとき（?id= があるとき）の求人。?id= が無ければ何も読みません -->
+    <link data-t-source="rec" href="_sys/data/jobs.json?id={?id}&_limit=1">
+    <!-- 新しく登録するときの並び順の初期値（今いちばん大きい並び順 + 1）に使います -->
+    <link data-t-source="latest" href="_sys/data/jobs.json?_sort=sort&_order=desc&_limit=1&_fields=id,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-jobs" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title"><span data-t-if="!_sys.query.id">求人の新規登録</span><span data-t-if="_sys.query.id">求人の編集</span></span>
+    <div data-t-content="actions">
+        <a class="btn" href="admin-jobs.html">← 一覧へ戻る</a>
+        <a class="btn" data-t-if="rec.id" href="recruit.html" target="_blank" rel="noopener">公開ページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="notice warn" data-t-if="_sys.query.id !rec.id">この求人は見つかりませんでした（削除された可能性があります）。<a href="admin-jobs.html">一覧へ戻る</a></p>
+
+        <!-- 編集: ?_method=PUT で、送った項目だけを書き換えます -->
+        <form class="card" data-t-if="_sys.query.id rec.id" data-t-scope="rec" method="POST" action="/_sys/data/jobs.json?_method=PUT" data-t-redirect="admin-jobs.html?saved=1">
+            <input type="hidden" name="id">
+                <div class="form-grid">
+                    <div class="field wide">
+                        <div class="lab"><label for="title">職種名</label><span class="req">必須</span></div>
+                        <input type="text" id="title" name="title" required maxlength="200" aria-describedby="title-hint">
+                        <span class="hint" id="title-hint">例: 塗装技能工（正社員）</span>
+                        <p class="field-error" data-t-if="_sys.errors.title">{_sys.errors.title}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="employment">雇用形態</label><span class="opt">任意</span></div>
+                        <input type="text" id="employment" name="employment" aria-describedby="employment-hint">
+                        <span class="hint" id="employment-hint">例: 正社員</span>
+                        <p class="field-error" data-t-if="_sys.errors.employment">{_sys.errors.employment}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="salary">給与</label><span class="opt">任意</span></div>
+                        <input type="text" id="salary" name="salary" aria-describedby="salary-hint">
+                        <span class="hint" id="salary-hint">例: 月給17.6～50万円（他手当てあり）</span>
+                        <p class="field-error" data-t-if="_sys.errors.salary">{_sys.errors.salary}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="qualification">応募資格</label><span class="opt">任意</span></div>
+                        <input type="text" id="qualification" name="qualification" aria-describedby="qualification-hint">
+                        <span class="hint" id="qualification-hint">例: 年齢不問、要経験・普通免許</span>
+                        <p class="field-error" data-t-if="_sys.errors.qualification">{_sys.errors.qualification}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="benefits">待遇・福利厚生</label><span class="opt">任意</span></div>
+                        <input type="text" id="benefits" name="benefits" aria-describedby="benefits-hint">
+                        <span class="hint" id="benefits-hint">例: 昇給随時、賞与有、交通費支給</span>
+                        <p class="field-error" data-t-if="_sys.errors.benefits">{_sys.errors.benefits}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="hours">勤務時間</label><span class="opt">任意</span></div>
+                        <input type="text" id="hours" name="hours" aria-describedby="hours-hint">
+                        <span class="hint" id="hours-hint">例: 8：00～17：00</span>
+                        <p class="field-error" data-t-if="_sys.errors.hours">{_sys.errors.hours}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="holidays">休日</label><span class="opt">任意</span></div>
+                        <input type="text" id="holidays" name="holidays" aria-describedby="holidays-hint">
+                        <span class="hint" id="holidays-hint">例: 日・祝、夏・冬・ＧＷ休暇</span>
+                        <p class="field-error" data-t-if="_sys.errors.holidays">{_sys.errors.holidays}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="apply">応募方法</label><span class="opt">任意</span></div>
+                        <textarea id="apply" name="apply" rows="5" aria-describedby="apply-hint"></textarea>
+                        <span class="hint" id="apply-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.apply">{_sys.errors.apply}</p>
+                    </div>
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="open" value="true"><span><strong>募集中</strong><span>外すと、採用情報のページに表示されません。</span></span></label>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">数字が小さいものから順に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">変更を保存する</button>
+                <a class="btn" href="admin-jobs.html">キャンセル</a>
+            </div>
+        </form>
+
+        <!-- 新規登録: ?id= が無いとき -->
+        <form class="card" data-t-if="!_sys.query.id" method="POST" action="/_sys/data/jobs.json" data-t-redirect="admin-jobs.html?saved=1">
+                <div class="form-grid">
+                    <div class="field wide">
+                        <div class="lab"><label for="title">職種名</label><span class="req">必須</span></div>
+                        <input type="text" id="title" name="title" required maxlength="200" aria-describedby="title-hint">
+                        <span class="hint" id="title-hint">例: 塗装技能工（正社員）</span>
+                        <p class="field-error" data-t-if="_sys.errors.title">{_sys.errors.title}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="employment">雇用形態</label><span class="opt">任意</span></div>
+                        <input type="text" id="employment" name="employment" aria-describedby="employment-hint">
+                        <span class="hint" id="employment-hint">例: 正社員</span>
+                        <p class="field-error" data-t-if="_sys.errors.employment">{_sys.errors.employment}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="salary">給与</label><span class="opt">任意</span></div>
+                        <input type="text" id="salary" name="salary" aria-describedby="salary-hint">
+                        <span class="hint" id="salary-hint">例: 月給17.6～50万円（他手当てあり）</span>
+                        <p class="field-error" data-t-if="_sys.errors.salary">{_sys.errors.salary}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="qualification">応募資格</label><span class="opt">任意</span></div>
+                        <input type="text" id="qualification" name="qualification" aria-describedby="qualification-hint">
+                        <span class="hint" id="qualification-hint">例: 年齢不問、要経験・普通免許</span>
+                        <p class="field-error" data-t-if="_sys.errors.qualification">{_sys.errors.qualification}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="benefits">待遇・福利厚生</label><span class="opt">任意</span></div>
+                        <input type="text" id="benefits" name="benefits" aria-describedby="benefits-hint">
+                        <span class="hint" id="benefits-hint">例: 昇給随時、賞与有、交通費支給</span>
+                        <p class="field-error" data-t-if="_sys.errors.benefits">{_sys.errors.benefits}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="hours">勤務時間</label><span class="opt">任意</span></div>
+                        <input type="text" id="hours" name="hours" aria-describedby="hours-hint">
+                        <span class="hint" id="hours-hint">例: 8：00～17：00</span>
+                        <p class="field-error" data-t-if="_sys.errors.hours">{_sys.errors.hours}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="holidays">休日</label><span class="opt">任意</span></div>
+                        <input type="text" id="holidays" name="holidays" aria-describedby="holidays-hint">
+                        <span class="hint" id="holidays-hint">例: 日・祝、夏・冬・ＧＷ休暇</span>
+                        <p class="field-error" data-t-if="_sys.errors.holidays">{_sys.errors.holidays}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="apply">応募方法</label><span class="opt">任意</span></div>
+                        <textarea id="apply" name="apply" rows="5" aria-describedby="apply-hint"></textarea>
+                        <span class="hint" id="apply-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.apply">{_sys.errors.apply}</p>
+                    </div>
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="open" value="true" checked><span><strong>募集中</strong><span>外すと、採用情報のページに表示されません。</span></span></label>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required value="{latest.sort + 1}" aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">数字が小さいものから順に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">登録する</button>
+                <a class="btn" href="admin-jobs.html">キャンセル</a>
+            </div>
+        </form>
+    </div>
+</body>
+
+</html>

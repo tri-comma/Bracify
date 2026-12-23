@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>求人への応募 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 受け付けた新しい順（received_at の降順）に 50 件ずつ。?_offset= でページを送ります -->
+    <link data-t-source="entries" href="_sys/data/entries.json?_sort=received_at&_order=desc&_limit=50&_offset={?_offset}">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-entries" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">求人への応募</span>
+    <div data-t-content="actions">
+        <a class="btn" href="recruit.html" target="_blank" rel="noopener">フォームのページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">ホームページの応募フォームから届いた内容です（新しい順）。ここに表示される内容は公開されません。対応が終わったものは削除できます。</p>
+        <section class="card flush">
+            <p class="empty" data-t-if="!entries">まだ届いていません。</p>
+            <div data-t-if="entries">
+                <article class="msg" data-t-list="entries">
+                    <div class="msg-head">
+                        <h3>{entries.name} 様 <span class="badge cat" data-t-if="entries.job">{entries.job}</span></h3>
+                        <time datetime="{entries.received_at}">受付 {entries.received_at | date: 'yyyy/mm/dd HH:MM'}</time>
+                        <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>この内容を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/entries.json?id={entries.id}&_method=DELETE" data-t-redirect="admin-entries.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                    </div>
+                    <dl>
+                        <dt data-t-if="entries.name">お名前</dt>
+                        <dd data-t-if="entries.name">{entries.name}</dd>
+                        <dt data-t-if="entries.kana">ふりがな</dt>
+                        <dd data-t-if="entries.kana">{entries.kana}</dd>
+                        <dt data-t-if="entries.age">年齢</dt>
+                        <dd data-t-if="entries.age">{entries.age}</dd>
+                        <dt data-t-if="entries.tel">電話番号</dt>
+                        <dd data-t-if="entries.tel"><a href="tel:{entries.tel}">{entries.tel}</a></dd>
+                        <dt data-t-if="entries.email">メールアドレス</dt>
+                        <dd data-t-if="entries.email"><a href="mailto:{entries.email}">{entries.email}</a></dd>
+                        <dt data-t-if="entries.job">希望の職種</dt>
+                        <dd data-t-if="entries.job">{entries.job}</dd>
+                        <dt data-t-if="entries.experience">経験</dt>
+                        <dd data-t-if="entries.experience">{entries.experience}</dd>
+                        <dt data-t-if="entries.message">メッセージ</dt>
+                        <dd data-t-if="entries.message">{entries.message}</dd>
+                        <dt data-t-if="entries.consent">個人情報の取り扱い</dt>
+                        <dd data-t-if="entries.consent">同意済み</dd>
+                    </dl>
+                </article>
+            </div>
+            <div class="pager" data-t-if="entries">
+                <span>全 {entries._total} 件</span>
+                <span class="pager-links">
+                    <a class="btn small" data-t-if="_sys.query._offset:gt=0" href="admin-entries.html?_offset={_sys.query._offset - 50}">← 新しい 50 件</a>
+                    <a class="btn small" data-t-if="entries._total:gt={_sys.query._offset + 50}" href="admin-entries.html?_offset={_sys.query._offset + 50}">古い 50 件 →</a>
+                </span>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

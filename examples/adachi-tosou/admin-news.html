@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>お知らせ | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 日付の新しい順に 20 件ずつ。?_offset= でページを送ります -->
+    <link data-t-source="news" href="_sys/data/news.json?_sort=date&_order=desc&_limit=20&_offset={?_offset}&_fields=id,date,title,lead,image,published">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-news" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">お知らせ</span>
+    <div data-t-content="actions">
+        <a class="btn" href="news.html" target="_blank" rel="noopener">公開ページを見る ↗</a>
+        <a class="btn primary" href="admin-news-edit.html">＋ 新しく書く</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">トップページとお知らせの一覧に、日付の新しい順に表示されます。</p>
+        <section class="card flush">
+            <p class="empty" data-t-if="!news">まだお知らせはありません。</p>
+            <div class="table-wrap" data-t-if="news">
+                <table class="list">
+                    <thead>
+                        <tr>
+                            <th scope="col"><span class="sr-only">画像</span></th>
+                            <th scope="col">日付</th>
+                            <th scope="col">タイトル</th>
+                            <th scope="col">状態</th>
+                            <th scope="col" class="ops"><span class="sr-only">操作</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr data-t-list="news">
+                            <td class="cell-thumb">
+                                <img data-t-if="news.image.url" class="thumb" src="{news.image.url}" alt="" loading="lazy">
+                                <span data-t-if="!news.image.url" class="thumb none">画像なし</span>
+                            </td>
+                            <td style="white-space:nowrap">{news.date | date: 'yyyy/mm/dd'}</td>
+                            <td class="title"><a href="admin-news-edit.html?id={news.id}">{news.title}</a><span class="sub">{news.lead | truncate: 60}</span></td>
+                            <td>
+                                <span class="badge on" data-t-if="news.published">公開中</span>
+                                <span class="badge off" data-t-if="!news.published">非公開</span>
+                            </td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-news-edit.html?id={news.id}">編集</a>
+                                <a class="btn small" href="news-item.html?id={news.id}" target="_blank" rel="noopener">表示 ↗</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>「{news.title}」を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/news.json?id={news.id}&_method=DELETE" data-t-redirect="admin-news.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager" data-t-if="news">
+                <span>全 {news._total} 件</span>
+                <span class="pager-links">
+                    <a class="btn small" data-t-if="_sys.query._offset:gt=0" href="admin-news.html?_offset={_sys.query._offset - 20}">← 新しいお知らせ</a>
+                    <a class="btn small" data-t-if="news._total:gt={_sys.query._offset + 20}" href="admin-news.html?_offset={_sys.query._offset + 20}">古いお知らせ →</a>
+                </span>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

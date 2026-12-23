@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>会社案内｜有限会社 足立塗装</title>
+    <meta name="description" content="有限会社 足立塗装の会社概要・保有資格・沿革・アクセス。神奈川県知事許可 塗装工事業・防水工事業。横浜市港南区港南台。">
+    <link data-t-source="lic_cert" href="_sys/data/licenses.json?group=責任施工登録&_sort=sort">
+    <link data-t-source="lic_nat" href="_sys/data/licenses.json?group=国家資格&_sort=sort">
+    <link data-t-source="lic_other" href="_sys/data/licenses.json?group=その他資格&_sort=sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/3607612_l.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">Company</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>会社案内</h1>
+                <p>1992年の創立以来、横浜・港南台から、地域の建物を守り続けてきました。</p>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>会社案内</li></ol></nav>
+
+        <section class="section">
+            <div class="wrap intro">
+                <div class="intro-media reveal">
+                    <img class="main" src="img/recruit-1.webp" alt="現場で作業する足立塗装のスタッフ" loading="lazy">
+                    <img class="sub" src="img/shaoku.webp" alt="足立塗装 社屋の外観" loading="lazy">
+                </div>
+                <div class="intro-text reveal">
+                    <span class="eyebrow">Philosophy</span>
+                    <h2 class="display">技術と信頼で、<br>安心・安全の施工を。</h2>
+                    <div class="prose">
+                        <p>私たちは「Painting Total Adviser」として、塗装工事・防水工事を通じて、お客様の大切な建物を長く守るお手伝いをしてきました。</p>
+                        <p>技能士などの有資格者や熟練の職人による質の高い施工と、きめ細かな施工管理。そして、工事が終わった後も続くお付き合い。創立から30年以上、地域の皆様からいただいてきた信頼に、これからも誠実な仕事でお応えしてまいります。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="section bg-paper" id="message">
+            <div class="wrap message">
+                <figure class="portrait reveal"><img src="img/placeholder-portrait.svg" alt="代表取締役の写真（仮の画像）" loading="lazy"></figure>
+                <div class="reveal">
+                    <span class="eyebrow">Message</span>
+                    <h2 class="display">建物と、そこで暮らす人を<br>長く守る仕事を。</h2>
+                    <div class="prose mt-s">
+                        <p>足立塗装は1992年、横浜市港南区で創業しました。以来30年以上、戸建住宅からマンション、店舗、公共施設まで、地域の建物の塗装と防水に携わってきました。</p>
+                        <p>塗装は、仕上がった直後よりも、5年後、10年後にその価値がわかる仕事です。だからこそ私たちは、目に見えない下地処理や工程管理に手を抜かず、工事後の点検まで責任を持つことを大切にしています。</p>
+                        <p>LINEでのお見積りやドローン点検など、新しい技術も積極的に取り入れながら、「頼んでよかった」と言っていただける仕事を、一棟ずつ積み重ねてまいります。</p>
+                    </div>
+                    <p class="sign">{site.name}　代表取締役<b>{site.ceo}</b></p>
+                </div>
+            </div>
+        </section>
+
+        <section class="section" id="outline">
+            <div class="wrap">
+                <div class="sec-head"><span class="en">Outline</span><h2><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>会社概要</h2></div>
+                <table class="table">
+                    <tbody>
+                        <tr><th scope="row">商号</th><td>{site.name}</td></tr>
+                        <tr><th scope="row">営業種目</th><td>{site.business}</td></tr>
+                        <tr><th scope="row">創立</th><td>{site.founded}</td></tr>
+                        <tr><th scope="row">設立</th><td>{site.established}</td></tr>
+                        <tr><th scope="row">資本金</th><td>{site.capital}</td></tr>
+                        <tr><th scope="row">代表取締役</th><td>{site.ceo}</td></tr>
+                        <tr><th scope="row">従業員数</th><td>{site.employees}</td></tr>
+                        <tr><th scope="row">建設業の許可</th><td>{site.license}</td></tr>
+                        <tr><th scope="row">所在地</th><td>〒{site.postal} {site.address}<br>TEL {site.tel}　FAX {site.fax}</td></tr>
+                        <tr><th scope="row">協力業者</th><td>{site.partners}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="section" id="licenses">
+            <div class="wrap">
+                <div class="sec-head">
+                    <span class="en">Qualifications</span>
+                    <h2><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>保有資格・認定</h2>
+                    <p class="lead">確かな施工は、確かな知識と技能から。国家資格をはじめ、建物診断に関わる多くの資格を保有しています。</p>
+                </div>
+                <div class="lic-groups">
+                    <div class="lic-group reveal">
+                        <h3><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>保有国家資格</h3>
+                        <ul><li data-t-list="lic_nat"><b>{lic_nat.name}</b><small data-t-if="lic_nat.note">{lic_nat.note}</small><small data-t-if="lic_nat.number">{lic_nat.number}</small></li></ul>
+                    </div>
+                    <div class="lic-group reveal">
+                        <h3><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>その他保有資格</h3>
+                        <ul><li data-t-list="lic_other"><b>{lic_other.name}</b><small data-t-if="lic_other.note">{lic_other.note}</small><small data-t-if="lic_other.number">{lic_other.number}</small></li></ul>
+                    </div>
+                    <div class="lic-group reveal">
+                        <h3><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>責任施工登録</h3>
+                        <ul><li data-t-list="lic_cert"><b>{lic_cert.name}</b></li></ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="section bg-navy" id="history">
+            <div class="wrap">
+                <div class="sec-head"><span class="en">History</span><h2>沿革</h2></div>
+                <ol class="timeline">
+                    <li class="reveal"><time>1992</time><p>横浜市港南区にて創立</p></li>
+                    <li class="reveal"><time>1998</time><p>有限会社 足立塗装を設立</p></li>
+                    <li class="reveal"><time>2017</time><p>LINEで写真を送るだけの「簡単お見積り」を開始</p></li>
+                    <li class="reveal"><time>2019</time><p>航空局の飛行許可を受け、点検・診断にドローンを導入</p></li>
+                    <li class="reveal"><time>2021</time><p>ホームページをスマートフォン対応にリニューアル</p></li>
+                    <li class="reveal"><time>2026</time><p>ホームページを全面リニューアル。施工事例を検索しやすく</p></li>
+                </ol>
+            </div>
+        </section>
+
+        <section class="section" id="access">
+            <div class="wrap">
+                <div class="sec-head"><span class="en">Access</span><h2><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>アクセス</h2></div>
+                <div class="access">
+                    <img src="img/shaoku.webp" alt="足立塗装 社屋の外観" loading="lazy">
+                    <div>
+                        <h3 class="h3">{site.name}</h3>
+                        <p class="prose mt-s">〒{site.postal}<br>{site.address}</p>
+                        <p class="prose">TEL <a href="tel:{site.tel}">{site.tel}</a>　FAX {site.fax}<br>受付 {site.hours}（{site.holidays}を除く）</p>
+                        <a class="btn btn-outline mt-s" href="https://www.google.com/maps/search/?api=1&query={site.address}" target="_blank" rel="noopener">Google マップで開く</a>
+                    </div>
+                </div>
+                <iframe class="map mt-m" title="足立塗装の地図" src="https://www.google.com/maps?q={site.address}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

@@ -1,0 +1,29 @@
+<!-- 管理画面のメニュー。今いるページは、ページの <body class="p-..."> とリンクの class="n-..." の組み合わせで強調します（css/admin.css）。 -->
+<a class="adm-brand" href="admin.html">
+    <span class="adm-brand-mark" aria-hidden="true">足</span>
+    <span class="adm-brand-text"><strong>足立塗装</strong><small>管理画面</small></span>
+</a>
+<nav class="adm-nav" aria-label="管理メニュー">
+    <ul>
+        <li><a class="n-dashboard" href="admin.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>ダッシュボード</a></li>
+    </ul>
+    <p class="adm-nav-group">ホームページの内容</p>
+    <ul>
+        <li><a class="n-works" href="admin-works.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>施工事例</a></li>
+        <li><a class="n-news" href="admin-news.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>お知らせ</a></li>
+        <li><a class="n-faqs" href="admin-faqs.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>よくある質問</a></li>
+        <li><a class="n-jobs" href="admin-jobs.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M3 12h18"/></svg>求人情報</a></li>
+        <li><a class="n-site" href="admin-site.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16"/><path d="M15 9h4a1 1 0 0 1 1 1v11"/><path d="M8 8h3M8 12h3M8 16h3"/><path d="M2 21h20"/></svg>会社情報</a></li>
+    </ul>
+    <p class="adm-nav-group">受け付けた内容</p>
+    <ul>
+        <li><a class="n-contacts" href="admin-contacts.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>お問い合わせ</a></li>
+        <li><a class="n-entries" href="admin-entries.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>求人への応募</a></li>
+    </ul>
+</nav>
+<div class="adm-side-foot">
+    <a href="index.html" target="_blank" rel="noopener">サイトを見る ↗</a>
+    <form method="POST" action="/_sys/auth/logout" data-t-redirect="/login.html?logout=1">
+        <button type="submit">ログアウト</button>
+    </form>
+</div>

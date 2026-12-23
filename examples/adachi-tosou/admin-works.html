@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>施工事例 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <link data-t-source="categories" href="_sys/data/categories.json?_fields=id,name">
+    <!-- 並び順（sort）の大きい順に 20 件ずつ。?category_id= で分類を絞り込み、?_offset= でページを送ります -->
+    <link data-t-source="works" href="_sys/data/works.json?category_id={?category_id}&_sort=sort&_order=desc&_limit=20&_offset={?_offset}&_fields=id,title,category_id,ward,customer,after,published,featured,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-works" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">施工事例</span>
+    <div data-t-content="actions">
+        <a class="btn" href="works.html" target="_blank" rel="noopener">公開ページを見る ↗</a>
+        <a class="btn primary" href="admin-work-edit.html">＋ 新規登録</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">施工事例の一覧です。並び順の数字が大きいものほど、ホームページで上（新しい事例）に表示されます。</p>
+
+        <nav class="tabs" aria-label="分類で絞り込む">
+            <a href="admin-works.html" data-t-if="!_sys.query.category_id" class="on" aria-current="page">すべて</a>
+            <a href="admin-works.html" data-t-if="_sys.query.category_id">すべて</a>
+            <span data-t-list="categories">
+                <a data-t-if="_sys.query.category_id={categories.id}" class="on" aria-current="page" href="admin-works.html?category_id={categories.id}">{categories.name}</a>
+                <a data-t-if="_sys.query.category_id:ne={categories.id}" href="admin-works.html?category_id={categories.id}">{categories.name}</a>
+            </span>
+        </nav>
+
+        <section class="card flush">
+            <p class="empty" data-t-if="!works">該当する施工事例はありません。</p>
+            <div class="table-wrap" data-t-if="works">
+                <table class="list">
+                    <thead>
+                        <tr>
+                            <th scope="col"><span class="sr-only">写真</span></th>
+                            <th scope="col">タイトル</th>
+                            <th scope="col">分類</th>
+                            <th scope="col">状態</th>
+                            <th scope="col" class="num">並び順</th>
+                            <th scope="col" class="ops"><span class="sr-only">操作</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr data-t-list="works">
+                            <td class="cell-thumb">
+                                <img data-t-if="works.after.url" class="thumb" src="{works.after.url}" alt="" loading="lazy">
+                                <span data-t-if="!works.after.url" class="thumb none">写真なし</span>
+                            </td>
+                            <td class="title">
+                                <a href="admin-work-edit.html?id={works.id}">{works.title}</a>
+                                <span class="sub">{works.ward} {works.customer}</span>
+                            </td>
+                            <td><span class="badge cat">{works.category.name}</span></td>
+                            <td>
+                                <span class="badge on" data-t-if="works.published">公開中</span>
+                                <span class="badge off" data-t-if="!works.published">非公開</span>
+                                <span class="badge feat" data-t-if="works.featured">おすすめ</span>
+                            </td>
+                            <td class="num" data-label="並び順">{works.sort}</td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-work-edit.html?id={works.id}">編集</a>
+                                <a class="btn small" href="admin-work-photos.html?work_id={works.id}">写真</a>
+                                <a class="btn small" href="work.html?id={works.id}" target="_blank" rel="noopener">表示 ↗</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>「{works.title}」を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/works.json?id={works.id}&_method=DELETE" data-t-redirect="admin-works.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager" data-t-if="works">
+                <span>全 {works._total} 件中 {_sys.query._offset + 1}〜{_sys.query._offset + works._length} 件</span>
+                <span class="pager-links">
+                    <a class="btn small" data-t-if="_sys.query._offset:gt=0" href="admin-works.html?category_id={?category_id}&_offset={_sys.query._offset - 20}">← 前の20件</a>
+                    <a class="btn small" data-t-if="works._total:gt={_sys.query._offset + 20}" href="admin-works.html?category_id={?category_id}&_offset={_sys.query._offset + 20}">次の20件 →</a>
+                </span>
+            </div>
+        </section>
+        <p class="hint">詳細ページの「詳細写真」は、各事例の「写真」ボタンから追加・並べ替えできます。事例を削除しても詳細写真のデータは残るので、先に「写真」の画面で「写真をすべて削除」してから事例を削除してください。</p>
+    </div>
+</body>
+
+</html>

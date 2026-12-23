@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>よくある質問 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 分類ごとに、並び順の小さい順 -->
+    <link data-t-source="faq1" href="_sys/data/faqs.json?category=塗装が必要かもと思ったら&_sort=sort&_limit=100&_fields=id,question,answer,sort">
+    <link data-t-source="faq2" href="_sys/data/faqs.json?category=費用・お支払いについて&_sort=sort&_limit=100&_fields=id,question,answer,sort">
+    <link data-t-source="faq3" href="_sys/data/faqs.json?category=工事中の生活について&_sort=sort&_limit=100&_fields=id,question,answer,sort">
+    <link data-t-source="faq4" href="_sys/data/faqs.json?category=クローンタイル&_sort=sort&_limit=100&_fields=id,question,answer,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-faqs" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">よくある質問</span>
+    <div data-t-content="actions">
+        <a class="btn" href="faq.html" target="_blank" rel="noopener">公開ページを見る ↗</a>
+        <a class="btn primary" href="admin-faq-edit.html">＋ 新規登録</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">よくある質問のページに、分類ごとに並び順の小さい順で表示されます。</p>
+
+        <section class="card flush">
+            <h2>塗装が必要かもと思ったら <a class="btn small" href="admin-faq-edit.html?category=塗装が必要かもと思ったら">＋ この分類に追加</a></h2>
+            <p class="empty" data-t-if="!faq1">この分類の質問はまだありません。</p>
+            <div class="table-wrap" data-t-if="faq1">
+                <table class="list">
+                    <thead><tr><th scope="col" class="num">並び順</th><th scope="col">質問と回答</th><th scope="col" class="ops"><span class="sr-only">操作</span></th></tr></thead>
+                    <tbody>
+                        <tr data-t-list="faq1">
+                            <td class="num" data-label="並び順">{faq1.sort}</td>
+                            <td class="title"><a href="admin-faq-edit.html?id={faq1.id}">{faq1.question}</a><span class="sub">{faq1.answer | truncate: 80}</span></td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-faq-edit.html?id={faq1.id}">編集</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>この質問を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/faqs.json?id={faq1.id}&_method=DELETE" data-t-redirect="admin-faqs.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card flush">
+            <h2>費用・お支払いについて <a class="btn small" href="admin-faq-edit.html?category=費用・お支払いについて">＋ この分類に追加</a></h2>
+            <p class="empty" data-t-if="!faq2">この分類の質問はまだありません。</p>
+            <div class="table-wrap" data-t-if="faq2">
+                <table class="list">
+                    <thead><tr><th scope="col" class="num">並び順</th><th scope="col">質問と回答</th><th scope="col" class="ops"><span class="sr-only">操作</span></th></tr></thead>
+                    <tbody>
+                        <tr data-t-list="faq2">
+                            <td class="num" data-label="並び順">{faq2.sort}</td>
+                            <td class="title"><a href="admin-faq-edit.html?id={faq2.id}">{faq2.question}</a><span class="sub">{faq2.answer | truncate: 80}</span></td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-faq-edit.html?id={faq2.id}">編集</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>この質問を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/faqs.json?id={faq2.id}&_method=DELETE" data-t-redirect="admin-faqs.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card flush">
+            <h2>工事中の生活について <a class="btn small" href="admin-faq-edit.html?category=工事中の生活について">＋ この分類に追加</a></h2>
+            <p class="empty" data-t-if="!faq3">この分類の質問はまだありません。</p>
+            <div class="table-wrap" data-t-if="faq3">
+                <table class="list">
+                    <thead><tr><th scope="col" class="num">並び順</th><th scope="col">質問と回答</th><th scope="col" class="ops"><span class="sr-only">操作</span></th></tr></thead>
+                    <tbody>
+                        <tr data-t-list="faq3">
+                            <td class="num" data-label="並び順">{faq3.sort}</td>
+                            <td class="title"><a href="admin-faq-edit.html?id={faq3.id}">{faq3.question}</a><span class="sub">{faq3.answer | truncate: 80}</span></td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-faq-edit.html?id={faq3.id}">編集</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>この質問を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/faqs.json?id={faq3.id}&_method=DELETE" data-t-redirect="admin-faqs.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card flush">
+            <h2>クローンタイル <a class="btn small" href="admin-faq-edit.html?category=クローンタイル">＋ この分類に追加</a></h2>
+            <p class="empty" data-t-if="!faq4">この分類の質問はまだありません。</p>
+            <div class="table-wrap" data-t-if="faq4">
+                <table class="list">
+                    <thead><tr><th scope="col" class="num">並び順</th><th scope="col">質問と回答</th><th scope="col" class="ops"><span class="sr-only">操作</span></th></tr></thead>
+                    <tbody>
+                        <tr data-t-list="faq4">
+                            <td class="num" data-label="並び順">{faq4.sort}</td>
+                            <td class="title"><a href="admin-faq-edit.html?id={faq4.id}">{faq4.question}</a><span class="sub">{faq4.answer | truncate: 80}</span></td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-faq-edit.html?id={faq4.id}">編集</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>この質問を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/faqs.json?id={faq4.id}&_method=DELETE" data-t-redirect="admin-faqs.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </div>
+</body>
+
+</html>

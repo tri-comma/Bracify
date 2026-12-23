@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>お知らせ｜有限会社 足立塗装</title>
+    <meta name="description" content="有限会社 足立塗装からのお知らせ。">
+    <link data-t-source="news" href="_sys/data/news.json?published=true&_sort=date&_order=desc&_limit=20&_offset={?_offset}&_fields=id,date,title,lead">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/drone-2.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">News</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>お知らせ</h1>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>お知らせ</li></ol></nav>
+
+        <section class="section">
+            <div class="wrap">
+                <p class="alert" data-t-if="!news._length">お知らせはまだありません。</p>
+                <ul class="news-list">
+                    <li data-t-list="news"><a href="news-item.html?id={news.id}"><time datetime="{news.date}">{news.date | date: 'yyyy.mm.dd'}</time><span class="t">{news.title}</span><span class="arrow" aria-hidden="true"></span></a></li>
+                </ul>
+                <nav class="pager" aria-label="ページ送り">
+                    <a data-t-if="_sys.query._offset:gt=0" href="news.html?_offset={_sys.query._offset - 20}">&larr; 新しいお知らせ</a>
+                    <a data-t-if="news._total:gt={_sys.query._offset + 20}" href="news.html?_offset={_sys.query._offset + 20}">過去のお知らせ &rarr;</a>
+                </nav>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

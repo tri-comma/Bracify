@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>求人情報 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <link data-t-source="jobs" href="_sys/data/jobs.json?_sort=sort&_limit=100&_fields=id,title,employment,salary,open,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-jobs" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title">求人情報</span>
+    <div data-t-content="actions">
+        <a class="btn" href="recruit.html" target="_blank" rel="noopener">公開ページを見る ↗</a>
+        <a class="btn primary" href="admin-job-edit.html">＋ 新規登録</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="lead">採用情報のページに、並び順の小さい順で表示されます。「募集中」の求人だけが表示されます。</p>
+        <section class="card flush">
+            <p class="empty" data-t-if="!jobs">まだ求人はありません。</p>
+            <div class="table-wrap" data-t-if="jobs">
+                <table class="list">
+                    <thead><tr><th scope="col" class="num">並び順</th><th scope="col">職種</th><th scope="col">給与</th><th scope="col">状態</th><th scope="col" class="ops"><span class="sr-only">操作</span></th></tr></thead>
+                    <tbody>
+                        <tr data-t-list="jobs">
+                            <td class="num" data-label="並び順">{jobs.sort}</td>
+                            <td class="title"><a href="admin-job-edit.html?id={jobs.id}">{jobs.title}</a><span class="sub">{jobs.employment}</span></td>
+                            <td>{jobs.salary}</td>
+                            <td>
+                                <span class="badge on" data-t-if="jobs.open">募集中</span>
+                                <span class="badge off" data-t-if="!jobs.open">募集停止</span>
+                            </td>
+                            <td class="ops">
+                                <a class="btn small" href="admin-job-edit.html?id={jobs.id}">編集</a>
+                                <details class="confirm">
+                                    <summary class="btn small ghost-danger">削除</summary>
+                                    <div class="confirm-box">
+                                        <p>「{jobs.title}」を削除します。元には戻せません。</p>
+                                        <form method="POST" action="/_sys/data/jobs.json?id={jobs.id}&_method=DELETE" data-t-redirect="admin-jobs.html?deleted=1">
+                                            <button type="submit" class="btn small danger">削除する</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

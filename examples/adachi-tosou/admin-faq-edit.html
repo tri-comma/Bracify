@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="bracify-access" content="admin">
+    <title>よくある質問の登録・編集 | 足立塗装 管理画面</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <!-- 編集するとき（?id= があるとき）の質問。?id= が無ければ何も読みません -->
+    <link data-t-source="rec" href="_sys/data/faqs.json?id={?id}&_limit=1">
+    <!-- 新しく登録するときの並び順の初期値（?category= の分類で今いちばん大きい並び順 + 1）に使います -->
+    <link data-t-source="latest" href="_sys/data/faqs.json?category={?category}&_sort=sort&_order=desc&_limit=1&_fields=id,sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body class="p-faqs" data-t-include="_parts/admin-layout.html">
+    <span data-t-content="title"><span data-t-if="!_sys.query.id">よくある質問の新規登録</span><span data-t-if="_sys.query.id">よくある質問の編集</span></span>
+    <div data-t-content="actions">
+        <a class="btn" href="admin-faqs.html">← 一覧へ戻る</a>
+        <a class="btn" data-t-if="rec.id" href="faq.html" target="_blank" rel="noopener">公開ページを見る ↗</a>
+    </div>
+
+    <div data-t-content="main">
+        <p class="notice warn" data-t-if="_sys.query.id !rec.id">この質問は見つかりませんでした（削除された可能性があります）。<a href="admin-faqs.html">一覧へ戻る</a></p>
+
+        <!-- 編集: ?_method=PUT で、送った項目だけを書き換えます -->
+        <form class="card" data-t-if="_sys.query.id rec.id" data-t-scope="rec" method="POST" action="/_sys/data/faqs.json?_method=PUT" data-t-redirect="admin-faqs.html?saved=1">
+            <input type="hidden" name="id">
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="category">分類</label><span class="req">必須</span></div>
+                        <select id="category" name="category" required aria-describedby="category-hint">
+                            <option value="">選んでください</option>
+                            <option value="塗装が必要かもと思ったら">塗装が必要かもと思ったら</option>
+                            <option value="費用・お支払いについて">費用・お支払いについて</option>
+                            <option value="工事中の生活について">工事中の生活について</option>
+                            <option value="クローンタイル">クローンタイル</option>
+                        </select>
+                        <span class="hint" id="category-hint">よくある質問のページで、この分類の見出しの下に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.category">{_sys.errors.category}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">同じ分類の中で、数字が小さいものから順に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="question">質問</label><span class="req">必須</span></div>
+                        <input type="text" id="question" name="question" required maxlength="300" aria-describedby="question-hint">
+                        <span class="hint" id="question-hint">例: 工事中は家にいないといけませんか？</span>
+                        <p class="field-error" data-t-if="_sys.errors.question">{_sys.errors.question}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="answer">回答</label><span class="req">必須</span></div>
+                        <textarea id="answer" name="answer" rows="8" required class="tall" aria-describedby="answer-hint"></textarea>
+                        <span class="hint" id="answer-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.answer">{_sys.errors.answer}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">変更を保存する</button>
+                <a class="btn" href="admin-faqs.html">キャンセル</a>
+            </div>
+        </form>
+
+        <!-- 新規登録: ?id= が無いとき -->
+        <form class="card" data-t-if="!_sys.query.id" method="POST" action="/_sys/data/faqs.json" data-t-redirect="admin-faqs.html?saved=1">
+                <div class="form-grid">
+                    <div class="field">
+                        <div class="lab"><label for="category">分類</label><span class="req">必須</span></div>
+                        <select id="category" name="category" required aria-describedby="category-hint">
+                            <option value="">選んでください</option>
+                            <option value="塗装が必要かもと思ったら">塗装が必要かもと思ったら</option>
+                            <option value="費用・お支払いについて">費用・お支払いについて</option>
+                            <option value="工事中の生活について">工事中の生活について</option>
+                            <option value="クローンタイル">クローンタイル</option>
+                        </select>
+                        <span class="hint" id="category-hint">よくある質問のページで、この分類の見出しの下に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.category">{_sys.errors.category}</p>
+                    </div>
+                    <div class="field">
+                        <div class="lab"><label for="sort">並び順</label><span class="req">必須</span></div>
+                        <input type="number" id="sort" name="sort" min="0" step="1" required value="{latest.sort + 1}" aria-describedby="sort-hint">
+                        <span class="hint" id="sort-hint">同じ分類の中で、数字が小さいものから順に表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.sort">{_sys.errors.sort}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="question">質問</label><span class="req">必須</span></div>
+                        <input type="text" id="question" name="question" required maxlength="300" aria-describedby="question-hint">
+                        <span class="hint" id="question-hint">例: 工事中は家にいないといけませんか？</span>
+                        <p class="field-error" data-t-if="_sys.errors.question">{_sys.errors.question}</p>
+                    </div>
+                    <div class="field wide">
+                        <div class="lab"><label for="answer">回答</label><span class="req">必須</span></div>
+                        <textarea id="answer" name="answer" rows="8" required class="tall" aria-describedby="answer-hint"></textarea>
+                        <span class="hint" id="answer-hint">改行はそのまま表示されます。</span>
+                        <p class="field-error" data-t-if="_sys.errors.answer">{_sys.errors.answer}</p>
+                    </div>
+                </div>
+            <div class="form-actions">
+                <button type="submit" class="btn primary big">登録する</button>
+                <a class="btn" href="admin-faqs.html">キャンセル</a>
+            </div>
+        </form>
+    </div>
+</body>
+
+</html>

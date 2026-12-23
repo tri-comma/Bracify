@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="item" href="_sys/data/news.json?id={?id}&published=true&_limit=1">
+    <link data-t-source="latest" href="_sys/data/news.json?published=true&id:ne={?id}&_sort=date&_order=desc&_limit=3&_fields=id,date,title">
+    <title>{item.title}｜お知らせ｜有限会社 足立塗装</title>
+    <meta name="description" content="{item.lead}">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li><a href="news.html">お知らせ</a></li><li>{item.title}</li></ol></nav>
+
+        <section class="section wrap" data-t-if="!item.title">
+            <h1 class="h3">ページが見つかりません</h1>
+            <p class="alert mt-s">お探しのお知らせは見つかりませんでした。</p>
+            <p class="mt-s"><a class="btn btn-outline" href="news.html">お知らせ一覧へ</a></p>
+        </section>
+
+        <article class="section" data-t-if="item.title">
+            <div class="wrap article">
+                <header class="article-head">
+                    <time datetime="{item.date}">{item.date | date: 'yyyy.mm.dd'}</time>
+                    <h1>{item.title}</h1>
+                </header>
+                <figure class="article-hero" data-t-if="item.image"><img src="{item.image.url}" alt="{item.title}"></figure>
+                <div class="article-body">{item.body}</div>
+                <p class="mt-l center"><a class="btn btn-outline" href="news.html">お知らせ一覧へ</a></p>
+            </div>
+        </article>
+
+        <section class="section-sm bg-paper" data-t-if="latest._length">
+            <div class="wrap">
+                <div class="sec-head"><span class="eyebrow">Latest</span><h2>そのほかのお知らせ</h2></div>
+                <ul class="news-list">
+                    <li data-t-list="latest"><a href="news-item.html?id={latest.id}"><time datetime="{latest.date}">{latest.date | date: 'yyyy.mm.dd'}</time><span class="t">{latest.title}</span><span class="arrow" aria-hidden="true"></span></a></li>
+                </ul>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

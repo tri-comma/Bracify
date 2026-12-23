@@ -1,0 +1,2504 @@
+[
+  {
+    "id": 1,
+    "title": "横浜市栄区 賃貸戸建 コロニアル屋根葺き替え（M様邸）",
+    "category_id": 3,
+    "city": "横浜市栄区",
+    "ward": "栄区",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "コロニアル屋根葺き替え",
+    "scope": "コロニアル屋根葺き替え",
+    "period": "1週間",
+    "spec": "コロニアル屋根葺き替え",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/1-1.webp",
+      "name": "1-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/1-2.webp",
+      "name": "1-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/1-an.webp",
+      "name": "1-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 1
+  },
+  {
+    "id": 2,
+    "title": "横浜市港南区 戸建 外壁塗装（I様邸）",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "I様邸",
+    "summary": "外壁塗装",
+    "scope": "戸建 屋根塗装・外壁塗装・付帯物塗装・バルコニー塗装",
+    "period": "3週間",
+    "spec": "屋根塗装：弱溶剤シリコン塗料\n外壁塗装：弱溶剤シリコン塗料\n付帯物塗装：弱溶剤シリコン塗料",
+    "other_work": "バルコニー腰壁と玄関前支柱はカルセラタイルを施工してイメージを変えました。",
+    "notes": "",
+    "before": {
+      "url": "img/works/2-1.webp",
+      "name": "2-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/2-2.webp",
+      "name": "2-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 2
+  },
+  {
+    "id": 3,
+    "title": "横浜市栄区 戸建 屋根塗装・外壁塗装・付帯物塗装・バルコニー塗装 O様邸",
+    "category_id": 1,
+    "city": "横浜市栄区",
+    "ward": "栄区",
+    "building": "戸建",
+    "customer": "O様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装・バルコニー塗装",
+    "scope": "戸建 屋根塗装・外壁塗装・付帯物塗装・バルコニー防水",
+    "period": "1ヶ月",
+    "spec": "屋根：遮熱塗料\n外壁：水性シリコン塗料＆弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料",
+    "other_work": "バルコニーは漏水で腐食していたので造作からやり直してFRP防水を施工しました。",
+    "notes": "",
+    "before": {
+      "url": "img/works/3-1.webp",
+      "name": "3-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/3-2.webp",
+      "name": "3-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/3-an.webp",
+      "name": "3-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 3
+  },
+  {
+    "id": 4,
+    "title": "大和市 集合住宅 屋上防水工事",
+    "category_id": 3,
+    "city": "大和市",
+    "ward": "大和市",
+    "building": "マンション",
+    "customer": "",
+    "summary": "屋上防水工事",
+    "scope": "賃貸物件マンション屋上",
+    "period": "2週間",
+    "spec": "塩化ビニールシート機械固定工法",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/4-1.webp",
+      "name": "4-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/4-2.webp",
+      "name": "4-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 4
+  },
+  {
+    "id": 5,
+    "title": "横浜市都筑区 戸建 外壁塗装・付帯物塗装（K様邸）",
+    "category_id": 1,
+    "city": "横浜市都筑区",
+    "ward": "都筑区",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "外壁塗装・付帯物塗装",
+    "scope": "戸建 外壁塗装・付帯物塗装",
+    "period": "2.5ヶ月",
+    "spec": "外壁下地解体・新規下地木工・左官モルタル・吹付塗装・付帯物塗装",
+    "other_work": "粗悪な外壁を全て剥がして、下地からやり直しました。",
+    "notes": "",
+    "before": {
+      "url": "img/works/5-1.webp",
+      "name": "5-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/5-2.webp",
+      "name": "5-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/5-an.webp",
+      "name": "5-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 5
+  },
+  {
+    "id": 6,
+    "title": "千葉県富津市 M様 遊具設備塗装",
+    "category_id": 3,
+    "city": "千葉県富津市",
+    "ward": "富津市",
+    "building": "施設",
+    "customer": "M様",
+    "summary": "遊具設備塗装",
+    "scope": "遊具設備",
+    "period": "２日間",
+    "spec": "多用途プライマー 弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/6-1.webp",
+      "name": "6-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/6-2.webp",
+      "name": "6-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 6
+  },
+  {
+    "id": 7,
+    "title": "横浜市金沢区 戸建外壁塗装（T様邸）",
+    "category_id": 1,
+    "city": "横浜市金沢区",
+    "ward": "金沢区",
+    "building": "戸建",
+    "customer": "T様邸",
+    "summary": "外壁塗装",
+    "scope": "戸建屋根塗装・外壁塗装・付帯物塗装",
+    "period": "３週間",
+    "spec": "多用途プライマー 弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/7-1.webp",
+      "name": "7-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/7-2.webp",
+      "name": "7-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/7-an.webp",
+      "name": "7-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 7
+  },
+  {
+    "id": 8,
+    "title": "厚木市 賃貸物件アパート集合住宅 階段",
+    "category_id": 3,
+    "city": "厚木市",
+    "ward": "厚木市",
+    "building": "アパート",
+    "customer": "",
+    "summary": "階段 防滑ビニールシート施工",
+    "scope": "賃貸物件アパート集合住宅 階段",
+    "period": "３日間",
+    "spec": "遮音・防滑性階段用床材貼り床 長尺 塩ビシート",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/8-1.webp",
+      "name": "8-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/8-2.webp",
+      "name": "8-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 8
+  },
+  {
+    "id": 9,
+    "title": "厚木市 賃貸物件アパート集合住宅 外壁塗装",
+    "category_id": 3,
+    "city": "厚木市",
+    "ward": "厚木市",
+    "building": "アパート",
+    "customer": "",
+    "summary": "外壁塗装",
+    "scope": "賃貸物件アパート集合住宅 外壁塗装",
+    "period": "1.5ヶ月",
+    "spec": "屋根：遮熱塗料\n外壁：弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料",
+    "other_work": "インターホン交換・水栓交換・集合ポスト新設などの附帯建築工事も実施します。",
+    "notes": "",
+    "before": {
+      "url": "img/works/9-1.webp",
+      "name": "9-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/9-2.webp",
+      "name": "9-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 9
+  },
+  {
+    "id": 10,
+    "title": "東京都大田区 金属サイディング修繕",
+    "category_id": 2,
+    "city": "東京都大田区",
+    "ward": "大田区",
+    "building": "戸建",
+    "customer": "",
+    "summary": "金属サイディング修繕",
+    "scope": "戸建外壁",
+    "period": "1日",
+    "spec": "凹み部分のパテ足付け、成形、補修塗装",
+    "other_work": "復元作業、経年加工なども依頼があれば施工します。",
+    "notes": "",
+    "before": {
+      "url": "img/works/10-1.webp",
+      "name": "10-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/10-2.webp",
+      "name": "10-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 10
+  },
+  {
+    "id": 11,
+    "title": "横浜市港南区 戸建玄関扉塗装",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "",
+    "summary": "玄関扉塗装",
+    "scope": "戸建 玄関扉",
+    "period": "2週間",
+    "spec": "既存塗膜剥離・薬品洗浄（灰汁洗い）・着色・クリヤー保護塗装",
+    "other_work": "経年での膨れ防止の為、乾燥養生期間が入るので工期が長いです。",
+    "notes": "",
+    "before": {
+      "url": "img/works/11-1.webp",
+      "name": "11-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/11-2.webp",
+      "name": "11-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 11
+  },
+  {
+    "id": 12,
+    "title": "東京都新宿区 ビル 屋上防水・附帯工事",
+    "category_id": 3,
+    "city": "東京都新宿区",
+    "ward": "新宿区",
+    "building": "ビル",
+    "customer": "",
+    "summary": "屋上防水・附帯工事",
+    "scope": "屋上防水工事ほか附帯工事",
+    "period": "2週間",
+    "spec": "塩ビ防水 機械固定式 10年保証仕様",
+    "other_work": "ウレタン防水\n笠木脱着、継目シール",
+    "notes": "",
+    "before": {
+      "url": "img/works/12-1.webp",
+      "name": "12-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/12-2.webp",
+      "name": "12-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/12-an.webp",
+      "name": "12-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 12
+  },
+  {
+    "id": 13,
+    "title": "川崎市 戸建外壁塗装（T様邸）",
+    "category_id": 2,
+    "city": "川崎市",
+    "ward": "川崎市",
+    "building": "戸建",
+    "customer": "T様邸",
+    "summary": "外壁塗装",
+    "scope": "外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "外壁・付帯物 弱溶剤シリコン塗料",
+    "other_work": "ベランダ防水・ベランダ笠木交換\n雨樋の全交換",
+    "notes": "",
+    "before": {
+      "url": "img/works/13-1.webp",
+      "name": "13-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/13-2.webp",
+      "name": "13-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/13-an.webp",
+      "name": "13-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 13
+  },
+  {
+    "id": 14,
+    "title": "東京都大田区 賃貸物件アパート集合住宅 屋根・外壁・付帯物塗装",
+    "category_id": 3,
+    "city": "東京都大田区",
+    "ward": "大田区",
+    "building": "アパート",
+    "customer": "",
+    "summary": "屋根・外壁・付帯物塗装",
+    "scope": "賃貸物件アパート集合住宅 屋根・外壁・付帯物塗装",
+    "period": "1.5ヶ月",
+    "spec": "屋根：遮熱シリコン弱溶剤塗料\n外壁：弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料 常温亜鉛メッキ塗料",
+    "other_work": "土間コンクリート補修などの附帯建築工事も実施",
+    "notes": "",
+    "before": {
+      "url": "img/works/14-1.webp",
+      "name": "14-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/14-2.webp",
+      "name": "14-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/14-an.webp",
+      "name": "14-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 14
+  },
+  {
+    "id": 15,
+    "title": "横浜市中区 屋根・戸建外壁塗装（M様邸）",
+    "category_id": 1,
+    "city": "横浜市中区",
+    "ward": "中区",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "屋根・外壁塗装",
+    "scope": "屋根塗装・外壁、外構塗装・付帯物塗装",
+    "period": "4週間",
+    "spec": "屋根 遮熱シリコン塗料\n外壁 弱溶剤シリコン塗料",
+    "other_work": "カルセラタイル（ベランダ・門塀）\n屋根棟板金の交換",
+    "notes": "",
+    "before": {
+      "url": "img/works/15-1.webp",
+      "name": "15-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/15-2.webp",
+      "name": "15-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/15-an.webp",
+      "name": "15-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 15
+  },
+  {
+    "id": 16,
+    "title": "東京都目黒区 屋根・戸建外壁塗装（N様邸）",
+    "category_id": 2,
+    "city": "東京都目黒区",
+    "ward": "目黒区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "屋根・外壁塗装",
+    "scope": "屋根、外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根 遮熱シリコン塗料\n外壁 弱溶剤シリコン塗料",
+    "other_work": "シ-リング打替え\nエアコンスリムダクト全交換",
+    "notes": "",
+    "before": {
+      "url": "img/works/16-1.webp",
+      "name": "16-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/16-2.webp",
+      "name": "16-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/16-an.webp",
+      "name": "16-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 16
+  },
+  {
+    "id": 17,
+    "title": "港北区 屋根・外壁塗装・付帯物塗装（T様邸）",
+    "category_id": 1,
+    "city": "横浜市港北区",
+    "ward": "港北区",
+    "building": "戸建",
+    "customer": "T様邸",
+    "summary": "屋根・外壁塗装・付帯物塗装",
+    "scope": "屋根、外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根 弱溶剤遮熱シリコン塗料\n外壁・付帯物 弱溶剤シリコン塗料",
+    "other_work": "シーリング打替え\nバルコニー防水",
+    "notes": "",
+    "before": {
+      "url": "img/works/17-1.webp",
+      "name": "17-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/17-2.webp",
+      "name": "17-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 17
+  },
+  {
+    "id": 18,
+    "title": "港南区 屋根・外壁塗装・付帯物塗装（M様邸）",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "屋根・外壁塗装・付帯物塗装",
+    "scope": "屋根、外壁塗装・付帯物塗装",
+    "period": "4週間",
+    "spec": "屋根 弱溶剤遮熱シリコン塗料\n外壁 無機フッ素艶消し塗料\n付帯物 弱溶剤シリコン塗料",
+    "other_work": "モルタルデッキ撥水加工",
+    "notes": "",
+    "before": {
+      "url": "img/works/18-1.webp",
+      "name": "18-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/18-2.webp",
+      "name": "18-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 18
+  },
+  {
+    "id": 19,
+    "title": "横須賀市 屋根・外壁塗装・付帯物塗装（M様邸）",
+    "category_id": 2,
+    "city": "横須賀市",
+    "ward": "横須賀市",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "屋根・外壁塗装・付帯物塗装",
+    "scope": "屋根、外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根 弱溶剤遮熱シリコン塗料\n外壁・付帯物 弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/19-1.webp",
+      "name": "19-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/19-2.webp",
+      "name": "19-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 19
+  },
+  {
+    "id": 20,
+    "title": "磯子区 小屋根修理（M様邸）",
+    "category_id": 1,
+    "city": "横浜市磯子区",
+    "ward": "磯子区",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "小屋根修理",
+    "scope": "小屋根（台風被害、保険対応）",
+    "period": "4日間",
+    "spec": "ガルバリウム鋼板でのカバー工法",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/20-1.webp",
+      "name": "20-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/20-2.webp",
+      "name": "20-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 20
+  },
+  {
+    "id": 22,
+    "title": "中区 よこはまCW様 スーパープラネット側壁鋼板補修",
+    "category_id": 3,
+    "city": "横浜市中区",
+    "ward": "中区",
+    "building": "施設",
+    "customer": "よこはまCW様",
+    "summary": "スーパープラネット側壁鋼板補修",
+    "scope": "腐食鋼板の補修",
+    "period": "1週間",
+    "spec": "防錆、腐食部ＦＲＰ補強 弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/22-1.webp",
+      "name": "22-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/22-2.webp",
+      "name": "22-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 22
+  },
+  {
+    "id": 23,
+    "title": "中区 よこはまCW様 コスモパニック銀河",
+    "category_id": 3,
+    "city": "横浜市中区",
+    "ward": "中区",
+    "building": "施設",
+    "customer": "よこはまCW様",
+    "summary": "コスモパニック銀河 内装破損補修・デザイン変更塗装",
+    "scope": "アトラクション内装破損部の補修、デザイン変更塗装",
+    "period": "3週間",
+    "spec": "ボード部分張替、クロス貼、銀河デザイン塗装（発光塗料）",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/23-1.webp",
+      "name": "23-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/23-2.webp",
+      "name": "23-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 23
+  },
+  {
+    "id": 24,
+    "title": "中区 よこはまCW様 クリフドロップ",
+    "category_id": 3,
+    "city": "横浜市中区",
+    "ward": "中区",
+    "building": "施設",
+    "customer": "よこはまCW様",
+    "summary": "クリフドロップ 遊戯施設改修工事",
+    "scope": "遊戯施設プラットホーム改修工事",
+    "period": "2週間",
+    "spec": "既存防水塗膜剥離、塗膜防水やり替え\nその他付帯物更新、鉄部デザイン塗装\n誘導サイン",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/24-1.webp",
+      "name": "24-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/24-2.webp",
+      "name": "24-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 24
+  },
+  {
+    "id": 25,
+    "title": "Gリゾート様 リゾート施設 設備鉄部塗装",
+    "category_id": 3,
+    "city": "",
+    "ward": "",
+    "building": "施設",
+    "customer": "Gリゾート様",
+    "summary": "設備鉄部塗装",
+    "scope": "リゾート施設 設備鉄部塗装",
+    "period": "3日間",
+    "spec": "弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/25-1.webp",
+      "name": "25-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/25-2.webp",
+      "name": "25-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 25
+  },
+  {
+    "id": 26,
+    "title": "横須賀市 戸建 バルコニー防水 N様邸",
+    "category_id": 2,
+    "city": "横須賀市",
+    "ward": "横須賀市",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "バルコニー防水",
+    "scope": "バルコニーＦＲＰ防水",
+    "period": "1日",
+    "spec": "漏水部下地補修（防水層撤去、下地ケイカル板撤去）\n木下地 構造用合板張り\n防水下地 ＦＲＰマット、樹脂塗り\n仕上げ ＦＲＰ樹脂１層全塗布、保護トップコート塗り",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/26-1.webp",
+      "name": "26-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/26-2.webp",
+      "name": "26-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/26-an.webp",
+      "name": "26-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 26
+  },
+  {
+    "id": 27,
+    "title": "戸塚区 戸建 屋根、外壁塗装・付帯物塗装 N様邸",
+    "category_id": 1,
+    "city": "横浜市戸塚区",
+    "ward": "戸塚区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "屋根、外壁塗装・付帯物塗装",
+    "scope": "屋根、外壁塗装・付帯物塗装、外構擁壁塗装\n破風板板金カバー、霧除け腐食部更新、玄関ルーフ雨漏り修繕",
+    "period": "3週間",
+    "spec": "屋根：遮熱弱溶剤シリコン塗料\n外壁：弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/27-1.webp",
+      "name": "27-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/27-2.webp",
+      "name": "27-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/27-an.webp",
+      "name": "27-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 27
+  },
+  {
+    "id": 28,
+    "title": "港南区 戸建 屋根吹き替え 外壁 Y様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "Y様邸",
+    "summary": "屋根吹き替え・外壁",
+    "scope": "屋根カバー工法によるガルバリウム鋼板屋根葺き替え\n外壁塗装・付帯物塗装\n駐車場屋根張り替え、インターホン更新",
+    "period": "4週間",
+    "spec": "外壁：弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料\n玄関白木:灰汁洗い、ウレタンクリヤー塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/28-1.webp",
+      "name": "28-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/28-2.webp",
+      "name": "28-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 28
+  },
+  {
+    "id": 29,
+    "title": "渋谷区 戸建 屋根塗装、外壁・付帯物一部塗装 Y様邸",
+    "category_id": 2,
+    "city": "東京都渋谷区",
+    "ward": "渋谷区",
+    "building": "戸建",
+    "customer": "Y様邸",
+    "summary": "屋根塗装、外壁・付帯物一部塗装",
+    "scope": "屋根塗装・外壁一部塗装・付帯物一部塗装",
+    "period": "1週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁：水性シリコン塗料\n付帯物：弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/29-1.webp",
+      "name": "29-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/29-2.webp",
+      "name": "29-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/29-an.webp",
+      "name": "29-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 29
+  },
+  {
+    "id": 30,
+    "title": "東京都世田谷区 戸建 外壁塗装・付帯物塗装 M様邸",
+    "category_id": 2,
+    "city": "東京都世田谷区",
+    "ward": "世田谷区",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "外壁塗装・付帯物塗装",
+    "scope": "外壁塗装・付帯物塗装\n外壁シーリング打替え\n出窓屋根更新（腐食の為ガルバリウム鋼板で更新）",
+    "period": "3週間",
+    "spec": "外壁：弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料\n外構ＣＢ:水性シリコン塗料\nベランダ:ウレタン塗膜防水",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/30-1.webp",
+      "name": "30-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/30-2.webp",
+      "name": "30-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/30-an.webp",
+      "name": "30-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 30
+  },
+  {
+    "id": 31,
+    "title": "青葉区 戸建 屋根、外壁塗装・付帯物塗装 M・S様邸",
+    "category_id": 1,
+    "city": "横浜市青葉区",
+    "ward": "青葉区",
+    "building": "戸建",
+    "customer": "M・S様邸",
+    "summary": "屋根、外壁塗装・付帯物塗装",
+    "scope": "屋根、外壁塗装・付帯物塗装\n玄関ルーフ雨漏り修繕（玄関天井内部木工事）",
+    "period": "3週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料\nベランダ:ウレタン塗膜防水\n玄関ルーフ ウレタン塗膜防水",
+    "other_work": "屋根材はパミールであったが7年後の葺き替え条件で補修の上、今回は塗装で急場をしのいでいる",
+    "notes": "",
+    "before": {
+      "url": "img/works/31-1.webp",
+      "name": "31-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/31-2.webp",
+      "name": "31-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/31-an.webp",
+      "name": "31-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 31
+  },
+  {
+    "id": 32,
+    "title": "川崎市 戸建 ルーフ雨漏り修繕、ウレタン防水 M様邸",
+    "category_id": 2,
+    "city": "川崎市",
+    "ward": "川崎市",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "ルーフ雨漏り修繕、ウレタン防水",
+    "scope": "ルーフ雨漏り修繕、ウレタン防水",
+    "period": "2週間",
+    "spec": "ルーフ ウレタン塗膜防水",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/32-1.webp",
+      "name": "32-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/32-2.webp",
+      "name": "32-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 32
+  },
+  {
+    "id": 33,
+    "title": "南区 戸建 屋根塗装・外壁塗装・付帯物塗装 M様邸",
+    "category_id": 1,
+    "city": "横浜市南区",
+    "ward": "南区",
+    "building": "戸建",
+    "customer": "M様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・ベランダ防水・付帯物塗装その他工事",
+    "period": "3週間",
+    "spec": "屋根：遮熱弱溶剤シリコン塗料\n外壁：弱溶剤シリコン塗料\n付帯物：弱溶剤シリコン塗料",
+    "other_work": "脱衣場床の腐食部補修工事「木下地、床造作、CF貼り」、軒天換気口 更新、電気主線 ｻﾄﾞﾙﾊﾞﾝﾄﾞSUS更新、換気口 SUS製品へ更新",
+    "notes": "",
+    "before": {
+      "url": "img/works/33-1.webp",
+      "name": "33-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/33-2.webp",
+      "name": "33-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/33-an.webp",
+      "name": "33-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 33
+  },
+  {
+    "id": 34,
+    "title": "青葉区 戸建 屋根塗装・外壁、外構塗装・ベランダ防水・付帯物塗装 S様邸",
+    "category_id": 1,
+    "city": "横浜市青葉区",
+    "ward": "青葉区",
+    "building": "戸建",
+    "customer": "S様邸",
+    "summary": "屋根塗装・外壁、外構塗装・ベランダ防水・付帯物塗装",
+    "scope": "屋根塗装・外壁、外構塗装・ベランダ防水・付帯物塗装その他工事",
+    "period": "3週間",
+    "spec": "屋根：遮熱弱溶剤シリコン塗料\n外壁：水性シリコン塗料＋防汚コート\n付帯物：弱溶剤シリコン塗料",
+    "other_work": "ベランダ:ウレタン防水\nタイル壁:シラン系浸透性吸水防止材塗布",
+    "notes": "",
+    "before": {
+      "url": "img/works/34-1.webp",
+      "name": "34-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/34-2.webp",
+      "name": "34-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/34-an.webp",
+      "name": "34-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 34
+  },
+  {
+    "id": 35,
+    "title": "世田谷区 戸建 屋根塗装 N様邸",
+    "category_id": 2,
+    "city": "東京都世田谷区",
+    "ward": "世田谷区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "屋根塗装",
+    "scope": "屋根塗装",
+    "period": "1週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/35-1.webp",
+      "name": "35-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/35-2.webp",
+      "name": "35-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/35-an.webp",
+      "name": "35-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 35
+  },
+  {
+    "id": 36,
+    "title": "港南区 戸建 屋根塗装・外壁塗装・付帯物塗装ほか工事 S様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "S様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装ほか工事",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装ほか工事",
+    "period": "4週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "戸袋 鏡板張替え、木製面格子 解体、車庫シャッター 更新",
+    "notes": "",
+    "before": {
+      "url": "img/works/36-1.webp",
+      "name": "36-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/36-2.webp",
+      "name": "36-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/36-an.webp",
+      "name": "36-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 36
+  },
+  {
+    "id": 37,
+    "title": "金沢区 戸建 屋根葺き替え・外壁塗装・付帯物塗装 F様邸",
+    "category_id": 1,
+    "city": "横浜市金沢区",
+    "ward": "金沢区",
+    "building": "戸建",
+    "customer": "F様邸",
+    "summary": "屋根葺き替え・外壁塗装・付帯物塗装",
+    "scope": "屋根葺き替え・外壁塗装・付帯物塗装",
+    "period": "4週間",
+    "spec": "屋根:ガルバリウム鋼板屋根カバー工法\n外壁:水性シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/37-1.webp",
+      "name": "37-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/37-2.webp",
+      "name": "37-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/37-an.webp",
+      "name": "37-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 37
+  },
+  {
+    "id": 38,
+    "title": "磯子区 賃貸物件 屋根塗装・外壁塗装・付帯物塗装 ファミールN",
+    "category_id": 3,
+    "city": "横浜市磯子区",
+    "ward": "磯子区",
+    "building": "集合住宅",
+    "customer": "ファミールN",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/38-1.webp",
+      "name": "38-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/38-2.webp",
+      "name": "38-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 38
+  },
+  {
+    "id": 39,
+    "title": "旭区 戸建 擁壁補修 Y様邸",
+    "category_id": 1,
+    "city": "横浜市旭区",
+    "ward": "旭区",
+    "building": "戸建",
+    "customer": "Y様邸",
+    "summary": "擁壁補修",
+    "scope": "外構擁壁塗装",
+    "period": "2週間",
+    "spec": "爆裂補修、吹付補修、弱溶剤シリコン塗装",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/39-1.webp",
+      "name": "39-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/39-2.webp",
+      "name": "39-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/39-an.webp",
+      "name": "39-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 39
+  },
+  {
+    "id": 40,
+    "title": "港南区 戸建 屋根塗装・外壁塗装・付帯物塗装ほか工事 K様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装ほか工事",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装ほか工事",
+    "period": "3週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料\nベランダ/ひさし:ウレタン防水",
+    "other_work": "トップライト撤去工事/面格子新設/インターホンケーブル埋設/各所防水工事",
+    "notes": "",
+    "before": {
+      "url": "img/works/40-1.webp",
+      "name": "40-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/40-2.webp",
+      "name": "40-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/40-an.webp",
+      "name": "40-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 40
+  },
+  {
+    "id": 41,
+    "title": "目黒区 戸建 屋根塗装・外壁塗装・付帯物塗装ほか工事 K様邸",
+    "category_id": 2,
+    "city": "東京都目黒区",
+    "ward": "目黒区",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装ほか工事",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装ほか工事",
+    "period": "3週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "階段タイル張り替え/シーリング打ち換え",
+    "notes": "",
+    "before": {
+      "url": "img/works/41-1.webp",
+      "name": "41-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/41-2.webp",
+      "name": "41-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/41-an.webp",
+      "name": "41-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 41
+  },
+  {
+    "id": 42,
+    "title": "渋谷区 屋上防水 A様邸",
+    "category_id": 2,
+    "city": "東京都渋谷区",
+    "ward": "渋谷区",
+    "building": "戸建",
+    "customer": "A様邸",
+    "summary": "屋上防水",
+    "scope": "屋上防水",
+    "period": "10日間",
+    "spec": "ウレタン防水 通気緩衝工法",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/42-1.webp",
+      "name": "42-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/42-2.webp",
+      "name": "42-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 42
+  },
+  {
+    "id": 43,
+    "title": "港北区 戸建 外構塗装 Y様邸",
+    "category_id": 1,
+    "city": "横浜市港北区",
+    "ward": "港北区",
+    "building": "戸建",
+    "customer": "Y様邸",
+    "summary": "外構塗装",
+    "scope": "外壁塗装",
+    "period": "1週間",
+    "spec": "ランデックスコートWS疎水剤FC特殊工法",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/43-1.webp",
+      "name": "43-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/43-2.webp",
+      "name": "43-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 43
+  },
+  {
+    "id": 44,
+    "title": "台東区 浅草H様 アトラクション内補修・塗装",
+    "category_id": 3,
+    "city": "東京都台東区",
+    "ward": "台東区",
+    "building": "施設",
+    "customer": "浅草H様",
+    "summary": "アトラクション内補修・塗装",
+    "scope": "アトラクション内装破損部の補修、塗装",
+    "period": "3週間",
+    "spec": "下塗り:水性2液変成エポキシ錆止め\n中塗り/上塗り:原膜形ポリウレタン樹脂塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/44-1.webp",
+      "name": "44-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/44-2.webp",
+      "name": "44-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 44
+  },
+  {
+    "id": 45,
+    "title": "世田谷区 賃貸物件 屋上防水・ルーフバルコニー防水・一部壁塗装工事・斜壁防水 M様邸",
+    "category_id": 3,
+    "city": "東京都世田谷区",
+    "ward": "世田谷区",
+    "building": "集合住宅",
+    "customer": "M様邸",
+    "summary": "屋上防水・ルーフバルコニー防水・一部壁塗装工事・斜壁防水",
+    "scope": "屋上/ルーフバルコニー/斜壁",
+    "period": "2週間",
+    "spec": "ウレタン防水\n斜壁:特殊アクリルクリア防水(セブンS)",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/45-1.webp",
+      "name": "45-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/45-2.webp",
+      "name": "45-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/45-an.webp",
+      "name": "45-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 45
+  },
+  {
+    "id": 46,
+    "title": "鎌倉市 戸建 屋根塗装・外壁塗装 O様邸",
+    "category_id": 2,
+    "city": "鎌倉市",
+    "ward": "鎌倉市",
+    "building": "戸建",
+    "customer": "O様邸",
+    "summary": "屋根塗装・外壁塗装",
+    "scope": "屋根塗装・外壁塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "シーリング打ち替え",
+    "notes": "",
+    "before": {
+      "url": "img/works/46-1.webp",
+      "name": "46-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/46-2.webp",
+      "name": "46-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 46
+  },
+  {
+    "id": 47,
+    "title": "品川区 戸建 屋根塗装・外壁塗装 I様邸",
+    "category_id": 2,
+    "city": "東京都品川区",
+    "ward": "品川区",
+    "building": "戸建",
+    "customer": "I様邸",
+    "summary": "屋根塗装・外壁塗装",
+    "scope": "屋根塗装・外壁塗装",
+    "period": "2週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "シーリング打ち替え",
+    "notes": "",
+    "before": {
+      "url": "img/works/47-1.webp",
+      "name": "47-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/47-2.webp",
+      "name": "47-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/47-an.webp",
+      "name": "47-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 47
+  },
+  {
+    "id": 48,
+    "title": "旭区 戸建 屋根塗装・外壁塗装・付帯物塗装 T様邸",
+    "category_id": 1,
+    "city": "横浜市旭区",
+    "ward": "旭区",
+    "building": "戸建",
+    "customer": "T様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱弱溶剤シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/48-1.webp",
+      "name": "48-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/48-2.webp",
+      "name": "48-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 48
+  },
+  {
+    "id": 49,
+    "title": "港南区 戸建 屋根塗装・外壁塗装・付帯物塗装 T様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "T様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "ベランダ防水保護塗装\nシーリング打替え\nベランダ上裏ボード張替え",
+    "notes": "",
+    "before": {
+      "url": "img/works/49-1.webp",
+      "name": "49-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/49-2.webp",
+      "name": "49-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 49
+  },
+  {
+    "id": 50,
+    "title": "鎌倉市 戸建 屋根塗装・外壁塗装・付帯物塗装 K様邸",
+    "category_id": 2,
+    "city": "鎌倉市",
+    "ward": "鎌倉市",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱シリコン塗料\n外壁:遮熱シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "ベランダ防水保護塗装\nシーリング打替え",
+    "notes": "",
+    "before": {
+      "url": "img/works/50-1.webp",
+      "name": "50-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/50-2.webp",
+      "name": "50-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/50-an.webp",
+      "name": "50-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 50
+  },
+  {
+    "id": 51,
+    "title": "鎌倉市 戸建 屋根塗装・外壁塗装・付帯物塗装 0様邸",
+    "category_id": 2,
+    "city": "鎌倉市",
+    "ward": "鎌倉市",
+    "building": "戸建",
+    "customer": "O様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "ベランダ防水保護塗装",
+    "notes": "",
+    "before": {
+      "url": "img/works/51-1.webp",
+      "name": "51-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/51-2.webp",
+      "name": "51-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 51
+  },
+  {
+    "id": 52,
+    "title": "綾瀬市 社員寮 屋上防水・外壁塗装・付帯物塗装 Ｋ㈱様",
+    "category_id": 3,
+    "city": "綾瀬市",
+    "ward": "綾瀬市",
+    "building": "社員寮",
+    "customer": "Ｋ㈱様",
+    "summary": "屋上防水・外壁塗装・付帯物塗装",
+    "scope": "屋上防水・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋上:ウレタン防水\n外壁:フッ素樹脂塗料\n付帯物:シリコン樹脂塗料",
+    "other_work": "ベランダ防水\n外構・階段 大理石貼り\nシーリング打替え",
+    "notes": "",
+    "before": {
+      "url": "img/works/52-1.webp",
+      "name": "52-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/52-2.webp",
+      "name": "52-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 52
+  },
+  {
+    "id": 53,
+    "title": "綾瀬市 社員寮 屋根塗装・外壁塗装・付帯物塗装 Ｋ㈱様",
+    "category_id": 3,
+    "city": "綾瀬市",
+    "ward": "綾瀬市",
+    "building": "社員寮",
+    "customer": "Ｋ㈱様",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "3週間",
+    "spec": "屋根:遮熱シリコン塗料\n外壁:弱溶剤シリコン塗料(一部４色グラデーションフッ素塗料スプレー）\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "内装クロス貼り替え\nガラス交換\nドアノブ交換、錠前新設など",
+    "notes": "備考: お施主様の会社のロゴカラーを外壁に転写したデザインをリクエスト頂きましたので映えるような青のグラデーションを吹付にて施工しました。",
+    "before": {
+      "url": "img/works/53-1.webp",
+      "name": "53-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/53-2.webp",
+      "name": "53-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 53
+  },
+  {
+    "id": 54,
+    "title": "大和市 門扉の塗装エイジングテイスト Ｋ様邸",
+    "category_id": 2,
+    "city": "大和市",
+    "ward": "大和市",
+    "building": "戸建",
+    "customer": "Ｋ様邸",
+    "summary": "門扉の塗装エイジングテイスト",
+    "scope": "門扉",
+    "period": "1日",
+    "spec": "ベースコート → 銀粉・金粉加工 → フッ素クリヤー",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/54-1.webp",
+      "name": "54-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/54-2.webp",
+      "name": "54-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 54
+  },
+  {
+    "id": 55,
+    "title": "南区 外構床特殊塗装 Y様邸",
+    "category_id": 1,
+    "city": "横浜市南区",
+    "ward": "南区",
+    "building": "戸建",
+    "customer": "Y様邸",
+    "summary": "外構床特殊塗装",
+    "scope": "外構 床",
+    "period": "3日",
+    "spec": "多液型ＭＭＡ樹脂抗菌塗料",
+    "other_work": "ユータックオリゴマー",
+    "notes": "",
+    "before": {
+      "url": "img/works/55-1.webp",
+      "name": "55-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/55-2.webp",
+      "name": "55-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 55
+  },
+  {
+    "id": 56,
+    "title": "瀬谷区 屋上ほか防水・外壁塗装・付帯物塗装 LV瀬谷",
+    "category_id": 3,
+    "city": "横浜市瀬谷区",
+    "ward": "瀬谷区",
+    "building": "集合住宅",
+    "customer": "LV瀬谷",
+    "summary": "屋上ほか防水・外壁塗装・付帯物塗装",
+    "scope": "屋上ほか防水・外壁塗装・付帯物塗装",
+    "period": "4週間",
+    "spec": "屋上、RBL:ウレタン防水\n外壁:1液水性ラジカル制御形ハイブリッド高耐候性塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "下地補修工事、シーリングほかポリカスクリーン張り替え",
+    "notes": "",
+    "before": {
+      "url": "img/works/56-1.webp",
+      "name": "56-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/56-2.webp",
+      "name": "56-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 56
+  },
+  {
+    "id": 57,
+    "title": "保土ヶ谷区 外壁防水塗装・ベランダ防水・付帯物塗装 Aビル",
+    "category_id": 3,
+    "city": "横浜市保土ヶ谷区",
+    "ward": "保土ヶ谷区",
+    "building": "ビル",
+    "customer": "Aビル",
+    "summary": "外壁防水塗装・ベランダ防水・付帯物塗装",
+    "scope": "外壁防水塗装・ベランダ防水・付帯物塗装",
+    "period": "5週間",
+    "spec": "屋根:遮熱シリコン塗料\n外壁:パラデックスＤ材＋1液水性ラジカル制御形ハイブリッド高耐候性塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "躯体下地補修工事、シーリングほか建築補修工事（金属溶接・造作作業）",
+    "notes": "",
+    "before": {
+      "url": "img/works/57-1.webp",
+      "name": "57-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/57-2.webp",
+      "name": "57-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": true,
+    "sort": 57
+  },
+  {
+    "id": 58,
+    "title": "目黒区 屋根塗装・外壁塗装・付帯物塗装 S様邸",
+    "category_id": 2,
+    "city": "東京都目黒区",
+    "ward": "目黒区",
+    "building": "戸建",
+    "customer": "S様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装",
+    "period": "5週間",
+    "spec": "屋根:遮熱シリコン塗料\n外壁:弱溶剤シリコン塗料\n付帯物:弱溶剤シリコン塗料",
+    "other_work": "下地補修工事、シーリングほか長尺シート更新、バルコニー塩ビシート防水、敷石マット",
+    "notes": "",
+    "before": {
+      "url": "img/works/58-1.webp",
+      "name": "58-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/58-2.webp",
+      "name": "58-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 58
+  },
+  {
+    "id": 59,
+    "title": "中区 よこはまCW様",
+    "category_id": 3,
+    "city": "横浜市中区",
+    "ward": "中区",
+    "building": "施設",
+    "customer": "よこはまCW様",
+    "summary": "遊戯施設改修工事",
+    "scope": "施設内塗装",
+    "period": "5日間",
+    "spec": "2成分型変成シリコンシーリング\nターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/59-1.webp",
+      "name": "59-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/59-2.webp",
+      "name": "59-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 59
+  },
+  {
+    "id": 60,
+    "title": "渋谷区 屋上ウレタン防水 Sビル様",
+    "category_id": 3,
+    "city": "東京都渋谷区",
+    "ward": "渋谷区",
+    "building": "ビル",
+    "customer": "Sビル様",
+    "summary": "屋上ウレタン防水",
+    "scope": "屋上",
+    "period": "2週間",
+    "spec": "ウレタン防水",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/60-1.webp",
+      "name": "60-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/60-2.webp",
+      "name": "60-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 60
+  },
+  {
+    "id": 61,
+    "title": "相模原市 戸建 ルーフ塗装 K様邸",
+    "category_id": 2,
+    "city": "相模原市",
+    "ward": "相模原市",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "ルーフ塗装",
+    "scope": "ルーフ補修塗装",
+    "period": "１日",
+    "spec": "ＦＲＰ樹脂補修、保護トップコート",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/61-1.webp",
+      "name": "61-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/61-2.webp",
+      "name": "61-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 61
+  },
+  {
+    "id": 62,
+    "title": "世田谷区 屋上シート防水 B/S様",
+    "category_id": 3,
+    "city": "東京都世田谷区",
+    "ward": "世田谷区",
+    "building": "",
+    "customer": "B/S様",
+    "summary": "屋上シート防水",
+    "scope": "屋上",
+    "period": "4週間",
+    "spec": "塩ビシート防水、不用品全処分、笠木補修、斜壁防水",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/62-1.webp",
+      "name": "62-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/62-2.webp",
+      "name": "62-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 62
+  },
+  {
+    "id": 63,
+    "title": "栄区 戸建 外壁・屋根・付帯物・外構塗装 H様邸",
+    "category_id": 1,
+    "city": "横浜市栄区",
+    "ward": "栄区",
+    "building": "戸建",
+    "customer": "H様邸",
+    "summary": "外壁・屋根・付帯物・外構塗装",
+    "scope": "屋根塗装・外壁塗装・付帯物塗装・外構吹付塗装",
+    "period": "4週間",
+    "spec": "屋根: 遮熱シリコン塗料\n外壁: 砂壁状意匠塗材改修用シリコン系つや消し塗料\n付帯物: 弱溶剤シリコン塗料\nその他:ベランダウレタン防水更新\n外構： 石材調キャスト模様仕上げ塗材（有色陶磁器質骨材仕上げ塗材）",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/63-1.webp",
+      "name": "63-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/63-2.webp",
+      "name": "63-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 63
+  },
+  {
+    "id": 64,
+    "title": "目黒区 大規模修繕工事 Zビル様",
+    "category_id": 3,
+    "city": "東京都目黒区",
+    "ward": "目黒区",
+    "building": "ビル",
+    "customer": "Zビル様",
+    "summary": "大規模修繕工事",
+    "scope": "屋上・開放廊下・外壁・屋根・その他",
+    "period": "9週間",
+    "spec": "屋上・開放廊下:ウレタン防水\n外部階段、内部廊下、開放廊下:長尺シート\n外壁:水性シリコン樹脂塗料\n金属屋根:遮熱塗料\n鉄部：弱溶剤シリコン樹脂塗料\n上裏：透湿型塗料\n敷地内土間：エポキシ樹脂床用塗材",
+    "other_work": "ポスト改修、照明器具更新、生活廃棄物処分",
+    "notes": "",
+    "before": {
+      "url": "img/works/64-1.webp",
+      "name": "64-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/64-2.webp",
+      "name": "64-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/64-an.webp",
+      "name": "64-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 64
+  },
+  {
+    "id": 65,
+    "title": "港南区 戸建 外構部塗装 K様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "外構部塗装",
+    "scope": "外構部",
+    "period": "4日間",
+    "spec": "外構部塗装：石調塗材ローラー仕上げ",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/65-1.webp",
+      "name": "65-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/65-2.webp",
+      "name": "65-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 65
+  },
+  {
+    "id": 66,
+    "title": "港南区 戸建 外壁・屋根その他塗装 S様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "S様邸",
+    "summary": "外壁・屋根その他塗装",
+    "scope": "外壁・屋根・付帯物・防水・外構部",
+    "period": "3週間",
+    "spec": "外壁：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n屋根：太陽熱高反射シリコン系屋根用塗料\n付帯物：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n防水：ＦＲＰ樹脂補修、保護トップコート\n外構部：タイル薬品洗浄",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/66-1.webp",
+      "name": "66-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/66-2.webp",
+      "name": "66-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 66
+  },
+  {
+    "id": 67,
+    "title": "栄区 戸建 外壁・屋根その他塗装 S様邸",
+    "category_id": 1,
+    "city": "横浜市栄区",
+    "ward": "栄区",
+    "building": "戸建",
+    "customer": "S様邸",
+    "summary": "外壁・屋根その他塗装",
+    "scope": "外壁・屋根・付帯物・防水",
+    "period": "5週間",
+    "spec": "外壁：ラジカル制御形ハイブリッド高耐候性塗料\n屋根：太陽熱高反射シリコン系屋根用塗料\n付帯物：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n防水：ウレタン防水、保護トップコート",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/67-1.webp",
+      "name": "67-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/67-2.webp",
+      "name": "67-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 67
+  },
+  {
+    "id": 68,
+    "title": "磯子区 戸建 屋根塗装・外壁塗装・付帯物塗装 I様邸",
+    "category_id": 1,
+    "city": "横浜市磯子区",
+    "ward": "磯子区",
+    "building": "戸建",
+    "customer": "I様邸",
+    "summary": "屋根塗装・外壁塗装・付帯物塗装",
+    "scope": "屋根塗装・外壁塗装・ベランダ防水・付帯物塗装その他工事",
+    "period": "2週間",
+    "spec": "外壁：ラジカル制御形ハイブリッド高耐候性塗料\n屋根：太陽熱高反射シリコン系屋根用塗料\n付帯物：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\nベランダ床：防水保護トップコート\n他シーリング打替え",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/68-1.webp",
+      "name": "68-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/68-2.webp",
+      "name": "68-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/68-an.webp",
+      "name": "68-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": true,
+    "sort": 68
+  },
+  {
+    "id": 69,
+    "title": "文京区 外壁塗装・防水塗装・付帯物塗装 Tビル",
+    "category_id": 3,
+    "city": "東京都文京区",
+    "ward": "文京区",
+    "building": "ビル",
+    "customer": "Tビル",
+    "summary": "外壁塗装・防水塗装・付帯物塗装",
+    "scope": "外壁・付帯物・防水",
+    "period": "5週間",
+    "spec": "外壁パネル：ターペン可溶2液シリコン塗料\n外壁吹付タイル：水性シリコン塗料\n付帯物：ターペン可溶2液シリコン塗料\n防水：ウレタン防水\n他シーリング打替え",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/69-1.webp",
+      "name": "69-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/69-2.webp",
+      "name": "69-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 69
+  },
+  {
+    "id": 70,
+    "title": "神奈川区 戸建 屋根塗装 S様邸",
+    "category_id": 1,
+    "city": "横浜市神奈川区",
+    "ward": "神奈川区",
+    "building": "戸建",
+    "customer": "S様邸",
+    "summary": "屋根塗装",
+    "scope": "屋根",
+    "period": "1.5週間",
+    "spec": "屋根：太陽熱高反射シリコン系屋根用塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/70-1.webp",
+      "name": "70-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/70-2.webp",
+      "name": "70-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 70
+  },
+  {
+    "id": 71,
+    "title": "栄区 戸建 外壁・屋根・付帯物塗装 I様邸",
+    "category_id": 1,
+    "city": "横浜市栄区",
+    "ward": "栄区",
+    "building": "戸建",
+    "customer": "I様邸",
+    "summary": "外壁・屋根・付帯物塗装",
+    "scope": "外壁・屋根・付帯物",
+    "period": "3.5週間",
+    "spec": "外壁：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n屋根：ガルバリウム鋼板屋根材のカバー工法\n付帯物：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/71-1.webp",
+      "name": "71-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/71-2.webp",
+      "name": "71-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": true,
+    "sort": 71
+  },
+  {
+    "id": 72,
+    "title": "戸塚区 戸建 外壁・屋根・付帯物塗装 H様邸",
+    "category_id": 1,
+    "city": "横浜市戸塚区",
+    "ward": "戸塚区",
+    "building": "戸建",
+    "customer": "H様邸",
+    "summary": "外壁・屋根・付帯物塗装",
+    "scope": "外壁・屋根・付帯物",
+    "period": "3週間",
+    "spec": "外壁：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n屋根：太陽熱高反射シリコン系屋根用塗料\n付帯物：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n防水(外壁目地)：2成分型変成シリコンシーリング",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/72-1.webp",
+      "name": "72-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/72-2.webp",
+      "name": "72-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 72
+  },
+  {
+    "id": 73,
+    "title": "中区 よこはまCW様",
+    "category_id": 3,
+    "city": "横浜市中区",
+    "ward": "中区",
+    "building": "施設",
+    "customer": "よこはまCW様",
+    "summary": "遊戯施設改修工事",
+    "scope": "施設内塗装",
+    "period": "1日間",
+    "spec": "ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/73-1.webp",
+      "name": "73-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/73-2.webp",
+      "name": "73-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 73
+  },
+  {
+    "id": 74,
+    "title": "港南区 戸建 外壁・屋根・付帯物塗装 N様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "外壁・屋根・付帯物塗装",
+    "scope": "外壁・屋根・付帯物・防水・外構部",
+    "period": "3.5週間",
+    "spec": "外壁：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n屋根：太陽熱高反射シリコン系屋根用塗料\n付帯物：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n防水：ウレタン防水、保護トップコート\n外構部：タイル薬品洗浄\n雨樋排水改善工事",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/74-1.webp",
+      "name": "74-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/74-2.webp",
+      "name": "74-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 74
+  },
+  {
+    "id": 75,
+    "title": "港南区 鉄骨階段塗装 N様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "鉄骨階段塗装",
+    "scope": "鉄骨階段",
+    "period": "1週間",
+    "spec": "鉄部：ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n階段踏面：1液水性アクリル床用塗料(艶消・骨材入り)",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/75-1.webp",
+      "name": "75-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/75-2.webp",
+      "name": "75-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 75
+  },
+  {
+    "id": 76,
+    "title": "港北区 戸建 ベランダ ウレタン防水 T様邸",
+    "category_id": 1,
+    "city": "横浜市港北区",
+    "ward": "港北区",
+    "building": "戸建",
+    "customer": "T様邸",
+    "summary": "ベランダ ウレタン防水",
+    "scope": "ベランダ防水",
+    "period": "1週間",
+    "spec": "既存塩ビシート撤去\nウレタン防水",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/76-1.webp",
+      "name": "76-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/76-2.webp",
+      "name": "76-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 76
+  },
+  {
+    "id": 77,
+    "title": "世田谷区 戸建 屋上防水 I様邸",
+    "category_id": 2,
+    "city": "東京都世田谷区",
+    "ward": "世田谷区",
+    "building": "戸建",
+    "customer": "I様邸",
+    "summary": "屋上防水",
+    "scope": "屋上 他",
+    "period": "1週間",
+    "spec": "既存塩ビシート\nウレタン防水密着工法",
+    "other_work": "外周フェンス補修サービス",
+    "notes": "",
+    "before": {
+      "url": "img/works/77-1.webp",
+      "name": "77-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/77-2.webp",
+      "name": "77-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 77
+  },
+  {
+    "id": 78,
+    "title": "目黒区 マンション 屋上防水",
+    "category_id": 3,
+    "city": "東京都目黒区",
+    "ward": "目黒区",
+    "building": "マンション",
+    "customer": "",
+    "summary": "屋上防水",
+    "scope": "屋上",
+    "period": "2週間",
+    "spec": "既存塩ビシート\nウレタン防水密着工法",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/78-1.webp",
+      "name": "78-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/78-2.webp",
+      "name": "78-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 78
+  },
+  {
+    "id": 79,
+    "title": "磯子区 戸建 外壁・屋根・付帯物・鉄骨階段 N様邸",
+    "category_id": 1,
+    "city": "横浜市磯子区",
+    "ward": "磯子区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "外壁・屋根・付帯物・鉄骨階段",
+    "scope": "外壁・屋根・付帯物・鉄骨階段",
+    "period": "4週間",
+    "spec": "外壁:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n陸屋根とベランダ:ウレタン防水\n付帯物:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n鉄骨階段:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n階段ステップシート、踊り場シート",
+    "other_work": "アルミ手摺新設",
+    "notes": "",
+    "before": {
+      "url": "img/works/79-1.webp",
+      "name": "79-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/79-2.webp",
+      "name": "79-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/79-an.webp",
+      "name": "79-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": true,
+    "sort": 79
+  },
+  {
+    "id": 80,
+    "title": "目黒区 戸建 外壁・屋根・付帯物塗装 K様邸",
+    "category_id": 2,
+    "city": "東京都目黒区",
+    "ward": "目黒区",
+    "building": "戸建",
+    "customer": "K様邸",
+    "summary": "外壁・屋根・付帯物塗装",
+    "scope": "外壁・屋根・付帯物 他",
+    "period": "3.5週間",
+    "spec": "外壁:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n屋根:太陽熱高反射シリコン系屋根用遮熱塗料\n付帯物:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\nベランダ:ウレタン防水\n外壁目地:2成分型ウレタンシーリング",
+    "other_work": "雨どい補修サービス\n防犯カメラ新設サービス\n階段、玄関前床タイル薬品洗浄サービス",
+    "notes": "",
+    "before": {
+      "url": "img/works/80-1.webp",
+      "name": "80-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/80-2.webp",
+      "name": "80-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/80-an.webp",
+      "name": "80-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": false,
+    "sort": 80
+  },
+  {
+    "id": 81,
+    "title": "戸塚区 戸建 外壁・屋根・付帯物塗装 N様邸",
+    "category_id": 1,
+    "city": "横浜市戸塚区",
+    "ward": "戸塚区",
+    "building": "戸建",
+    "customer": "N様邸",
+    "summary": "外壁・屋根・付帯物塗装",
+    "scope": "",
+    "period": "",
+    "spec": "",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/81-1.webp",
+      "name": "81-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/81-2.webp",
+      "name": "81-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/81-an.webp",
+      "name": "81-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": true,
+    "sort": 81
+  },
+  {
+    "id": 82,
+    "title": "金沢区 戸建 外壁・屋根・付帯物塗装 A様邸",
+    "category_id": 1,
+    "city": "横浜市金沢区",
+    "ward": "金沢区",
+    "building": "戸建",
+    "customer": "A様邸",
+    "summary": "外壁・屋根・付帯物塗装",
+    "scope": "外壁・屋根・付帯物 他",
+    "period": "3.5週間",
+    "spec": "外壁:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n屋根:太陽熱高反射シリコン系屋根用遮熱塗料\n付帯物:ターペン可溶1液ラジカル制御形ハイブリッド高耐候性塗料\n外壁目地:2成分型ウレタンシーリング",
+    "other_work": "バルコニー雨漏り修繕\n排水改善（竪樋増設）",
+    "notes": "",
+    "before": {
+      "url": "img/works/82-1.webp",
+      "name": "82-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/82-2.webp",
+      "name": "82-2.webp",
+      "type": "image/webp"
+    },
+    "survey": {
+      "url": "img/works/82-an.webp",
+      "name": "82-an.webp",
+      "type": "image/webp"
+    },
+    "published": true,
+    "featured": true,
+    "sort": 82
+  },
+  {
+    "id": 83,
+    "title": "港南区 戸建 外壁・その他塗装 内装事例 A様邸",
+    "category_id": 1,
+    "city": "横浜市港南区",
+    "ward": "港南区",
+    "building": "戸建",
+    "customer": "A様邸",
+    "summary": "外壁・その他塗装・内装",
+    "scope": "浴室木製建具・薬品洗い施工",
+    "period": "",
+    "spec": "",
+    "other_work": "",
+    "notes": "",
+    "before": {
+      "url": "img/works/83-1.webp",
+      "name": "83-1.webp",
+      "type": "image/webp"
+    },
+    "after": {
+      "url": "img/works/83-2.webp",
+      "name": "83-2.webp",
+      "type": "image/webp"
+    },
+    "survey": null,
+    "published": true,
+    "featured": false,
+    "sort": 83
+  }
+]

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="img/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&family=Shippori+Mincho+B1:wght@600&display=swap">
+    <link rel="stylesheet" href="css/site.css">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>よくあるご質問｜有限会社 足立塗装</title>
+    <meta name="description" content="外壁塗装の工期、お見積り、お支払い、工事中の生活など、足立塗装によくいただくご質問にお答えします。">
+    <link data-t-source="fq1" href="_sys/data/faqs.json?category=塗装が必要かもと思ったら&_sort=sort">
+    <link data-t-source="fq2" href="_sys/data/faqs.json?category=費用・お支払いについて&_sort=sort">
+    <link data-t-source="fq3" href="_sys/data/faqs.json?category=工事中の生活について&_sort=sort">
+    <link data-t-source="fq4" href="_sys/data/faqs.json?category=クローンタイル&_sort=sort">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <section class="page-hero">
+            <div class="media"><img src="img/works/5-1.webp" alt="" fetchpriority="high"></div>
+            <div class="inner wrap">
+                <span class="en">Q&amp;A</span>
+                <h1><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>よくあるご質問</h1>
+                <p>塗装工事について、お客様からよくいただくご質問をまとめました。ここにないことも、どうぞお気軽にお尋ねください。</p>
+            </div>
+        </section>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li>よくあるご質問</li></ol></nav>
+
+        <section class="section">
+            <div class="wrap-narrow">
+                <nav class="faq-nav" aria-label="質問の分類">
+                    <a class="tab" href="#faq-start">塗装が必要かもと思ったら</a>
+                    <a class="tab" href="#faq-money">費用・お支払い</a>
+                    <a class="tab" href="#faq-life">工事中の生活</a>
+                    <a class="tab" href="#faq-tile">クローンタイル</a>
+                </nav>
+                <section class="faq-group reveal" id="faq-start">
+                    <h2 class="faq-h"><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>塗装が必要かもと思ったら</h2>
+                    <details class="faq" data-t-list="fq1">
+                        <summary><span class="q">Q</span><span>{fq1.question}</span><span class="pm" aria-hidden="true"></span></summary>
+                        <div class="a-row"><span class="a">A</span><p>{fq1.answer}</p></div>
+                    </details>
+                </section>
+                <section class="faq-group reveal" id="faq-money">
+                    <h2 class="faq-h"><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>費用・お支払いについて</h2>
+                    <details class="faq" data-t-list="fq2">
+                        <summary><span class="q">Q</span><span>{fq2.question}</span><span class="pm" aria-hidden="true"></span></summary>
+                        <div class="a-row"><span class="a">A</span><p>{fq2.answer}</p></div>
+                    </details>
+                </section>
+                <section class="faq-group reveal" id="faq-life">
+                    <h2 class="faq-h"><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>工事中の生活について</h2>
+                    <details class="faq" data-t-list="fq3">
+                        <summary><span class="q">Q</span><span>{fq3.question}</span><span class="pm" aria-hidden="true"></span></summary>
+                        <div class="a-row"><span class="a">A</span><p>{fq3.answer}</p></div>
+                    </details>
+                </section>
+                <section class="faq-group reveal" id="faq-tile">
+                    <h2 class="faq-h"><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>クローンタイル（YT工法）について</h2>
+                    <details class="faq" data-t-list="fq4">
+                        <summary><span class="q">Q</span><span>{fq4.question}</span><span class="pm" aria-hidden="true"></span></summary>
+                        <div class="a-row"><span class="a">A</span><p>{fq4.answer}</p></div>
+                    </details>
+                </section>
+            </div>
+        </section>
+    </div>
+</body>
+
+</html>

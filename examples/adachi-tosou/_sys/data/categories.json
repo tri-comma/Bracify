@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "name": "市内・戸建て",
+    "slug": "city",
+    "description": "横浜市内の戸建住宅"
+  },
+  {
+    "id": 2,
+    "name": "市外・戸建て",
+    "slug": "outside",
+    "description": "横浜市外の戸建住宅"
+  },
+  {
+    "id": 3,
+    "name": "オーナー様・法人様",
+    "slug": "owner",
+    "description": "マンション・ビル・施設"
+  }
+]

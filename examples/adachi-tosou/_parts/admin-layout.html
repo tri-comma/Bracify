@@ -1,0 +1,24 @@
+<!-- 管理画面の共通レイアウト。admin*.html は <body data-t-include="_parts/admin-layout.html"> でこの枠を使い、
+     data-t-content="title" / "actions" / "main" を埋めます。
+     下の meta で、管理画面はすべて管理者としてログインしないと開けません（ログインしていなければ login.html へ移動します）。 -->
+<meta name="bracify-access" content="admin">
+<a class="sr-only" href="#adm-main">本文へスキップ</a>
+<div class="adm">
+    <aside class="adm-side" data-t-include="_parts/admin-nav.html"></aside>
+    <div class="adm-main">
+        <header class="adm-top">
+            <h1 data-t-content="title">管理画面</h1>
+            <div class="adm-actions" data-t-content="actions"></div>
+        </header>
+        <main class="adm-body" id="adm-main">
+            <!-- 保存・削除のあとのお知らせと、保存できなかったときのまとめ（どのページでも同じ表示） -->
+            <p class="notice ok" role="status" data-t-if="_sys.query.saved">保存しました。公開サイトにもすぐ反映されます。</p>
+            <p class="notice ok" role="status" data-t-if="_sys.query.deleted">削除しました。</p>
+            <div class="notice err" role="alert" data-t-if="_sys.query.error">
+                <div><strong>保存できませんでした。</strong>{_sys.query.error}</div>
+            </div>
+            <div data-t-content="main"></div>
+        </main>
+        <footer class="adm-foot">有限会社 足立塗装 管理画面　｜　内容を変えると、公開中のホームページにすぐ反映されます。</footer>
+    </div>
+</div>
