@@ -896,3 +896,19 @@ body:has(.lightbox:target) .mobile-bar { display: none; }
   .kv-title { position: absolute; z-index: 2; left: var(--gutter); right: var(--gutter); top: calc(min(68svh, 560px) - 150px); color: #fff; }
 }
 @media (max-width: 860px) { .kv .eyebrow .long { display: none; } }
+/* review 8 */
+.pics img[src*="yt_d_image11"] { object-fit: contain; aspect-ratio: 2 / 1; background: #fff; filter: none; }
+.feature-media.is-small { background: none; border: 0; padding: 0; min-height: 0; }
+.feature-media.is-small img { width: 100%; max-width: 460px; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); }
+.lic-groups { align-items: start; }
+.gallery img { object-position: center 65%; }
+.notice { padding: 20px 24px; background: var(--paper); color: var(--navy); border-radius: var(--radius); line-height: 1.9; }
+@media (max-width: 860px) {
+  .badges { grid-template-columns: repeat(auto-fit, 200px); justify-content: center; }
+  .works-grid.related-grid > :nth-child(3) { display: none; }
+  .way-cards { grid-template-columns: 1fr; gap: 12px; }
+  .way-cards a { grid-template-columns: 48px 1fr; grid-template-rows: auto; justify-items: start; text-align: left; padding: 18px 20px; column-gap: 16px; row-gap: 2px; }
+  .way-cards a .ic { grid-row: span 4; width: 48px; height: 48px; }
+  .way-cards .go { display: none; }
+}
+.feature-media.is-small img { margin-inline: auto; display: block; }
