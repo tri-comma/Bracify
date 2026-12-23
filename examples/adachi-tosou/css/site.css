@@ -870,3 +870,29 @@ body:has(.lightbox:target) .mobile-bar { display: none; }
 .work-spec .spec dt { font-family: var(--label); font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--gold); }
 .work-spec .spec dd { font-size: 14px; line-height: 1.9; }
 @media (max-width: 960px) { .work-main { grid-template-columns: 1fr; } .work-spec { position: static; } }
+
+/* ===== review 7 ===== */
+/* yt: frameless photo grids that stay close to the photos' own size */
+.pics.is-small figure { background: none; border: 0; padding: 0; display: block; }
+.pics.is-small figure img { width: 100%; max-width: none; max-height: none; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); }
+.pics.is-small.cols-2 figure img { aspect-ratio: 15 / 7; }
+.feature-media.is-small { border: 0; background: var(--paper); }
+.bg-paper .feature-media.is-small { background: #fff; }
+/* subpage heads: taller and lighter so the photo shows */
+.page-hero { min-height: min(56svh, 520px); display: grid; align-items: end; }
+.page-hero .media img { opacity: .8; }
+.page-hero .media::after { background: linear-gradient(90deg, rgba(13,34,54,.82) 0%, rgba(13,34,54,.45) 50%, rgba(13,34,54,.12) 100%); }
+/* rhythm */
+.service h3 { min-height: 0; }
+.statement { padding-block: clamp(100px, 11vw, 160px); }
+.sec-head.row .text-link { margin-top: 28px; }
+.badges a { height: 96px; width: 200px; }
+.badges img { max-height: 64px; max-width: 160px; object-fit: contain; }
+.survey > a img { width: min(320px, 100%); border: 1px solid var(--line); }
+@media (max-width: 860px) {
+  .kv-film { aspect-ratio: auto; height: min(68svh, 560px); }
+  .kv-film::before { content: ""; position: absolute; inset: 40% 0 0; z-index: 1; background: linear-gradient(transparent, rgba(13,34,54,.85)); }
+  .kv-copy { position: static; padding-bottom: 72px; }
+  .kv-title { position: absolute; z-index: 2; left: var(--gutter); right: var(--gutter); top: calc(min(68svh, 560px) - 150px); color: #fff; }
+}
+@media (max-width: 860px) { .kv .eyebrow .long { display: none; } }

@@ -2221,7 +2221,7 @@
     },
     "survey": null,
     "published": true,
-    "featured": false,
+    "featured": true,
     "sort": 74
   },
   {
@@ -2469,7 +2469,7 @@
       "type": "image/webp"
     },
     "published": true,
-    "featured": true,
+    "featured": false,
     "sort": 82
   },
   {
