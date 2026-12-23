@@ -769,3 +769,9 @@ body:has(.lightbox:target) .mobile-bar { display: none; }
   .badges { display: grid; grid-template-columns: 1fr; }
   .cards-3 > :last-child:nth-child(odd), .works-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+/* review round 5 */
+.pics, .pics.cols-3, .pics.cols-5, .pics.cols-2 { grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
+.pics.cols-2 { --cols: 2; } .pics.cols-3 { --cols: 3; } .pics.cols-5 { --cols: 5; }
+.pics figure { min-width: 0; }
+@media (max-width: 860px) { .pics, .pics.cols-3, .pics.cols-5 { --cols: 2; } }
+.pics.is-small figure { align-content: start; }
