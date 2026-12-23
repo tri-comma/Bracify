@@ -26,7 +26,7 @@
 
 <body data-t-include="_parts/layout.html">
     <div data-t-content="main">
-        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li><a href="works.html">施工事例</a></li><li>{work.ward} {work.building} {work.customer}</li></ol></nav>
+        <nav class="breadcrumb" aria-label="パンくずリスト"><ol class="wrap"><li><a href="index.html">トップ</a></li><li><a href="works.html">施工事例</a></li><li data-t-if="work.title">{work.ward} {work.building} {work.customer}</li></ol></nav>
 
         <section class="section-sm wrap" data-t-if="!work.title">
             <h1 class="h3">ページが見つかりません</h1>

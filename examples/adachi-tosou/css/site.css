@@ -757,3 +757,15 @@ p { text-wrap: pretty; }
   .pics > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (hover: none) { .ba-badge .b { display: none; } .ba-badge { transform: scale(.85); transform-origin: left top; } }
+/* review round 4 */
+body { word-break: auto-phrase; }
+.thumb.fit { background: var(--paper); }
+.thumb.fit img { object-fit: scale-down; }
+.way-cards .go { align-self: end; font-size: 13px; font-weight: 500; letter-spacing: .06em; color: var(--navy); border-bottom: 1px solid currentColor; padding-bottom: 2px; }
+.way-cards a { grid-template-rows: auto auto auto 1fr; }
+body:has(.lightbox:target) .mobile-bar { display: none; }
+@media (max-width: 760px) {
+  .tabs { mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: 48px; }
+  .badges { display: grid; grid-template-columns: 1fr; }
+  .cards-3 > :last-child:nth-child(odd), .works-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
