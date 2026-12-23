@@ -28,18 +28,21 @@
     <div data-t-content="main">
 
         <!-- HERO -->
-        <section class="hero" aria-label="メインビジュアル">
-            <div class="hero-media"><img src="img/3607612_l.webp" alt="足立塗装が拠点とする横浜の街並み" width="1800" height="1200" fetchpriority="high"></div>
-            <div class="hero-inner wrap">
-                <span class="eyebrow"><span class="long">Painting Total Adviser &mdash;&nbsp;</span>Since 1992</span>
-                <h1><span class="line"><span>街の景色を、</span></span><span class="line"><span>美しく守り継ぐ。</span></span></h1>
-                <p class="hero-sub">横浜・港南台を拠点に30余年。1級塗装技能士を<span class="nowrap">はじめとする</span>有資格者の自社施工で、マンションから戸建てまで、<span class="nowrap">塗装・防水工事</span>を責任をもってお引き受けします。</p>
-                <div class="hero-actions">
-                    <a class="btn btn-light" href="works.html">施工事例を見る</a>
-                    <a class="btn btn-ghost-light hide-sp" href="contact.html">無料相談・お見積り</a>
+        <section class="kv" aria-label="メインビジュアル">
+            <div class="kv-copy">
+                <h1 class="kv-title"><span class="line"><span>街の景色を、</span></span><span class="line"><span>美しく守り継ぐ。</span></span></h1>
+                <div class="kv-text">
+                    <span class="eyebrow"><span class="long">Painting Total Adviser &mdash;&nbsp;</span>Since 1992</span>
+                    <p class="kv-sub">横浜・港南台を拠点に30余年。1級塗装技能士を<span class="nowrap">はじめとする</span>有資格者の自社施工で、マンションから戸建てまで、<span class="nowrap">塗装・防水工事</span>を責任をもってお引き受けします。</p>
+                    <div class="kv-actions">
+                        <a class="btn" href="works.html">施工事例を見る</a>
+                        <a class="btn btn-outline hide-sp" href="contact.html">無料相談・お見積り</a>
+                    </div>
                 </div>
             </div>
-            <span class="hero-scroll" aria-hidden="true">SCROLL</span>
+            <figure class="kv-film"><img src="img/hero/craft.webp" alt="足立塗装のヘルメットをかぶり、軒先にシーリング材を打つ職人" width="1200" height="1453" fetchpriority="high"></figure>
+            <figure class="kv-city"><img src="img/3607612_l.webp" alt="足立塗装が拠点とする横浜の街並み" width="1800" height="1200"></figure>
+            <span class="kv-scroll" aria-hidden="true">SCROLL</span>
         </section>
 
         <!-- STATS -->
@@ -170,6 +173,15 @@
             </div>
         </section>
 
+        <!-- STATEMENT -->
+        <section class="statement" aria-label="私たちの考え">
+            <div class="wrap-narrow">
+                <p class="chapter"><span>Promise</span></p>
+                <p class="statement-text"><span class="sl">塗装は、仕上がった日よりも、</span><span class="sl">5年後、10年後に</span><span class="sl">その価値がわかる仕事です。</span></p>
+                <p class="statement-note">だから私たちは、目に見えない下地処理にこそ時間をかけ、<br class="pc">工事のあとも、点検とご相談にお応えし続けます。</p>
+            </div>
+        </section>
+
         <!-- WORKS -->
         <section class="section" aria-labelledby="works-title">
             <div class="wrap">
@@ -181,7 +193,7 @@
                     </div>
                     <a class="text-link" href="works.html">View all works</a>
                 </div>
-                <div class="works-grid">
+                <div class="works-grid works-feature">
                     <a class="work-card reveal" data-t-list="works" href="work.html?id={works.id}">
                         <div class="ph">
                             <span class="ba-badge" aria-hidden="true"><span class="a">AFTER</span><span class="b">BEFORE</span></span>
@@ -206,6 +218,26 @@
                     <p class="lead">はじめての塗装工事でも安心していただけるよう、各工程でしっかりご説明します。現地調査とお見積りは無料です。</p>
                 </div>
                 <div data-t-include="_parts/flow.html"></div>
+            </div>
+        </section>
+
+        <!-- PEOPLE -->
+        <section class="section people" aria-labelledby="people-title">
+            <div class="wrap">
+                <div class="sec-head row">
+                    <div>
+                        <span class="en">People</span>
+                        <h2 id="people-title"><span class="tricolor" aria-hidden="true"><i></i><i></i><i></i></span>施工を担う職人たち</h2>
+                        <p class="lead">現場に立つのは、国家資格をもつ自社の職人です。下請けに任せず、最初のご挨拶から完了検査まで同じ顔ぶれでお伺いします。</p>
+                    </div>
+                    <a class="text-link" href="recruit.html">Join us</a>
+                </div>
+                <ul class="crew">
+                    <li class="reveal"><figure><img src="img/placeholder-crew.svg" alt="職人の写真（仮の画像）" loading="lazy" width="600" height="800"></figure><p class="role">1級塗装技能士</p><p class="crew-q">「見えなくなる下地ほど、<span class="nowrap">丁寧に。</span>」</p></li>
+                    <li class="reveal"><figure><img src="img/placeholder-crew.svg" alt="職人の写真（仮の画像）" loading="lazy" width="600" height="800"></figure><p class="role">建設塗装基幹技能者</p><p class="crew-q">「段取りの良さが、<span class="nowrap">仕上がりの良さ。</span>」</p></li>
+                    <li class="reveal"><figure><img src="img/placeholder-crew.svg" alt="職人の写真（仮の画像）" loading="lazy" width="600" height="800"></figure><p class="role">雨漏り診断士</p><p class="crew-q">「原因を突き止めてから、<span class="nowrap">直します。</span>」</p></li>
+                    <li class="reveal"><figure><img src="img/placeholder-crew.svg" alt="職人の写真（仮の画像）" loading="lazy" width="600" height="800"></figure><p class="role">外装劣化診断士</p><p class="crew-q">「必要な工事だけを、正直に。」</p></li>
+                </ul>
             </div>
         </section>
 
