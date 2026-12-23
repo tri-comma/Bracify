@@ -48,6 +48,7 @@
                         <a class="text-link" href="works.html">Back to works</a>
                     </header>
 
+                    <div class="work-main">
                     <div class="ba">
                         <input type="radio" name="ba" id="ba-after" checked>
                         <input type="radio" name="ba" id="ba-before">
@@ -62,21 +63,21 @@
                             <label for="ba-split">比較</label>
                         </div>
                     </div>
-                </div>
-            </section>
-
-            <section class="section-sm">
-                <div class="wrap">
-                    <div class="sec-head"><span class="eyebrow">Data</span><h2>施工データ</h2></div>
-                    <dl class="spec">
-                        <div data-t-if="work.city"><dt>所在地</dt><dd>{work.city}</dd></div>
-                        <div data-t-if="work.building"><dt>建物</dt><dd>{work.building}</dd></div>
-                        <div data-t-if="work.scope"><dt>施工箇所</dt><dd>{work.scope}</dd></div>
-                        <div data-t-if="work.period"><dt>工期</dt><dd>{work.period}</dd></div>
-                        <div data-t-if="work.spec"><dt>塗装・防水仕様</dt><dd>{work.spec}</dd></div>
-                        <div data-t-if="work.other_work"><dt>その他の工事</dt><dd>{work.other_work}</dd></div>
-                        <div data-t-if="work.notes"><dt>備考</dt><dd>{work.notes}</dd></div>
+                    <aside class="work-spec" aria-labelledby="spec-title">
+                        <p class="chapter"><span>Data</span></p>
+                        <h2 id="spec-title" class="work-spec-h">施工データ</h2>
+                        <dl class="spec">
+                            <div data-t-if="work.city"><dt>所在地</dt><dd>{work.city}</dd></div>
+                            <div data-t-if="work.building"><dt>建物</dt><dd>{work.building}</dd></div>
+                            <div data-t-if="work.scope"><dt>施工箇所</dt><dd>{work.scope}</dd></div>
+                            <div data-t-if="work.period"><dt>工期</dt><dd>{work.period}</dd></div>
+                            <div data-t-if="work.spec"><dt>塗装・防水仕様</dt><dd>{work.spec}</dd></div>
+                            <div data-t-if="work.other_work"><dt>その他の工事</dt><dd>{work.other_work}</dd></div>
+                            <div data-t-if="work.notes"><dt>備考</dt><dd>{work.notes}</dd></div>
                     </dl>
+                        <a class="btn btn-outline mt-s" href="contact.html">この事例について相談する</a>
+                    </aside>
+                    </div>
                 </div>
             </section>
 

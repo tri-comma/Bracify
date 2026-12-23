@@ -859,3 +859,14 @@ body:has(.lightbox:target) .mobile-bar { display: none; }
 .message .portrait { aspect-ratio: 4 / 5; }
 .message .sign b { font-size: 28px; }
 @media (max-width: 860px) { .message { grid-template-columns: 1fr; } }
+
+/* ===== elevation: work detail ===== */
+.work-main { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: clamp(32px, 4vw, 64px); align-items: start; }
+.work-main .ba-stage { max-height: none; }
+.work-spec { position: sticky; top: calc(var(--header-h) + 32px); }
+.work-spec-h { margin-top: 14px; font-family: var(--serif); font-weight: 600; font-size: 22px; letter-spacing: .1em; color: var(--navy); }
+.work-spec .spec { margin-top: 24px; }
+.work-spec .spec > div { grid-template-columns: 1fr; gap: 6px; padding: 16px 0; }
+.work-spec .spec dt { font-family: var(--label); font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--gold); }
+.work-spec .spec dd { font-size: 14px; line-height: 1.9; }
+@media (max-width: 960px) { .work-main { grid-template-columns: 1fr; } .work-spec { position: static; } }
