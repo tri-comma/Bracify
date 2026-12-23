@@ -775,3 +775,5 @@ body:has(.lightbox:target) .mobile-bar { display: none; }
 .pics figure { min-width: 0; }
 @media (max-width: 860px) { .pics, .pics.cols-3, .pics.cols-5 { --cols: 2; } }
 .pics.is-small figure { align-content: start; }
+.thumb.fixed { display: grid; place-items: center; }
+.thumb.fixed img { height: 62%; width: 86%; }
