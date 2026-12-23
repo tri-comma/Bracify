@@ -14,7 +14,8 @@
     <link data-t-source="latest" href="_sys/data/news.json?published=true&id:ne={?id}&_sort=date&_order=desc&_limit=3&_fields=id,date,title">
     <title data-t-if="item.title">{item.title}｜お知らせ｜有限会社 足立塗装</title>
     <title data-t-if="!item.title">ページが見つかりません｜お知らせ｜有限会社 足立塗装</title>
-    <meta name="description" content="{item.lead}">
+    <meta name="description" data-t-if="item.title" content="{item.lead}">
+    <meta name="robots" data-t-if="!item.title" content="noindex">
     <script src="bracify.js"></script>
 </head>
 

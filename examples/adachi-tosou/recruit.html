@@ -93,7 +93,7 @@
                     </div>
                     <div class="field">
                         <label for="e-age" class="is-opt">年齢</label>
-                        <div><input id="e-age" type="number" name="age" min="15" max="99" inputmode="numeric" class="input-short"><p class="err" data-t-if="_sys.errors.age">{_sys.errors.age}</p></div>
+                        <div><input id="e-age" type="number" name="age" min="15" max="99" inputmode="numeric" placeholder="例）28" class="input-short"><p class="err" data-t-if="_sys.errors.age">{_sys.errors.age}</p></div>
                     </div>
                     <div class="field">
                         <label for="e-tel" class="is-req">電話番号</label>
@@ -101,7 +101,7 @@
                     </div>
                     <div class="field">
                         <label for="e-email" class="is-opt">メールアドレス</label>
-                        <div><input id="e-email" type="email" name="email" maxlength="200" autocomplete="email"><p class="err" data-t-if="_sys.errors.email">{_sys.errors.email}</p></div>
+                        <div><input id="e-email" type="email" name="email" maxlength="200" autocomplete="email" placeholder="例）info@example.com"><p class="err" data-t-if="_sys.errors.email">{_sys.errors.email}</p></div>
                     </div>
                     <fieldset class="field">
                         <legend class="label is-req">塗装の実務経験</legend>
@@ -141,7 +141,7 @@
                     </a>
                     <a class="cta-way" href="tel:{site.tel}">
                         <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></svg></span>
-                        <span><small>採用担当まで　受付 {site.hours}</small><span class="tel">{site.tel}</span></span>
+                        <span><small>採用担当まで　<span class="nowrap">受付 {site.hours}</span></small><span class="tel">{site.tel}</span></span>
                     </a>
                 </div>
             </div>

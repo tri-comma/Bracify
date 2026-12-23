@@ -19,7 +19,8 @@
     <link data-t-source="related" href="_sys/data/works.json?published=true&category_id={work.category_id}&id:ne={?id}&_sort=sort&_order=desc&_limit=3&_fields=id,ward,building,customer,summary,category_id,before,after">
     <title data-t-if="work.title">{work.ward} {work.building} {work.summary} {work.customer}｜施工事例｜有限会社 足立塗装</title>
     <title data-t-if="!work.title">ページが見つかりません｜施工事例｜有限会社 足立塗装</title>
-    <meta name="description" content="{work.title}の施工事例。{work.summary}">
+    <meta name="description" data-t-if="work.title" content="{work.title}の施工事例。{work.summary}">
+    <meta name="robots" data-t-if="!work.title" content="noindex">
     <script src="bracify.js"></script>
 </head>
 
