@@ -55,8 +55,7 @@
                     <h2>お問い合わせフォーム</h2>
                     <p class="lead">必要事項をご入力のうえ、送信してください。自動返信メールの後、担当者よりご連絡いたします。<br>携帯電話のメールアドレスの場合、「adachi-tosou.co.jp」からのメールを受信できるよう設定をお願いします。</p>
                 </div>
-                <p class="alert" data-t-if="_sys.query.error" id="form-error">{_sys.query.error}</p>
-                <form class="form" method="POST" action="/_sys/data/contacts.json" enctype="multipart/form-data" data-t-access="public" data-t-notify data-t-autoreply data-t-redirect="contact-thanks.html">
+                                <form class="form" method="POST" action="/_sys/data/contacts.json" enctype="multipart/form-data" data-t-access="public" data-t-notify data-t-autoreply data-t-redirect="contact-thanks.html">
                     <fieldset class="field">
                         <legend class="label is-req">ご相談の内容</legend>
                         <div>
@@ -68,8 +67,8 @@
                                 <label><input type="radio" name="kind" value="その他"> その他</label>
                             </div>
                             <p class="err" data-t-if="_sys.errors.kind">{_sys.errors.kind}</p>
-                        </fieldset>
-                    </div>
+                        </div>
+                    </fieldset>
                     <div class="field">
                         <label for="c-company" class="is-opt">会社名</label>
                         <div><input id="c-company" type="text" name="company" maxlength="100" autocomplete="organization" placeholder="個人の方は空欄で結構です"></div>
@@ -109,7 +108,8 @@
                         </div>
                     </div>
                     <p class="center muted">※塗装工事に関するご相談・ご依頼のためのフォームです。営業・売り込みのご連絡はご遠慮ください。</p>
-                    <label class="consent"><input type="checkbox" name="consent" value="同意する" required> <span><a href="privacy.html" target="_blank">プライバシーポリシー</a>に同意する</span></label>
+                    <label class="consent"><input type="checkbox" name="consent" value="同意する" required data-t-message="プライバシーポリシーへの同意が必要です。"> <span><a href="privacy.html" target="_blank">プライバシーポリシー</a>に同意する</span></label>
+                    <p class="err" data-t-if="_sys.errors.consent">{_sys.errors.consent}</p>
                     <div class="form-actions"><button class="btn btn-red" type="submit">この内容で送信する</button></div>
                 </form>
             </div>

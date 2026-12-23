@@ -15,7 +15,7 @@
   --paper-2: #efebe3;
   --white: #ffffff;
   --line: #e2ddd2;
-  --line-2: #cfc8ba;
+  --line-2: #8f877a;
   --red: #c9252f;
   --yellow: #f2bd00;
   --blue: #2f9fd8;
@@ -186,6 +186,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .header-tel b { font-family: var(--label); font-size: 20px; font-weight: 600; letter-spacing: .06em; color: var(--navy); }
 .header-tel small { font-size: 11px; color: var(--ink-3); letter-spacing: .06em; }
 .menu-toggle, .menu-btn { display: none; }
+@media (max-width: 1100px) { .menu-toggle { display: block; } }
 
 @media (max-width: 1360px) {
   .header-tel { display: none; }
@@ -323,7 +324,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .strength:nth-child(even) .strength-media { order: 2; }
 .strength-media { position: relative; }
 .strength-media img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--radius); }
-.strength-no { font-family: var(--en); font-size: clamp(80px, 10vw, 140px); line-height: .8; color: transparent; -webkit-text-stroke: 1px rgba(217,189,140,.7); position: absolute; top: -.62em; left: -.04em; z-index: 1; pointer-events: none; }
+.strength-no { font-family: var(--en); font-size: clamp(80px, 10vw, 140px); line-height: .8; color: transparent; -webkit-text-stroke: 1.5px #d9bd8c; position: absolute; top: -.62em; left: -.04em; z-index: 1; pointer-events: none; }
 .strength-text .k { font-family: var(--label); font-size: 12px; letter-spacing: .26em; color: #d9bd8c; font-weight: 600; }
 .strength-text h3 { margin-top: 16px; font-family: var(--serif); font-size: clamp(22px, 2.4vw, 32px); font-weight: 600; letter-spacing: .08em; line-height: 1.6; }
 .strength-text p { margin-top: 24px; color: rgba(255,255,255,.8); }
@@ -409,7 +410,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .gallery a:hover::after { opacity: 1; }
 
 /* CSS-only lightbox (:target) */
-.lightbox { position: fixed; inset: 0; z-index: 500; display: none; place-items: center; background: rgba(7, 14, 22, .94); padding: 64px 20px 40px; }
+.lightbox { position: fixed; inset: 0; z-index: 500; display: none; place-items: center; background: rgba(7, 14, 22, .97); padding: 64px 20px 40px; }
 .lightbox:target { display: grid; animation: fade .35s var(--ease); }
 .lightbox img { max-height: calc(100svh - 120px); width: auto; max-width: min(1400px, 100%); object-fit: contain; border-radius: 2px; }
 .lightbox .close { position: absolute; top: 18px; right: 22px; color: #fff; font-family: var(--label); font-size: 12px; letter-spacing: .2em; display: flex; align-items: center; gap: 10px; }
@@ -722,3 +723,24 @@ h1, h2, h3, .h3, .display, .quote, .hero-sub, .lead { word-break: auto-phrase; t
 /* review round 2 */
 .menu-toggle:focus-visible ~ .bar .menu-btn { outline: 2px solid var(--focus); outline-offset: 3px; }
 .site-footer .foot-h { font-family: var(--label); font-size: 12px; letter-spacing: .22em; font-weight: 600; }
+.cta .eyebrow, .bg-navy .eyebrow { color: #d9bd8c; }
+.bg-navy :focus-visible, .cta :focus-visible, .page-hero :focus-visible, .hero :focus-visible, .site-footer :focus-visible { outline-color: #fff; }
+p { text-wrap: pretty; }
+.work-card .scope { word-break: keep-all; overflow-wrap: anywhere; }
+.message .sign b { white-space: nowrap; display: inline-block; }
+#ba-split:checked ~ .ba-stage .f-after figcaption { left: auto; right: 20px; }
+.ba-switch { display: flex; width: fit-content; margin-inline: auto; }
+@media (min-width: 1024px) { .gallery { grid-template-columns: repeat(3, 1fr); } }
+/* yt: the original images are small, so show them at their own size on a paper card instead of stretching */
+.pics.is-small figure img, .feature-media.is-small img { width: auto; max-width: 100%; height: auto; aspect-ratio: auto; object-fit: contain; margin-inline: auto; display: block; }
+.pics.is-small figure, .feature-media.is-small { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; align-content: center; }
+.feature-media.is-small { min-height: 260px; }
+.pics.is-small figcaption { text-align: center; }
+@media (max-width: 760px) {
+  .sec-head h2, .sec-head h1 { display: block; }
+  .sec-head h2::before, .sec-head h1::before { display: block; margin-bottom: 14px; }
+  .sec-head.center h2::before, .sec-head.center h1::before { margin-inline: auto; }
+  .hide-sp { display: none !important; }
+  .lightbox .count { top: 20px; }
+  .lightbox .close { top: 12px; }
+}

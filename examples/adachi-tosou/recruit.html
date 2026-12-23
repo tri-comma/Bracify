@@ -71,7 +71,6 @@
                     <p class="lead">お電話（<a href="tel:{site.tel}">{site.tel}</a>）でのご応募のほか、このフォームからもご応募いただけます。担当者より、面接日程などをご連絡いたします。</p>
                 </div>
                 <ol class="steps"><li class="on"><span>1</span>入力</li><li><span>2</span>確認</li><li><span>3</span>完了</li></ol>
-                <p class="alert" data-t-if="_sys.query.error">{_sys.query.error}</p>
                 <form class="form mt-s" method="POST" action="/_sys/data/entries.json" data-t-access="public" data-t-notify data-t-confirm="recruit-confirm.html" data-t-redirect="recruit-thanks.html">
                     <fieldset class="field">
                         <legend class="label is-req">希望する雇用形態</legend>
@@ -82,8 +81,8 @@
                                 <label><input type="radio" name="job" value="相談して決めたい"> 相談して決めたい</label>
                             </div>
                             <p class="err" data-t-if="_sys.errors.job">{_sys.errors.job}</p>
-                        </fieldset>
-                    </div>
+                        </div>
+                    </fieldset>
                     <div class="field">
                         <label for="e-name" class="is-req">お名前</label>
                         <div><input id="e-name" type="text" name="name" required maxlength="50" autocomplete="name" placeholder="例）港南 太郎"><p class="err" data-t-if="_sys.errors.name">{_sys.errors.name}</p></div>
@@ -113,13 +112,14 @@
                                 <label><input type="radio" name="experience" value="1年未満"> 1年未満</label>
                             </div>
                             <p class="err" data-t-if="_sys.errors.experience">{_sys.errors.experience}</p>
-                        </fieldset>
-                    </div>
+                        </div>
+                    </fieldset>
                     <div class="field">
                         <label for="e-message" class="is-opt">保有資格・自己PRなど</label>
                         <div><textarea id="e-message" name="message" maxlength="2000" placeholder="保有している資格や、ご質問などがあればご記入ください。"></textarea></div>
                     </div>
-                    <label class="consent"><input type="checkbox" name="consent" value="同意する" required> <span><a href="privacy.html" target="_blank">プライバシーポリシー</a>に同意する</span></label>
+                    <label class="consent"><input type="checkbox" name="consent" value="同意する" required data-t-message="プライバシーポリシーへの同意が必要です。"> <span><a href="privacy.html" target="_blank">プライバシーポリシー</a>に同意する</span></label>
+                    <p class="err" data-t-if="_sys.errors.consent">{_sys.errors.consent}</p>
                     <div class="form-actions"><button class="btn btn-red" type="submit">入力内容を確認する</button></div>
                 </form>
             </div>

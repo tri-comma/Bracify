@@ -13,10 +13,12 @@
     <link data-t-source="categories" href="_sys/data/categories.json">
     <link data-t-source="work" href="_sys/data/works.json?id={?id}&published=true&_limit=1">
     <link data-t-source="photos" href="_sys/data/work_photos.json?work_id={?id}&_sort=sort">
+    <link data-t-source="pcount" href="_sys/data/work_photos.json?work_id={?id}&_fields=id">
     <link data-t-source="newer" href="_sys/data/works.json?published=true&sort:gt={work.sort}&_sort=sort&_order=asc&_limit=1&_fields=id,ward,building,customer,after">
     <link data-t-source="older" href="_sys/data/works.json?published=true&sort:lt={work.sort}&_sort=sort&_order=desc&_limit=1&_fields=id,ward,building,customer,after">
     <link data-t-source="related" href="_sys/data/works.json?published=true&category_id={work.category_id}&id:ne={?id}&_sort=sort&_order=desc&_limit=3&_fields=id,ward,building,customer,summary,category_id,before,after">
-    <title>{work.ward} {work.building} {work.summary} {work.customer}｜施工事例｜有限会社 足立塗装</title>
+    <title data-t-if="work.title">{work.ward} {work.building} {work.summary} {work.customer}｜施工事例｜有限会社 足立塗装</title>
+    <title data-t-if="!work.title">ページが見つかりません｜施工事例｜有限会社 足立塗装</title>
     <meta name="description" content="{work.title}の施工事例。{work.summary}">
     <script src="bracify.js"></script>
 </head>
@@ -99,9 +101,9 @@
 
             <!-- lightboxes (CSS :target) -->
             <div class="lightbox" data-t-list="photos" id="p{photos._index + 1}" role="dialog" aria-label="写真の拡大表示">
-                <span class="count">{photos._index + 1} / {photos._length}</span>
+                <span class="count">{photos._index + 1} / {pcount._length}</span>
                 <a class="nav prev" data-t-if="photos._index:gt=0" href="#p{photos._index}" aria-label="前の写真">&larr;</a>
-                <a class="nav next" data-t-if="photos._length:gt={photos._index + 1}" href="#p{photos._index + 2}" aria-label="次の写真">&rarr;</a>
+                <a class="nav next" data-t-if="pcount._length:gt={photos._index + 1}" href="#p{photos._index + 2}" aria-label="次の写真">&rarr;</a>
                 <a class="bg-close" href="#gallery-closed" aria-label="閉じる"></a>
                 <figure><img src="{photos.photo.url}" alt="{photos.caption | default: '施工中の写真'}" loading="lazy"><figcaption>{photos.caption}</figcaption></figure>
                 <a class="close" href="#gallery-closed">CLOSE</a>
