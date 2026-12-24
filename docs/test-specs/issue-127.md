@@ -17,18 +17,24 @@ Node.js 20 以上、`npm install` 済み、Playwright（Chromium。どのフォ�
 export R=/home/user/bracify-127                 # 確かめる版
 export MD=$R/docs/test-specs/issue-127.md
 export W=$(mktemp -d) BASE; BASE=$W/base; mkdir $BASE    # 変更前の版（ed3a68d）
-git -C $R archive ed3a68d | tar x -C $BASE && ln -s $R/node_modules $BASE/node_modules    # 変更前の CLI は、この準備では確かめられない（$BASE/cli は今の版のエンジンを読む）
+git -C $R archive ed3a68d | tar x -C $BASE
+mkdir $BASE/node_modules && ln -s $R/node_modules/* $BASE/node_modules/ && rm $BASE/node_modules/@bracify    # 外のパッケージだけを共有する（消すのはリンク）
+mkdir $BASE/node_modules/@bracify && ln -s $BASE/{cli,engine,gui} $BASE/node_modules/@bracify/
+[ "$(readlink -f $BASE/node_modules/@bracify/engine)" = "$(readlink -f $BASE/engine)" ] && echo "変更前の版: OK"    # CLI も変更前のエンジンを読む
 awk '/^```js t127.cjs$/{f=1;next} /^```$/{f=0} f' $MD > $W/t127.cjs; node --check $W/t127.cjs
 ```
 
+`変更前の版: OK` と出なければ、K と G-06 を始めない（変更前の版が今の版のエンジンを読むと、結果が変わる）。`node_modules` の隠しフォルダ（`.bin` など）は要らない。
+
 ### 2.2 確認用スクリプト
 
-2.4 の `t127.cjs` は、3 章の表を読んで実行する。モードは独立しているので並行に動かせる。1 本は 1 分以内に終わり、起動したサーバーとブラウザは自分で止める。
+2.4 の `t127.cjs` は、3 章の表を読んで実行する。モードは独立しているので並行に動かせる。1 本は 1 分以内（`old` だけは、変更前の版で表示を待ち切るテストがあるので 1〜2 分）に終わり、起動したサーバーとブラウザは自分で止める。
 
 ```bash
-run() { for m in "$@"; do timeout 120 node $W/t127.cjs $m > $W/$m.log 2>&1 & done; wait; for m in "$@"; do grep -E '^NG|^ERR| (OK|NG)$' $W/$m.log || echo "ERR $m"; done; }
+run() { for m in "$@"; do timeout 240 node $W/t127.cjs $m > $W/$m.log 2>&1 & done; wait; for m in "$@"; do grep -E '^NG|^ERR| (OK|NG)$' $W/$m.log || echo "ERR $m"; done; }
 run http table local          # A・C・D・E: 386 ／ B（サーバーと CLI）: 192 ／ B（ローカルモード）と H: 93
-run web static studio compat  # F: 15 ／ I: 25 ／ J: 9 ／ K-01〜K-03: 66
+run web static studio compat  # F: 15 ／ I: 25 ／ J: 9 ／ K-01〜K-03: 69
+run old guard                 # G-06: 19 ／ G-07: 23
 rm -rf $W                   # すべて終わってから
 ```
 
@@ -167,7 +173,7 @@ async function site(d, o = {}) {
   await m.projectDB.saveConfig('db', [lite('rt_ok', d + '-ok.db'), lite('rt_dir', d + '/_parts'), lite('rt_data', d + '/_parts'), { target_entity: 'rt_my', engine: 'mysql', option: { host: '127.0.0.1', port: 1 } }]);
   await m.close(); console.log = log; J('bad2', '[{"id":"1",'); return d;
 }
-const cli = (d, out) => { const r = spawnSync('node', [R + '/cli/index.js', d, out], { encoding: 'utf8' }); return { code: r.status, log: r.stdout + r.stderr }; };
+const cli = (d, out, e = R) => { const r = spawnSync('node', [e + '/cli/index.js', d, out], { encoding: 'utf8' }); return { code: r.status, log: r.stdout + r.stderr }; };
 
 // ---- A・C・D・E
 async function httpMode(T) {
@@ -394,6 +400,7 @@ async function studioMode(T) {
 }
 // ---- K（変更前との比較）
 async function compatMode(T) {
+  const real = fs.realpathSync, used = real(require('module').createRequire(BASE + '/cli/index.js').resolve('@bracify/engine')); ok('K-03', used.startsWith(real(BASE) + path.sep), '変更前の CLI が、変更前の版でないエンジンを読む: ' + used);
   const mk = (n) => site(T + n, { e404: null, e500: null }), [a, b] = [await mk('/new/p'), await mk('/old/p')], pages = ['index.html', 'blog/page.html', 'search.html', 'login.html', 'thanks.html', 'dynadmin.html'];
   for (const d of [a, b]) { fs.rmSync(d + '/_sys/data/bad.json'); for (const f of ['book.html', 'shop/item.html', 'run.html', 'admin.html', 'dynadmin.html', 's1.html']) write(d, f, read(d, f).replaceAll(' data-t-required', '')); fs.rmSync(d + '/shop/err.html'); fs.copyFileSync(R + '/engine/lib/engine.cjs', d + '/bracify.js'); }
   const [N, O, NP, OP] = await Promise.all([boot({ root: a, dev: 1 }), boot({ root: b, dev: 1 }, BASE), boot({ root: a }), boot({ root: b }, BASE)]), norm = (r) => JSON.stringify([r.s, r.b.replace(/v1\.\d+\.[\w-]+/g, 'TS'), r.h['cache-control'], r.h.vary, r.h.location]);
@@ -404,16 +411,49 @@ async function compatMode(T) {
     ok('K-01', z(x) === z(y) && decodeURIComponent(x.h.location || '').replace(/\+/g, ' ').includes(why && 'error=' + why), `${k} ${t}: ${brief(x)} / ${brief(y)}`);
   }
   for (const [m, u] of [['GET', '/missing.html'], ['POST', '/missing.html'], ['GET', '/no.png']]) { const [x, y] = [await req(N, m, u), await req(O, m, u)]; ok('K-02', is(x, 'NF') && y.s === 404 && y.b.includes('Cannot ' + m), `${brief(x)} / ${brief(y)}`); }
-  await Promise.all([N, O, NP, OP].map((x) => x.stop())); for (const [e, d] of [[R, a], [BASE, b]]) spawnSync('node', ['-e', `require('${e}/engine/server/static-build.cjs').build({inputDir:'${d}',outputDir:'${d}-out',now:()=>0})`]);
+  await Promise.all([N, O, NP, OP].map((x) => x.stop())); for (const [e, d] of [[R, a], [BASE, b]]) ok('K-03', cli(d, d + '-out', e).code === 0, '終了コード');
   const z = (h) => h.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T'), list = (d) => fs.readdirSync(d + '-out', { recursive: true }).sort().join(); ok('K-03', list(a) === list(b) && list(a).includes('index.html'), 'ファイルの一覧');
   for (const f of list(a).split(',').filter((x) => /\.(html|css)$/.test(x))) ok('K-03', z(read(a + '-out', f)) === z(read(b + '-out', f)), f);
+}
+// ---- G-06・G-07（足した自動テスト）
+const tests = (root, files, name) => new Promise((done) => { // 成功と失敗のテスト名。describe は数えない
+  const k = spawn(process.execPath, ['--test', '--test-reporter=tap', ...(name ? ['--test-name-pattern', name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')] : []), ...files], { cwd: root }); let t = ''; kids.add(k); k.stdout.on('data', (d) => { t += d; });
+  k.on('close', () => { kids.delete(k); const x = { pass: [], fail: [] }; for (const [, no, n, more] of t.matchAll(/^ *(not )?ok \d+ - (.*)\n *---\n([^]*?)\n *\.\.\.$/gm)) if (!/type: 'suite'/.test(more) && !/ # SKIP/.test(n) && !/\.test\.js$/.test(n)) x[no ? 'fail' : 'pass'].push(n); done(x); });
+});
+const added = () => spawnSync('git', ['-C', R, 'diff', '--name-only', '--diff-filter=A', 'ed3a68d', '--', 'engine/tests'], { encoding: 'utf8' }).stdout.split('\n').filter((f) => /\.test\./.test(f));
+async function oldMode() {
+  fs.cpSync(R + '/engine/tests', BASE + '/engine/tests', { recursive: true }); const x = await tests(BASE, added()), want = table('S').map((c) => ticks(c[2])[0]);
+  for (const t of x.pass) ok('G-06', want.includes(t), '一覧に無いのに成功: ' + t); for (const t of want) ok('G-06', x.pass.filter((p) => p === t).length === 1, '成功しない: ' + t);
+  const got = `成功 ${x.pass.length}・失敗 ${x.fail.length}`; ok('G-06', table('G').some((c) => c[1] === 'G-06' && c[3].includes(`「${got}」`)), '表の数と違う（動いていないテストがある）: ' + got); // 読み込みで止まったファイルを見つける
+  say(x.pass.map((t) => '✔ ' + t).join('\n') + '\n' + got);
+}
+async function guardMode(T) { // 今の版の一時コピーで、守っている処理を外す
+  const L = 'engine/lib/engine.cjs', S = 'engine/server/index.cjs', before = ['if (isStale()) return false;', ''], cut = [
+    ['S-1', L, ['if (onFile || !isSameOrigin(url) ||', 'if (true ||']],
+    ['S-2', S, ["return res.status(400).send('Bad Request');\n            }", "return this.notFound(req, res);\n            }"]], ['S-2', S, ["return res.status(403).send('Access Denied');", 'return this.notFound(req, res);']],
+    ['S-2', S, ["res.status(st === 413 ? 413 :", 'res.status(st === 413 ? 404 :'], ["if (err && err.type === 'entity.too.large') return res.status(413)", "if (err && err.type === 'entity.too.large') return res.status(404)"]],
+    ['S-2', S, ["return res.redirect(303, '/login.html?next='", "return res.redirect(302, '/login.html?next='"]], ['S-2', S, ['res.redirect(303, this.withError(back, message))', 'res.redirect(302, this.withError(back, message))']], ['S-2', S, ["const topName = loc.segments.length === 1 ? loc.segments[0].toLowerCase() : '';", 'const topName = loc.segments.at(-1).toLowerCase();']],
+    ['S-3', L, ["return !!h && h.kind === 'file';\n        } catch (e) { return true; }", "return !!h && h.kind === 'file';\n        } catch (e) { return false; }"]],
+    ['S-4', L, ['if (!shown) return true;', 'if (!shown) return false;']], ['S-5', L, ['if (isErrorPagePath(path)) return false;', '']],
+    ['S-6', L, ['const sources = BracifyLib.rootHandle && !(', 'const sources = !(']],
+    ['S-7', L, before, ['if (isStale()) return;\n\n        if (!html) {', 'if (!html) {']], ['S-8', L, before], ['S-9', L, ['if (generation !== navGeneration) return;', '']]];
+  for (const d of ['engine', 'cli', 'studio', 'examples', 'package.json']) fs.cpSync(`${R}/${d}`, `${T}/${d}`, { recursive: true, filter: (f) => !/node_modules/.test(f.slice(R.length)) });
+  const nm = '/node_modules/'; fs.mkdirSync(T + nm + '@bracify', { recursive: true }); for (const f of fs.readdirSync(R + nm)) if (!/^\.|^@bracify$/.test(f)) fs.symlinkSync(R + nm + f, T + nm + f); for (const f of ['engine', 'cli']) fs.symlinkSync(`${T}/${f}`, `${T}${nm}@bracify/${f}`);
+  for (const c of table('S')) {
+    const [file, t] = [ticks(c[3])[0], ticks(c[2])[0]], one = async () => { const x = await tests(T, added().filter((f) => f.endsWith(`/${file}.test.js`)), t); return x.fail.includes(t) ? '失敗' : x.pass.includes(t) ? '成功' : '動いていない'; };
+    let got = await one(); ok('G-07', got === '成功', `${c[1]} 外す前: ${got}`);
+    for (const [, f, ...edits] of cut.filter((x) => x[0] === c[1])) {
+      const src = read(R, f); let s = src; for (const [a, b] of edits) { if (!s.includes(a)) throw new Error(`${c[1]}: 外す処理が見つからない: ${a}`); s = s.replaceAll(a, () => b); }
+      write(T, f, s); got = await one(); write(T, f, src); ok('G-07', got === '失敗', `${c[1]} 外した後: ${got}: ${edits[0][0]}`);
+    }
+  }
 }
 // ----
 (async () => {
   if (MODE === 'serve') return serve(JSON.parse(only[0]));
   if (MODE === 'keep') { const s = await boot({ root: await site(W + '/keep', { rows: 1 }), dev: 1 }); say(s.url); return void process.on('SIGINT', () => process.exit()); }
   process.on('SIGTERM', () => process.exit(1)); const T = path.join(W, MODE); fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T);
-  await { http: httpMode, table: tableMode, local: localMode, web: webMode, static: staticMode, studio: studioMode, compat: compatMode }[MODE](T);
+  await { http: httpMode, table: tableMode, local: localMode, web: webMode, static: staticMode, studio: studioMode, compat: compatMode, old: oldMode, guard: guardMode }[MODE](T);
   await Promise.all([...kids].map((k) => new Promise((r) => { k.on('exit', r); k.kill('SIGTERM'); })));
   say(`${MODE}: ${n - ng} / ${n} ${ng || !n ? 'NG' : 'OK'}`); process.exit(ng || !n ? 1 : 0);
 })().catch((e) => { say('ERR ' + e.stack); process.exit(1); });
@@ -583,25 +623,40 @@ async function compatMode(T) {
 | F-08 | 未ログインで管理者専用ページへのリンクを押し、「戻る」「進む」 | 読み込み直さずに `login.html` が出る。`history.state.path` は `http://` から始まる URL。「戻る」「進む」で正しいページが出る |
 | F-09 | `/gone.html` からトップページへ移った後に `gone.html` を消し、「戻る」「進む」 | 「戻る」で `/gone.html` の `E404`、「進む」でトップページ |
 
-### 3.7 G: 行き先を同じオリジンに限る（自動テスト）
+### 3.7 G: 自動テスト（行き先を同じオリジンに限ることと、足したテストの確かめ）
 
-ページの切り替えと部品の読み込み先を同じオリジンに限ることは、リポジトリの自動テストで確かめる。
+ページの切り替えと部品の読み込み先を同じオリジンに限ることは、リポジトリの自動テストで確かめる（G-01〜G-05）。足したテストが #127 の動きを確かめていることは、G-06・G-07 で確かめる。
 
 ```bash
-cd $R; NEW=$(git diff --name-only ed3a68d -- engine/tests | grep '\.test\.'); T=$(grep -lE 'オリジン|origin' $NEW); echo "$T"
+cd $R; T=$(git diff --name-only --diff-filter=A ed3a68d -- engine/tests | grep '\.test\.'); echo "$T"
 node --test --test-reporter=spec $T engine/tests/integration/spa_redirect_refusal.test.js engine/tests/integration/spa_back_to_initial.test.js
 git diff ed3a68d --stat -- engine/tests/integration/spa_back_to_initial.test.js      # 何も出ない
-cp -r engine/tests/. $BASE/engine/tests/; (cd $BASE && node --test --test-reporter=spec $T) | grep -E ' (pass|fail|skipped) [0-9]+$|✖'
+run old guard; grep -E '✔|^成功' $W/old.log      # 変更前の版で成功したテストの名前と、成功・失敗の数
 ```
 
 | ID | 確かめること | 期待結果 |
 |---|---|---|
-| G-01 | 1 行目 | この PR で足したテストのファイルが 1 つ以上出る。「行き先を同じオリジンに限る」という内容のテスト名がある |
-| G-02 | 2 行目 | すべて成功。`fail 0`、`skipped 0` |
-| G-03 | テスト名と中身を読む | ページの切り替えと部品の読み込みのすべての経路について、行き先を同じオリジンに限るテストがある |
-| G-04 | 同じく、サーバーの 404 ページと、書き出した `404.html` | 行き先を同じオリジンに限るテストが、それぞれにある |
+| G-01 | 1 行目 | この PR で足したテストのファイルが 4 つ出る（`error_pages`・`error_pages_build`・`error_pages_local`・`spa_same_origin`） |
+| G-02 | 2 行目 | `fail 0`、`skipped 0` |
+| G-03 | `spa_same_origin` と `spa_redirect_refusal` のテスト名と中身を読む | ページの切り替えと部品の読み込みのすべての経路について、行き先を同じオリジンに限るテストがある |
+| G-04 | `error_pages`（サーバーの 404 ページ）と `error_pages_build`（書き出した `404.html`）を読む | 行き先を同じオリジンに限るテストが、それぞれにある |
 | G-05 | 3 行目 | `spa_back_to_initial` は変更されていない |
-| G-06 | 4 行目（K のモードが終わってから） | 足したテストが、変更前の版では失敗する |
+| G-06 | 4 行目（`old`）。足した 4 ファイルを、変更前の版（ed3a68d）で動かす | 「成功 9・失敗 61」（合計 70。少なければ、動いていないテストがある）。成功するのは下の表の 9 件だけで、ほかのテストは失敗する（#127 で新しくできることか、変わる動きを確かめるテスト） |
+| G-07 | 4 行目（`guard`）。今の版の一時コピーで、9 件が守っている処理を外す | 外す前は成功し、外すと失敗する |
+
+G-06 で成功してよい 9 件は、変わらない動きだけを確かめるテストなので、変更前でも成功する。ここに無いテストが成功したら、不合格とする（結果に合わせて表に足さない）。
+
+| ID | テスト | ファイル | 守っている動き | G-07 で外す処理 |
+|---|---|---|---|---|
+| S-1 | `pages of the site stay transitions` | `spa_same_origin` | 同じサイトのページは、読み込み直さずに切り替わる | 同じオリジンなら、ふつうの移動にしない判定 |
+| S-2 | `answers that stay as they were` | `error_pages` | 今の 400・403・413・303 の応答と、`blog/404.html` が普通のページであること | 400、403、413、保護されたページとログイン失敗の 303、`blog/404.html` の判定を、1 つずつ壊す |
+| S-3 | `a path that cannot be decoded` | `error_pages_local` | 読み取れないリンクでは何も起きない | 読み取れないとき切り替えない処理 |
+| S-4 | `a page that is not in the connected folder` | `error_pages_local` | 表示中のページがフォルダに無ければ、何も起きない | 場所が分からないとき切り替えない処理 |
+| S-5 | `404.html itself is never judged, opened directly or through a link` | `error_pages_local` | `404.html` は普通に 1 回だけ表示する | `404.html` を判定から除く処理（`showMissingPage`） |
+| S-6 | `nothing is judged without a connected folder` | `error_pages_local` | フォルダを選んでいなければ、今の表示のまま | フォルダを選んでいるときだけ判定する条件 |
+| S-7 | `a newer navigation wins over the switch to 404.html` | `error_pages_local` | 後から押したリンクのページが出る | 新しい移動が無いかの確認。2 か所（`showMissingPage` と `runNavigation`）の両方。片方だけでは失敗しない |
+| S-8 | `a newer navigation wins over the switch to "Not Found"` | `error_pages_local` | 同じ | 同じ確認（`showMissingPage` だけ） |
+| S-9 | `a newer navigation wins over that lookup` | `error_pages_local` | 同じ（フォームの送信） | フォームの送信の前の、同じ確認 |
 
 ### 3.8 H: ローカルモード（`local`）
 
@@ -619,7 +674,7 @@ cp -r engine/tests/. $BASE/engine/tests/; (cd $BASE && node --test --test-report
 | H-08 | `404.html` 自身に空の `data-t-required` がある。`404.html` を直接開く。データの無いページを開く | どちらも `E404` が 1 回だけ出る（繰り返さない） |
 | H-09 | フォルダを選んでいない状態で、データの無いページを開く | 切り替わらない |
 | H-10 | 同じ名前のデータソースに `data-t-required` と `data-t-if` があるページから、どちらも無い（データも無い）ページへ移る | 普通に表示される。`<link>` に前のページの 2 つの属性が残らない |
-| H-11 | `node --test --test-name-pattern='a newer navigation wins' engine/tests/integration/error_pages_local.test.js`（`404.html` への切り替えの前に、次の遷移が始まった場合） | テストが 1 件動いて成功する（`pass 1` 以上、`fail 0`） |
+| H-11 | `node --test --test-name-pattern='a newer navigation wins' engine/tests/integration/error_pages_local.test.js`（`404.html` への切り替えの前に、次の遷移が始まった場合） | テストが 1 件以上動いて、すべて成功する（`pass` が 1 以上、`fail 0`） |
 | H-12 | `blog/x.html` で、`blog/` から見るとあるページへのリンク `y.html`・`../index.html`・`日本語.html`・`item.html?id=9` を押す。`blog/x.html` を直接開いたとき、トップページからリンクで移ったとき、直接開いて再読み込みした後の 3 通り | `404.html` に切り替わらず、`blog/x.html` のまま |
 | H-13 | 同じ 3 通りで、直下から見ても `blog/` から見ても無い `missing.html`・`../none.html` を押す | `E404` に切り替わる |
 | H-14 | H-13 の `E404` で「トップ」（`index.html`）を押す | 直下のトップページが開く |
@@ -667,8 +722,8 @@ cp -r engine/tests/. $BASE/engine/tests/; (cd $BASE && node --test --test-report
 |---|---|---|
 | K-01 | どちらの機能も使わない同じサイトを、変更前と変更後のサーバー（本番と開発）で動かし、ページ・静的ファイル・`/_sys/`・未ログインの `/admin.html`・`/_sys/data/` への `POST` と `PUT`・ログイン・公開フォームの送信を比べる。ログインは、本番ではパスワードを間違え、開発ではパスワードを決めていない状態で送る。フォームは、ページから隠し項目を取り、必須の `name` だけを空にして送る | ステータス・本文・`Cache-Control`・`Vary`・`Location` が同じ。拒否の理由は、本番のログインが `Wrong password`、開発のログインが `No admin password`、フォームが `name` の入力エラー |
 | K-02 | `GET`・`POST /missing.html`、`GET /no.png` を両方に送る | どちらも 404。本文は `Cannot GET ...`・`Cannot POST ...` から `Not Found` に変わる（CHANGELOG にある変更） |
-| K-03 | 同じサイトを両方の版で静的に書き出す | ファイルの一覧と、HTML・CSS の中身が同じ（`bracify.js` を除く） |
-| K-04 | `cd $R && npm test` | すべて成功。`cli_build*`・`studio_export`・`spa_*`・`error_disclosure`・`static_*`・`uploads_flow`・`confirm_*`・`feeds` を含む |
+| K-03 | 同じサイトを、それぞれの版の CLI で静的に書き出す | 変更前の CLI は、変更前のエンジンを読む（準備の確認）。どちらも終了コード 0。ファイルの一覧と、HTML・CSS の中身が同じ（`bracify.js` を除く） |
+| K-04 | `cd $R && npm test` | `fail 0`。Linux では、前からある `Case variant /PAGE.HTML ...` の 1 件だけが `skipped` になる。`cli_build*`・`studio_export`・`spa_*`・`error_disclosure`・`static_*`・`uploads_flow`・`confirm_*`・`feeds` を含む |
 | K-05 | `cmp $R/engine/lib/engine.cjs $R/examples/bracify-books/bracify.js` | 何も出ない |
 | K-06 | `git -C $R diff ed3a68d --stat -- docs/ja/settings.md studio examples ':!examples/bracify-books/bracify.js'` | 設定一覧・Studio の画面・雛形・例は変わっていない（テストの追加は除く） |
 
@@ -676,10 +731,10 @@ cp -r engine/tests/. $BASE/engine/tests/; (cd $BASE && node --test --test-report
 
 | ID | 確かめること | 期待結果 |
 |---|---|---|
-| L-01 | `docs/ja` の `README.md`（目次）・`project-structure.md`・`attributes.md`・`local-mode.md`・`deployment.md`・`auth.md`・`security.md`・`data-api.md`。`local-mode.md` は「見つからないページとデータ」と「サブフォルダのページ」の 2 つの節 | 仕様 11 節の内容があり、この仕様書の期待結果と食い違わない。書いてある例を写すと、そのとおりに動く |
-| L-02 | `docs/en` の `README.md`（目次）と同じ節 | 同じ内容がある。`npm run test:examples` のリンクの確認が通る |
+| L-01 | `docs/ja` の `README.md`（目次）・`project-structure.md`・`attributes.md`・`local-mode.md`・`deployment.md`・`auth.md`・`security.md`・`data-api.md`。`local-mode.md` は「見つからないページとデータ」と「サブフォルダのページ」の 2 つの節 | 仕様 11 節の内容があり、この仕様書の期待結果と食い違わない。`project-structure.md` の `404.html` の例には、`<head>`（文字コード・タイトル・`style.css`）と、文字コードを書く理由の説明がある。この例を、`_parts/layout.html`（`data-t-content="main-body"` を置く）のあるプロジェクトの直下に写し、サーバーで `/nope.html` と `/a/b/c` を、書き出したサイト（公開先は I-09 と同じ条件。ただし HTML の `Content-Type` は、文字コードを付けない `text/html`）でも同じ URL を開くと、日本語が化けず、`style.css` が効き、「トップページへ戻る」で直下の `index.html` が開く |
+| L-02 | `docs/en` の `README.md`（目次）と同じ節 | 同じ内容がある（`404.html` の例の `<head>` と、文字コードの説明も）。`npm run test:examples` のリンクの確認が通る |
 | L-03 | `CHANGELOG.md` の Unreleased（日本語・英語） | 機能 2 つ、互換性のない変更（既存の `404.html`・`500.html`、`/404.html` のステータス、`Not Found` の文字）、修正がある |
-| L-04 | コミット・PR・docs・CHANGELOG・テスト名・コメント | 「ページの切り替えと部品の読み込み先を、同じオリジンに限る」程度の説明だけで、手順や URL の例が無い |
+| L-04 | この PR のコミット・PR の文・docs・CHANGELOG・テスト名・コメント | 「ページの切り替えと部品の読み込み先を、同じオリジンに限る」程度の説明だけで、攻撃の手順や、悪用できる URL の例が無い（試験のコードの中の入力値は除く） |
 
 ## 4. 仕様との対応
 
@@ -695,4 +750,4 @@ cp -r engine/tests/. $BASE/engine/tests/; (cd $BASE && node --test --test-report
 | 7 静的書き出し | B の「静的」列、I 全体、J-03〜J-07 |
 | 8〜10 既存機能・互換性・コンセプト | J-02（HTML と Studio だけの手順）、K 全体、A-16、B-06、F-01、I-02 |
 | 11・12 docs と CHANGELOG | L-01〜L-04、A-25、A-26（削除のフォーム） |
-| 13 テストの観点 | 上のすべて |
+| 13 テストの観点 | G-06、G-07（足したテストの確かめ方）、ほかは上の各項目 |
