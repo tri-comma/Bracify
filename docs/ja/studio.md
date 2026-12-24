@@ -38,6 +38,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - **スキーマ情報**: フィールドごとに型（`text` / `number` / `email` / `date` / `checkbox` / `enum`（`select` の選択肢）/ `unknown` など）、`required`、`maxlength`、`minlength`、`min`、`max`、`pattern`、`accept`（`type="file"`）を収集します。ファイルの欄のレコードの値は、ファイル名のリンクとして表示します（Data 画面からはファイルを送れません）。
   - **検証の制限**: フィールド名は `[A-Za-z0-9_.-]` のみ（それ以外は無視）。`checkbox` の `required` は検証しません（未チェックは送信されないため）。`pattern` の検証は 1000 文字までで、それを超える値は拒否します。入れ子の量指定子を含む `pattern`（例: `(a+)+$`）は安全のため強制せず、スキーマの `patternSkipped` が `true` になります。
   - **CRUD**: 対象プロジェクトのデータ（`<project>/_sys/data.db` および、そのプロジェクトのルーティング設定）を直接操作します。Studio 自身のDBには影響しません。
+    - レコードの一覧の右端に、作成日時（Created）と更新日時（Updated）を、対象プロジェクトのタイムゾーンで表示します。自動で付く値なので、登録・編集のフォームやスキーマには出ません（[作成日時と更新日時](./data-api.md#作成日時と更新日時)）。
     - `POST /_sys/studio/records?project=<id>&entity=<name>`（登録）、`POST /_sys/studio/records/update?project=<id>&entity=<name>&id=<id>`（更新）、`POST /_sys/studio/records/delete?project=<id>&entity=<name>&id=<id>`（削除）
     - 登録・更新時は検出したスキーマに基づきサーバー側で検証（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / 型）し、失敗時は `?error=メッセージ` を付けて 303 リダイレクトで戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。更新は Data API の `PUT` と同じく部分更新で、送信されなかった項目（スキーマに無い項目を含む）は保存済みの値が残ります。ただし、スキーマにある `checkbox` が送信されなかった場合は、チェックを外したものとして `false` になります。
     - **データのファイル**（[データのファイル](./data-api.md#データのファイル_sysdatajson)）: エンティティに `_sys/data/<entity>.json` があれば、登録・更新・削除のあとに、そのエンティティの全レコードをファイルにも書きます（食い違っているとき・パスワードの項目があるときを除く）。書き込みは一時ファイルからの置き換えで行います。サイトの設定のような[1 件だけのデータ](./data-api.md#1-件だけのデータサイトの設定など)は、「Create」や「Delete」ではなく「Edit」で直します（入れ子や一覧の項目があるデータは、ファイルを書き換えて直します）。
@@ -55,6 +56,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - スパム対策の上限（[誰でも送れるフォームの保護](./auth.md#誰でも送れるフォームの保護スパム対策)）: `publicPerMinute`・`publicPerDay`・`publicMaxRecords`。ほかの設定と同じく、空欄で既定値に戻ります。
   - ファイルの大きさの上限（[ファイルのアップロード](./files.md#検証)）: `uploadMaxMB`（1〜100。空欄で既定値の 5）。
   - フィードを取り直す間隔（[外部のフィード](./attributes.md#外部のフィードrss--atom)）: `feedCacheMinutes`（1〜1440。空欄で既定値の 30）。
+  - サイトのタイムゾーン（[設定一覧](./settings.md#利用者が決める設定)）: 「Time zone」の一覧から選びます（`timeZone`）。Studio でプロジェクトを登録したときと公開するときに、まだ保存されていなければ、この PC のタイムゾーンを自動で保存します。ふつうは選び直す必要はありません。
   - メール（[受信一覧と通知](./notify.md#メール通知と自動返信任意)）: `mailService`・`smtpHost`・`smtpPort`・`smtpSecurity`・`smtpUser`・`notifyTo`・`mailFrom`・`autoreplySubject`・`autoreplyText`。パスワードはフォームの `smtpPassword`（空なら変更しない）と `removeSmtpPassword`（チェックで消す）で受け取り、`_sys/secrets.json` に保存します（`_sys/.gitignore` に `secrets.json` の行が無ければ加え、ファイルが無ければ作ります）。データソースはパスワードを返さず、設定済みかどうか（`{settings.smtpPasswordSet}`）だけを返します。`webhookUrl` のように画面に無い項目は、保存しても残します。
   - `POST /_sys/studio/settings/test-mail?project=<id>`（テストのメール）: 保存済みの設定で「Notify to」へテストのメールを送り、成功したら `?mail=sent`、失敗したらメールのサーバーが返した理由を `?error=` に付けて、303 で設定画面へ戻ります。
   - プロジェクト画面の「Protection」: プレビューのサーバーが記録した `protection.json`（プロジェクトの `_sys`）から、今日と累計の拒否件数（理由ごと）と、上限の 8 割を超えたエンティティを表示します。SSR 用データソース: `_sys/studio/protection.json?project=<id>`。
@@ -63,6 +65,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - プロジェクトを SSH で自分のサーバーへ公開・更新する画面です（`studio/publish.html?project=<id>`。プロジェクト画面の「Publish」から開きます）。手順と Studio が行うことは[デプロイメント](./deployment.md#studio-から公開する)にまとめています。JavaScript を使わない SSR フォームで、公開中は画面が自動で再読み込みされて進み具合を表示します。
   - `POST /_sys/studio/publish?project=<id>`（公開の開始。フィールド: `host`・`port`・`user`・`password`・`privateKey`・`passphrase`・`domain`）: 入力を検証し、公開をバックグラウンドで始めて、`publish.html?project=<id>` へ 303 で戻ります。同じプロジェクトの公開が実行中なら、新しくは始めません。
   - `POST /_sys/studio/publish/forget?project=<id>`: 記録したサーバーの鍵の指紋を消します（サーバーを作り直したとき用）。
+  - サイトのタイムゾーンがまだ保存されていなければ、公開の前に、この PC のタイムゾーンを `_sys/settings.json` に保存します（[デプロイメント](./deployment.md#studio-が行うこと)）。
   - SSR 用データソース: `_sys/studio/publish.json?project=<id>`。接続先（`{publish.target.host}` など）と、最後の公開の状態・記録（`{publish.job.status}`・`publish.job.log`）を返します。パスワードと秘密鍵は返しません。
   - 公開・更新のたびに、サーバーの `protection.json` を読み、拒否件数と上限に近いエンティティを `projects` レコードに保存して、Publish 画面に表示します（`{publish.protection...}`。記録が無いサーバーでは空）。
   - 接続先と鍵の指紋は Studio 自身の `projects` レコードに保存し、パスワードと貼り付けた秘密鍵は保存しません。Studio 専用の SSH 鍵は、利用者のホームの `.bracify/studio/id_ed25519` に作ります。
@@ -71,7 +74,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - プロジェクトを静的サイトとしてフォルダに書き出す画面です（`studio/export.html?project=<id>`。プロジェクト画面の「Export static site」から開きます）。手順と書き出されるものは[デプロイメント](./deployment.md#studio-から静的サイトとして書き出す)にまとめています。JavaScript を使わない SSR フォームです。
   - `POST /_sys/studio/export?project=<id>`（書き出し。フィールド: `dir` = 書き出し先のフォルダの絶対パス）: フォルダを検証し、[CLI ビルド](./deployment.md#cli-ビルド)と同じ処理で書き出して、`export.html?project=<id>` へ 303 で戻ります（成功時は `?exported=<ファイル数>`、失敗時は `?error=メッセージ`。書けたファイルと、書かなかったファイル・組み立てられなかったページの両方があるときは、`?exported=<ファイル数>&error=メッセージ` で両方を表示します）。書き出しが終わるまで応答を待ちます。
   - `POST /_sys/studio/export/choose?project=<id>`: Studio のデスクトップアプリでフォルダを選ぶダイアログを開き、選んだフォルダを書き出し先として保存して、`export.html?project=<id>` へ 303 で戻ります。デスクトップアプリ以外（ブラウザで開いた場合）では使えず、`?error=` を付けて戻ります。そのときは `dir` 欄にパスを入れてください。
-  - SSR 用データソース: `_sys/studio/export.json?project=<id>`。書き出し先（`{export.dir}`）、静的では動かないものの一覧（`export.warnings`。各項目は `page`（ページのパス）と `kind`（`form`・`query`・`admin`））、最後の書き出しの記録（`{export.last.at}`・`{export.last.files}`）を返します。
+  - SSR 用データソース: `_sys/studio/export.json?project=<id>`。書き出し先（`{export.dir}`）、静的では動かないものの一覧（`export.warnings`。各項目は `page`（ページのパス）と `kind`（`form`・`query`・`admin`・`today`））、最後の書き出しの記録（`{export.last.at}`・`{export.last.files}`）を返します。
   - 書き出し先と、前回書き出したファイルの一覧（ファイルごとの中身のハッシュ付き）は、Studio 自身の `projects` レコード（`exportDir`・`exportFiles`）に保存します。
   - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **API Monitor**:

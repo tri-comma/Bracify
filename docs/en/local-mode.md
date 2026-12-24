@@ -33,7 +33,8 @@ As described in [Page Transitions and SPA Routing (Unified SPA)](project-structu
 
 If the browser does not support the File System Access API or if folder selection is not performed, it operates in the following restricted "Read-only Mock Mode":
 
-- **Filter Limitations**: Exact match only. Operators like `:gt` or `:lt` will not work.
+- **Filter Limitations**: Searches with `*` are not available (see "Data Filtering and Control" below).
+- **Time zone**: the settings cannot be read, so dates and times use the time zone of the browser.
 - **No Updates**: Data saving via form submission is not performed.
 - **Partial Display**: Loading external files (`data-t-include`) may be restricted.
 
@@ -42,11 +43,11 @@ If the browser does not support the File System Access API or if folder selectio
 In local development mode (both True Zero Server and Mock Mode), simple data processing occurs within the browser with the following limitations and specifications:
 
 - **Filter Limitations**:
-  - **Exact Match Only**: Returns data only when the specified key and value match exactly.
+  - **Conditions you can use**: exact match and the operators (`:ne`, `:gt`, `:gte`, `:lt`, `:lte`). The result is the same as on the server ([operators](./data-api.md#operators), [date conditions](./data-api.md#date-conditions)).
+  - **Conditions you cannot use**: searches with `*` (`?title=Web*`) are not available, and `*` is compared as a plain character. Filtering by a nested field such as `meta.isbn` is not available either.
   - **Ignore Empty Values**: If the filter value is an empty string (`?name=`), that condition is ignored (all items are displayed).
   - **Empty `id` Exception**: A filter on the key `id` is the one exception: if its value is empty or an unresolved placeholder (e.g. `{?}`), it returns no records instead of being ignored (so `?id={?id}&_limit=1` with no id shows "not found" rather than the first record).
   - **One record written without `[ ]`**: local mode uses no conditions; the source is always that one record. The server does not use a `?id=...` condition for [one-record data](./data-api.md#one-record-data-site-settings-and-the-like) either. It does use it for a record with an `id` and for `{}`, and it always uses the other conditions.
-  - **Advanced Operators Not Supported**: Operators like `:gt` or `:lt` do not function and are ignored.
 
 - **Supported Control Parameters**:
   The following parameters operate simply even in local environments:
@@ -57,6 +58,12 @@ In local development mode (both True Zero Server and Mock Mode), simple data pro
   - `_fields`: Field projection (comma-separated, `id` is always kept)
 
   `{source._total}` has the same value as on the server (the count before `_limit` / `_offset`). The cap on `_limit` ("Max `_limit`" in the [settings](./settings.md), or `BRACIFY_MAX_LIMIT`) is a server (SSR) setting only and does not apply in local mode.
+
+### Dates and times
+
+- **Today's date**: `{_sys.today}` and `{_sys.now}` come from the clock of the computer you are using ([the current date and time](./system-variables.md#the-current-date-and-time)).
+- **Time zone**: when a project folder is open, the [site's time zone](./settings.md#settings-the-user-decides) from the settings is used. Without that setting, or without a folder, it is the time zone of the browser.
+- **Created and updated times**: local mode cannot save, so it never adds `_created_at` or `_updated_at`. It shows them if they are in the data file ([created and updated times](./data-api.md#created-and-updated-times)).
 
 ### JavaScript Behavior in SPA Mode
 

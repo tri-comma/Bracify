@@ -160,6 +160,8 @@
                     <tr>
                         <th>id</th>
                         <th data-t-list="schema.fields">{schema.fields.name}</th>
+                        <th>Created</th>
+                        <th>Updated</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -167,6 +169,8 @@
                     <tr data-t-list="records">
                         <td>{records.id}</td>
                         <td data-t-list="records.cells"><span data-t-if="records.cells.isNotFileLink">{records.cells.value}</span><a data-t-if="records.cells.isFileLink" href="{records.cells.fileUrl}">{records.cells.value}</a></td>
+                        <td>{records.createdText}</td>
+                        <td>{records.updatedText}</td>
                         <td>
                             <details>
                                 <summary>Edit</summary>

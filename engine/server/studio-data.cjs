@@ -9,6 +9,7 @@ const StudioPublish = require('./studio-publish.cjs');
 const StudioExport = require('./studio-export.cjs');
 const { Feeds } = require('./feeds.cjs');
 const uploads = require('./uploads.cjs');
+const Bracify = require('../lib/engine.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
@@ -256,9 +257,13 @@ class StudioData {
                 if (kind === 'schema') {
                     return schema ? { ...schema, fields: fields.map(decorateField), fieldCount: fields.length } : null;
                 }
-                const { project, entity, ...filters } = q;
+                const { project, entity, ...conditions } = q;
+                // Dates are those of the target project (#122), not of Studio
+                const { timeZone } = settings.effective(projectPath);
+                const filters = Bracify.expandDateFilters(conditions, timeZone);
+                const dateText = (value) => Bracify.resolveValue("{value | date: 'yyyy/mm/dd HH:MM'}", { value, _sys: { __timeZone: timeZone } });
                 const records = await dbm.find(q.entity, filters);
-                const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r, q.project)) }));
+                const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r, q.project)), createdText: dateText(r._created_at), updatedText: dateText(r._updated_at) }));
                 // _total: matches before _limit/_offset (same meta property as the Data API sources)
                 const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
                 const total = paged ? await dbm.count(q.entity, filters) : rows.length;
@@ -337,17 +342,21 @@ class StudioData {
                     // Checkboxes missing from the body become false (the edit form lists every schema field); others are kept
                     scanner.coerceRecord(plan, data);
 
+                    // The created / updated times (#122), as for the Data API
+                    const now = this.server.now().toISOString();
                     if (action === 'create') {
-                        return dbm.studioSave(q.entity, null, data, fileOptions);
+                        return dbm.studioSave(q.entity, null, Bracify.stampCreate(data, now), fileOptions);
                     } else {
                         if (!q.id) throw new UserError('Record id is required');
                         const existing = (await dbm.find(q.entity, { id: q.id }))[0];
                         if (!existing) throw new UserError(`Record not found: ${q.id}`);
-                        const next = this.server.deepMerge(existing, data);
+                        const next = this.server.deepMerge(structuredClone(existing), data);
                         delete next.id;
                         // A submitted empty number / multi value clears the field
                         for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);
-                        return dbm.studioSave(q.entity, q.id, next, fileOptions);
+                        // Nothing changed: neither the data nor the file is written
+                        if (Bracify.sameContent(existing, next)) return null;
+                        return dbm.studioSave(q.entity, q.id, Bracify.stampUpdate(existing, next, now), fileOptions);
                     }
                 });
                 if (result && result.error) this.logger(`[Studio] could not write _sys/data/${q.entity}.json: ${result.error.message}`);

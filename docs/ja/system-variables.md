@@ -13,6 +13,29 @@
 | `_sys.form` | 確認ページで表示する、送られた入力内容。`data-t-confirm` に書いたページでだけ使え、ほかのページでは空です（[確認画面](./data-api.md#確認画面)。サーバー（SSR）のみ）。 | `<dd>{_sys.form.name}</dd>` |
 | `_sys.formLabel` | `_sys.form` の選択肢（`<select>`・ラジオボタン・チェックボックス）を、画面に見えていた文で表したもの。選択肢でない項目は `_sys.form` と同じです（[確認画面](./data-api.md#確認画面)。サーバー（SSR）のみ）。 | `<dd>{_sys.formLabel.pref}</dd>` |
 | `_sys.user.role` | ログイン状態。管理者としてログインしていれば `admin`、していなければ空です（[管理者ログイン](./auth.md#ログイン状態を使う_sysuserrole)。サーバー（SSR）のみ）。 | `<a data-t-if="_sys.user.role" href="/admin/">` |
+| `_sys.today` | 今日の日付（`2026-12-11` の形。[現在の日時](#現在の日時)）。 | `?date:gte={_sys.today}` |
+| `_sys.now` | 今の日時（`2026-12-11T00:30:00.000Z` の形。[現在の日時](#現在の日時)）。 | `{_sys.now \| date: 'yyyy/mm/dd HH:MM'}` |
+
+### 現在の日時
+
+`{_sys.today}` は今日の日付、`{_sys.now}` は今の日時です。本文・属性・`data-t-if`・`data-t-source` など、プレースホルダーが使えるすべての場所で使えます。
+
+```html
+<p>{_sys.today | date: 'yyyy年mm月dd日'} の予定</p>
+
+<!-- 今日以降のイベント -->
+<link data-t-source="events" href="_sys/data/events.json?date:gte={_sys.today}&_sort=date">
+
+<!-- 12 月 24 日から表示する -->
+<p data-t-if="_sys.today:gte=2026-12-24">年末年始のお知らせ</p>
+```
+
+- **タイムゾーン**: `_sys.today` は、[サイトのタイムゾーン](./settings.md#利用者が決める設定)の日付です。サーバーのある国や、見ている人の国には左右されません。`_sys.now` は世界標準時（UTC）の日時なので、画面に出すときは [`date` パイプ](./pipes.md#date)を使います。
+- **公開日で出し分ける**: 空の公開日に注意が要ります。[日付の条件](./data-api.md#日付の条件)の例を使ってください。
+- **変わるとき**: ページを開いたとき、別のページへ移ったとき、再読み込みしたときに新しくなります。1 つのページの中では同じ値です。開いたままのページは、日付が変わってもそのままです。
+- **偽れません**: URL に `?today=...` などを付けても、`_sys.today`・`_sys.now` は変わりません。
+- **フォームに入れるとき**: `<input type="hidden" name="date" value="{_sys.today}">` の値は、送る人が書き換えられます。確かな日時が要るときは、自動で付く [`_created_at`](./data-api.md#作成日時と更新日時) を使ってください。`<input type="date" min="{_sys.today}">` もブラウザの中だけの確認で、サーバーは確かめません。
+- **静的サイト**: 静的サイトとして書き出したページでは、書き出したときの日時のまま変わりません（[静的では動かないもの](./deployment.md#静的では動かないもの)）。
 
 ### 短縮記法 `{?xxx}`
 
@@ -45,7 +68,7 @@
 <!-- URLが ?title=Web&_limit=10 の場合 -->
 
 <!-- 1. 自動バインド記法：キー名がURLパラメータ名と一致する場合に最適 -->
-<link data-t-source="articles" href="/_sys/data/articles.json?title={?}&_limit={?}&_sort=created_at">
+<link data-t-source="articles" href="/_sys/data/articles.json?title={?}&_limit={?}&_sort=_created_at">
 
 <!-- 2. 短縮記法：URLパラメータ名（例: q）とAPIのキー名（例: title）が異なる場合 -->
 <link data-t-source="search" href="/_sys/data/articles.json?title={?q}">
@@ -64,6 +87,8 @@
 | `_length` | リスト（配列）に含まれるデータの件数、または文字の長さを表示します。 | `{articles._length}件の記事` |
 | `_total` | `_limit` / `_offset` を適用する前の、条件に一致した全件数です。ページネーションの総件数や「次へ」の判定に使います（`_limit` が無ければ `_length` と同じ）。レコードの項目ではなく `_length` と同じメタプロパティで、`_limit=1` の単一オブジェクト展開でも使えます。 | `{articles._length} / {articles._total}件` |
 
+`_created_at`・`_updated_at` も `_` で始まりますが、こちらはレコードごとに保存される項目です（[作成日時と更新日時](./data-api.md#作成日時と更新日時)）。
+
 ### 制御パラメータ (ソート・ページネーション)
 
 データの取得件数制御や並び替えには、アンダースコア `_` で始まる予約パラメータを使用します。これにより、通常のデータ項目（例: `limit` という名前のカラム）との衝突を防ぎます。
@@ -72,7 +97,7 @@
 | :--- | :--- | :--- |
 | `_limit` | 取得する最大件数 | `?_limit=20` |
 | `_offset` | 読み飛ばす件数（ページネーション用） | `?_offset=20` (21件目から取得) |
-| `_sort` | ソート対象のキー項目名 | `?_sort=created_at` |
+| `_sort` | ソート対象のキー項目名。作成日時の順に並べるときは `_created_at` を使います（[作成日時と更新日時](./data-api.md#作成日時と更新日時)）。日時の無いレコードは最後に並びます | `?_sort=_created_at` |
 | `_order` | 並び順 (`asc`: 昇順, `desc`: 降順) | `?_order=desc` (省略時は `asc`) |
 | `_fields` | 取得する項目をカンマ区切りで絞ります。`id` は常に含まれ、存在しない項目名は無視されます。リレーション（`{book.author.name}`）に使う `author_id` のようなキーも、書いたとおりにしか残らないため明示してください。ページに埋め込まれる項目（`window.__BRACIFY_DATA__`）も絞られるので、表示しない項目をレスポンスに含めたくない場合にも使えます。 | `?_fields=id,title,price` |
 

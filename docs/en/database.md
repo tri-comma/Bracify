@@ -54,3 +54,7 @@ The connection destination is automatically selected based on the entity name ac
 
 - **engine**: `sqlite`, `mysql`, `postgresql`, `mongodb`, etc. (implemented sequentially).
 - **option**: Driver-specific connection settings. Supports environment variables using the `${ENV_VAR}` format.
+
+### Fields added automatically
+
+Every saved record gets the created and updated times (`_created_at` and `_updated_at`; [created and updated times](./data-api.md#created-and-updated-times)). When you connect a database that has a column per field, the table needs these two columns. The values are text in the form `2026-12-11T00:30:00.000Z`.

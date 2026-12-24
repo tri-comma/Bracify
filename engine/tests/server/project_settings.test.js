@@ -52,7 +52,7 @@ const readSettings = (dir) => {
 const TOTAL = 1100; // > 1000 so that "default 1000" and "no cap" are distinguishable
 
 // Keys of effective / defaults: every registry setting that is on the Studio screen (#108 added the mail ones, #107 uploadMaxMB)
-const SCREEN_KEYS = ['autoreplySubject', 'autoreplyText', 'feedCacheMinutes', 'mailFrom', 'mailService', 'maxLimit', 'notifyTo', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute', 'smtpHost', 'smtpPort', 'smtpSecurity', 'smtpUser', 'uploadMaxMB'];
+const SCREEN_KEYS = ['autoreplySubject', 'autoreplyText', 'feedCacheMinutes', 'mailFrom', 'mailService', 'maxLimit', 'notifyTo', 'publicMaxRecords', 'publicPerDay', 'publicPerMinute', 'smtpHost', 'smtpPort', 'smtpSecurity', 'smtpUser', 'timeZone', 'uploadMaxMB'];
 
 test('#118 settings file drives the SSR _limit cap', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bracify-ps-cap-'));

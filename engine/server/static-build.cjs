@@ -49,6 +49,9 @@ function queryDependentSources(html) {
     return names;
 }
 
+// A page that uses today's date (#122): it stays at the time of the build
+const usesToday = (html) => /_sys\.(?:now|today)\b/.test(html);
+
 // A form that writes through the Data API (method POST, action under _sys/data/): it cannot save on a static host
 function hasDataForm(html) {
     for (const tag of html.match(/<form\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || []) {
@@ -65,7 +68,8 @@ function hasDataForm(html) {
 // (markBound, #88), and the page still takes the URL query like local mode
 const STATE_SCRIPT = `<script>(function () { var s = JSON.parse(document.getElementById('__bracify_state__').textContent); window.__BRACIFY_SSR_DATA__ = true; var d = window.__BRACIFY_DATA__ = s.data, t = s.totals; for (var k in t) if (d[k] && typeof d[k] === 'object') Object.defineProperty(d[k], '_total', { value: t[k], writable: true, configurable: true }); })();</script>`;
 
-const EMPTY_SYS = () => ({ _sys: { query: {}, params: {} } });
+// time: the _sys.now / _sys.today of the build (#122), the same on every page
+const EMPTY_SYS = (time = {}) => ({ _sys: { query: {}, params: {}, ...time } });
 const compose = (html, resolveInclude) => processHTML(html, EMPTY_SYS(), async (p) => resolveInclude(p), async () => null, null, { processBindings: false });
 
 // The public files of a project in a stable order: "_"-prefixed segments (_parts, _sys) are not public, and neither is
@@ -135,7 +139,7 @@ async function openProjectData(projectDir, dataDir) {
 
 /**
  * Builds the project into outputDir.
- * options: { inputDir, outputDir, dataDir?, mockData? (default: the project's mock-data.json), writer?, log?(line), warn?(line) }
+ * options: { inputDir, outputDir, dataDir?, mockData? (default: the project's mock-data.json), writer?, log?(line), warn?(line), now?() (tests) }
  * writer(relative, content) writes one file and returns null, or returns a reason string when it would not write it
  * (the Studio export: a file of the user's is in the way, a symlink...). A writer that throws fails that file only.
  * Returns {
@@ -192,18 +196,19 @@ async function build(options) {
         ...(options.feedOptions || {})
     });
     try {
-        const maxLimit = settings.effective(inputDir).maxLimit;
+        const { maxLimit, timeZone } = settings.effective(inputDir);
+        const time = Bracify.sysTime(new Date(options.now ? options.now() : Date.now()), timeZone);
         const renderPage = async (html, composed) => {
             const skip = queryDependentSources(composed);
             const resolved = {};
             const fetcher = async (href, name) => {
                 let value;
-                if (name && Object.prototype.hasOwnProperty.call(mockData, name)) value = Bracify.filterLocalData(structuredClone(mockData[name]), href);
-                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, feeds });
+                if (name && Object.prototype.hasOwnProperty.call(mockData, name)) value = Bracify.filterLocalData(structuredClone(mockData[name]), href, false, { timeZone });
+                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds });
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
                 return value;
             };
-            const data = { ...structuredClone(mockData), ...EMPTY_SYS() };
+            const data = { ...structuredClone(mockData), ...EMPTY_SYS(time) };
             const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, { stripAttributes: true, markBound: true });
             let out = rendered;
             if (Object.keys(resolved).length) out = ssrData.injectIntoHead(out, ssrData.stateElement(resolved) + STATE_SCRIPT);
@@ -276,7 +281,7 @@ async function build(options) {
 
 /**
  * What does not work on a static host, page by page (docs/ja/deployment.md "静的では動かないもの"):
- * [{ page, kind: 'form' | 'query' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
+ * [{ page, kind: 'form' | 'query' | 'today' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
  * admin page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
  * (skippedRendered).
  */
@@ -292,6 +297,7 @@ async function warnings(projectDir) {
         if (!isRootLogin(page) && hasAccessMeta(composed)) { out.push({ page, kind: 'admin' }); continue; }
         if (hasDataForm(composed)) out.push({ page, kind: 'form' });
         if (queryDependentSources(composed).size) out.push({ page, kind: 'query' });
+        if (usesToday(composed)) out.push({ page, kind: 'today' });
     }
     return out;
 }

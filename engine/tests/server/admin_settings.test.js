@@ -268,12 +268,14 @@ test('#106 Studio settings page: admin password section', async (t) => {
         await t.test('shows Not set / set state and never the hash or the password', async () => {
             writeSettings(userDir, { version: 1 });
             const unset = await page(BACK);
-            assert.ok(unset.includes('Not set'), 'Not set shown');
+            // (the time zone select, #122, has a "Not set (this computer ...)" choice of its own)
+            const notSet = (html) => /Not set(?! \(this computer)/.test(html);
+            assert.ok(notSet(unset), 'Not set shown');
             await save({ adminPassword: PW });
             const hash = readSettings(userDir).adminPasswordHash;
             const set = await page(BACK);
             assert.notStrictEqual(set, unset, 'the page differs once a password is set');
-            assert.ok(!set.includes('Not set'), 'no "Not set" when set');
+            assert.ok(!notSet(set), 'no "Not set" when set');
             assert.ok(!set.includes(hash) && !set.includes(PW) && !set.includes('scrypt$'), 'no hash / password in the page');
             assert.ok(!/value="[^"]+"/.test(inputOf(set, 'adminPassword')), 'the field stays empty');
         });

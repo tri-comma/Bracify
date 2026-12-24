@@ -31,6 +31,36 @@ For the entity of a form with `data-t-notify`, every create gets the server time
 
 The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fields`), the `_total` count and the cap on `_limit` ([settings](./settings.md)) are described in [System Variables](./system-variables.md).
 
+### Created and updated times
+
+When a record is saved, Bracify adds two fields to it automatically. You do not need inputs for them in your forms.
+
+| Field | Content |
+| :--- | :--- |
+| `_created_at` | When the record was created |
+| `_updated_at` | When the record was last updated (the same as `_created_at` right after it is created) |
+
+```html
+<!-- News, newest first -->
+<link data-t-source="news" href="_sys/data/news.json?_sort=_created_at&_order=desc&_limit=10">
+
+<ul>
+  <li data-t-list="news">{news._created_at | date: 'yyyy/mm/dd'} {news.title}</li>
+</ul>
+```
+
+- **Format**: a date and time in UTC such as `2026-12-11T00:30:00.000Z`. Use the [`date` pipe](./pipes.md#date) to show it in the site's time zone.
+- **When they are set**: on creates and updates through the Data API (forms and so on) and in Studio's data manager. For a form with a [confirmation page](#confirmation-page), it is the time the confirmation page saved it, not the time of the input.
+- **Values that are sent are not used**: `_created_at` and `_updated_at` sent by a form or as JSON are not saved, so a sender cannot fake the time. Fields with the same names inside other fields (`meta._created_at`, or a field of a list item) are not saved either.
+  - If JSON you bring in from elsewhere contains these names, rename them before you send it.
+  - Sending a saved list (array) again also removes the values with these names inside it.
+- **Updates that change nothing**: when the content is exactly the same, nothing is saved and `_updated_at` does not change. When a field the record did not have is added with an empty value, that is saved as a change (this can also happen when you press "Save" in Studio without editing anything).
+- **Records you already have**: `_created_at` is never added later to a record without it (the real time is not known), so `{news._created_at}` is empty. The next update adds only `_updated_at`.
+- **Order**: with `_sort=_created_at` or `_sort=_updated_at`, records without the time come last, in ascending and descending order alike. Records with the same time are in the order they were saved (reversed for descending).
+- **Filtering by date**: see [Date conditions](#date-conditions).
+- **The page source**: every field a `data-t-source` loads is in the page source even if you do not show it, and so are these two. To leave them out, list only the fields you use, such as `_fields=title,body`. To show the time on a page that uses `_fields`, add it to the list, as in `_fields=title,_created_at`.
+- **`created_at` and `updated_at`**: names without the leading `_` are still ordinary fields you can use freely. They are not filled in automatically.
+
 ### Partial update (`PUT`)
 
 `PUT` requires the target `id` (`?id=` in the query or an `id` field in the form), except for [one-record data](#one-record-data-site-settings-and-the-like). `PUT` is a **partial update**: it rewrites only the submitted fields and keeps the stored value of every field that is not submitted. An edit form only needs the fields you want to change.
@@ -47,6 +77,7 @@ The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fiel
 - **Clearing a value**: submitting an empty text (or similar) field stores an empty string. Submitting an empty number field (`type="number"` / `"range"`) removes that field.
 - **Unchecked fields**: browsers send nothing for an unchecked `checkbox`, or for a `checkbox` group, `<select multiple>` or `radio` with nothing selected. So Bracify adds an `<input type="hidden" name="data-t-fields">` holding the list of the form's field names to every `?_method=PUT` write form (in SSR and CSR alike; it is not added when the form already has one). A field in that list that was not submitted is treated as cleared: a single `checkbox` becomes `false`, anything else is removed. Fields that `data-t-if` did not render and `disabled` fields are not in the list, so their stored values are kept.
 - **Nested fields**: for dot-notation fields such as `meta.isbn`, only the submitted child fields are rewritten and the other children are kept. Arrays are replaced as a whole.
+- **Created and updated times**: `_created_at` is kept and `_updated_at` becomes the time of the update ([created and updated times](#created-and-updated-times)).
 - **Submissions without the list**: with JSON, or any submission without `data-t-fields`, every field that is not submitted is kept. To clear a value with JSON, send an empty string for text, an empty string for a number (the field is removed) and `false` for a `checkbox`.
 - **Validation**: only the submitted fields and the fields the list shows as cleared are validated (see [Server-side validation](#server-side-validation)). A field that is neither submitted nor in the list keeps its stored value, so `required` is not checked for it either.
 
@@ -170,7 +201,7 @@ Add `data-t-confirm` to the input page's form to show a confirmation page before
    - With an error, the visitor [goes back to the input page](#showing-input-errors-back-to-the-form-with-the-input-kept) as usual.
    - Without one, the input is kept on the server for up to 30 minutes and the visitor goes to the `data-t-confirm` page. The input never goes into the URL.
 2. The confirmation page (the page named in `data-t-confirm`) shows the input with `{_sys.form.<field>}`. Reloading keeps it. On other pages `{_sys.form}` is empty.
-3. Sending the confirmation page's form (whose `action` has `?_confirm=1`) saves the input kept on the server. The confirmation form's own content is not used, so exactly what was confirmed is saved. After saving, the visitor goes to the input form's `data-t-redirect`. [Notifications](./notify.md) are sent then, once.
+3. Sending the confirmation page's form (whose `action` has `?_confirm=1`) saves the input kept on the server (the [created time](#created-and-updated-times) is the time of this save). The confirmation form's own content is not used, so exactly what was confirmed is saved. After saving, the visitor goes to the input form's `data-t-redirect`. [Notifications](./notify.md) are sent then, once.
 4. Going back to the input page with "Edit" shows the form filled in with the input (except password and file fields). The values of password (`type="password"`) fields are never kept on the server, so a form with a confirmation page does not save them either. Sending it again updates the confirmation page too.
 
 - **Sending twice**: sending the confirmation page again after saving (a double click, the back button) does not save twice; the visitor goes to the done page.
@@ -225,6 +256,10 @@ The data written in `_sys/data/<entity>.json` (an array of records, or a single 
 - **When the file cannot be written**: if the file cannot be written (another program has it open, for example), the record is still saved to `data.db` and Studio's screen says why. It is treated as a change in the data that the file does not have, so you can write the file later with "Save to the file". The same goes for edits not written to the file for an entity that has a password field.
 - **`id`**: an array item without an `id` gets a new `id` on every import. Give an `id` to records that other pages refer to by `id` (editing in Studio writes the `id` into the file).
 - **When the file is broken**: a file that cannot be read as JSON is not imported; the data in `data.db` is used as it is and a warning is logged.
+- **Created and updated times** ([created and updated times](#created-and-updated-times)):
+  - When you edit in Studio, `_created_at` and `_updated_at` are written to the file too. If the file is in Git, the time lines of the records you edited show up in the diff. If the file is somewhere public, the times of your edits can be seen too.
+  - A record you add in the file gets no times, so it comes last in a newest-first list. If you need them, create the record in Studio, or write `"_created_at": "2026-01-05T00:00:00.000Z"` in this form in the file (other forms may not sort correctly).
+  - Editing a record in the file does not change `_updated_at`. On a site that shows "last updated", edit in Studio, or change the time as well.
 - **Scope**: only entities stored in the project's built-in SQLite (`_sys/data.db`). Entities routed to an [external database](./database.md) never import the file.
 - **A `data.db` made by an earlier version**: for an entity imported before this mechanism, the first read compares the file with `data.db`. If they match, nothing changes; if not, you choose in Studio which to use, as when they disagree.
 
@@ -252,13 +287,13 @@ Write data that can have many records, such as products, articles or votes, as a
 
 On a published site, only someone logged in as the administrator can save. Protect the page that holds the form with `<meta name="bracify-access" content="admin">` ([admin login and write protection](./auth.md)).
 
-- **Update**: `PUT` rewrites that one record, whether you send no `id` or any `id`. "Edit" in Studio's data manager and editing the file work too.
+- **Update**: `PUT` rewrites that one record, whether you send no `id` or any `id`. "Edit" in Studio's data manager and editing the file work too. An update also sets `_updated_at` ([created and updated times](#created-and-updated-times)).
   - If the data has nested fields (`{ "footer": { ... } }`) or list fields (`[ ... ]`), edit the file instead of using "Edit" (saving with "Edit" turns those fields into text).
   - If "Save to the file" is shown in Studio, press it before you edit the file (this puts what was changed by forms and the like into the file). If you have already edited the file, note down your edit, press the button, then edit the file again.
   - Data updated on a published site does not change when you edit the file and publish, so correct it with the edit form on the site.
 - **Read**: a `?id=...` condition in `data-t-source` is not used; the source is that one record for any `id`. Other conditions (such as `?title=...` or `?id:ne=...`) are used.
 - **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting ("Delete" in Studio does not ask first; if you press it while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
-- **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data. With a form anyone can send (`data-t-access="public"`), the first save may also be refused with "The id is not valid."
+- **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field (or with only `_created_at` and `_updated_at`) is not handled as one-record data. With a form anyone can send (`data-t-access="public"`), the first save may also be refused with "The id is not valid."
 - **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
 - **Scope**: only entities stored in the project's built-in SQLite (with an [external database](./database.md), `PUT` needs an `id`).
 
@@ -333,6 +368,67 @@ By adding symbols (operators) after the item name, you can specify more detailed
 | `:lt` | Less than | `?stock:lt=10` | Stock is **less than** 10 (~9) |
 | `:lte` | Less than or equal | `?stock:lte=10` | Stock is 10 **or less** (~10) |
 
+### Date conditions
+
+Combine today's date, [`{_sys.today}`](./system-variables.md#the-current-date-and-time), with the operators to filter by date.
+
+```html
+<!-- Events from today on (date is an <input type="date"> field) -->
+<link data-t-source="events" href="_sys/data/events.json?date:gte={_sys.today}&_sort=date">
+```
+
+**Show only articles whose publish date has come**
+
+```html
+<!-- The list of articles -->
+<link data-t-source="articles" href="_sys/data/articles.json?publish_on:gte=1900-01-01&publish_on:lte={_sys.today}&_sort=publish_on&_order=desc">
+
+<!-- The article page (article.html?id=...), with the same conditions as the list -->
+<link data-t-source="article" href="_sys/data/articles.json?id={?id}&publish_on:gte=1900-01-01&publish_on:lte={_sys.today}">
+```
+
+- **Always write `publish_on:gte=1900-01-01` as well.** It leaves out articles whose publish date is empty. An empty value counts as earlier than any date, so without this condition an article with an empty publish date is published.
+- Put the same conditions on the article page. Without them, anyone who knows the URL of an article can open it before it is published.
+- The page of an article that is not published yet is empty. A line such as `<p data-t-if="!article.id">This article is not published.</p>` helps the visitor.
+- Articles without the publish date field are not shown either. Fill in the publish date of the articles you already have.
+- To hide articles that are not published yet, use the conditions of `data-t-source`, not `data-t-if`. `data-t-if` only removes the display: the articles that were loaded are still in the page source.
+
+To choose the time of publishing too, use an `<input type="datetime-local">` field.
+
+```html
+<!-- Only articles whose publish time has come -->
+<link data-t-source="articles" href="_sys/data/articles.json?publish_at:gte=1900-01-01&publish_at:lte={_sys.now | date: 'yyyy-mm-ddTHH:MM'}">
+
+<!-- Up to the end of today (today included) -->
+<link data-t-source="articles" href="_sys/data/articles.json?publish_at:gte=1900-01-01&publish_at:lte={_sys.today}T23:59:59">
+```
+
+**Filter by the created or updated time**
+
+For `_created_at` and `_updated_at` you can write a date or a month as it is. It is compared as a date in the [site's time zone](./settings.md#settings-the-user-decides).
+
+| Example | Matches |
+| :--- | :--- |
+| `?_created_at:gte={_sys.today}` | Created today |
+| `?_created_at:gte=2026-12-11&_created_at:lte=2026-12-11` | Created on December 11 (`:lte` includes the whole day) |
+| `?_created_at:gt=2026-12-11` | Created on December 12 or later |
+| `?_created_at:gte=2026-12&_created_at:lte=2026-12` | Created in December 2026 (write `2026` for the whole year) |
+| `?_created_at:lt=2026-12-11T09:00` | Created before 9:00 on December 11 |
+
+- `=` (no operator) and `:ne` check whether the value is exactly the same. To choose one day, use `:gte` and `:lte` as above. Choosing a day with `*`, as in `2026-12-11*`, uses the date in UTC, not in the site's time zone.
+- Records without the time match none of `:gt`, `:gte`, `:lt` and `:lte`.
+- To write a time offset such as `+09:00` directly in the URL of a `data-t-source`, write the `+` as `%2B`. In `data-t-if`, write `+` as it is.
+
+**Dates in other fields**
+
+Fields other than `_created_at` and `_updated_at` are compared in the order of their characters.
+
+- `<input type="date">` fields compare correctly with dates (`2026-12-11`).
+- An empty date matches `:lt` and `:lte`. Add a condition that leaves out empty dates, as in the examples above.
+- For times in UTC that end with `Z` (`received_at`, `published` of an external feed and so on), a condition with only a date is off by the time difference at the edges. To filter by the day a form was received, use `_created_at` instead of `received_at`.
+
+Dates are compared the same way in [`data-t-if`](./attributes.md#data-t-if).
+
 ### Wildcard (`*`)
 
 If the value of a condition without an operator (equal) contains `*`, it becomes a pattern search (like SQL `LIKE`) where `*` matches any string.
@@ -342,6 +438,6 @@ If the value of a condition without an operator (equal) contains `*`, it becomes
 | `?title=Web*` | Titles starting with `Web` |
 | `?title=*Guide*` | Titles containing `Guide` |
 
-- Only effective in server mode (Data API). Local Development Mode supports exact match only, and `*` is compared as a plain character.
+- Only effective in server mode (Data API). In Local Development Mode, `*` is compared as a plain character.
 - In the `id` condition and in `DELETE` filter conditions, `*` is treated as a normal character (no pattern search).
 - **Note**: If you use user input directly as a condition, as in `?title={?q}`, users can specify a pattern search, for example `q=*` matches every record that has that field. Also, when the value contains `*`, `_` matches any single character and `%` matches any string, as in SQL `LIKE`, and Latin letters are matched case-insensitively.

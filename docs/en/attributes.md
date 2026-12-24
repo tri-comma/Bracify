@@ -400,9 +400,14 @@ Displays or hides elements based on conditions. The element is displayed if the 
       <a href="/edit">Edit Article</a>
     </div>
 
+    <!-- Shown when the publish date has come. The first article.publish_on means "the publish date is not empty" -->
+    <span data-t-if="article.publish_on article.publish_on:lte={_sys.today}">Published</span>
+
     <!-- Show "Next" only when there is a next page. articles is a source with _limit=10, and _total is the count before _limit / _offset (count > current offset + 10) -->
     <a data-t-if="articles._total:gt={_sys.query._offset + 10}" href="?_offset={_sys.query._offset + 10}">Next</a>
     ```
+
+    For notes on showing things by date (an empty date matches `:lte`), see [Date conditions](./data-api.md#date-conditions). `data-t-if` only removes the display: the data that was loaded is still in the page source. Keep data that must not be seen from being loaded with the conditions of `data-t-source`.
 
 ### `data-t-redirect`
 

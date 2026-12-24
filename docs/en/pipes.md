@@ -62,6 +62,19 @@ Outputs date data (date type) as text in the specified format.
 - **Note**: `mm` (lowercase, month) and `MM` (uppercase, minute) are case-sensitive and distinct.
 - Example: `{ article.updated_at | date: 'yyyy/mm/dd HH:MM' }` → `2025/12/10 14:05`
 
+Dates and times are shown in the [site's time zone](./settings.md#settings-the-user-decides). They do not depend on the country of the server or of the visitor.
+
+| Value | How it is shown | Example (site in `Asia/Tokyo`) |
+| :--- | :--- | :--- |
+| A date and time with an offset (`Z`, `+09:00` and so on; also [`_created_at`](./data-api.md#created-and-updated-times) and `_sys.now`) | Converted to the site's time zone | `2026-12-11T00:30:00Z` → `2026/12/11 09:30` |
+| A date and time without an offset (such as the value of `<input type="datetime-local">`) | As written | `2026-12-11T09:00` → `2026/12/11 09:00` |
+| Only a date (the value of `<input type="date">`, `2026/12/11` and so on) | As written, with the time `00:00` | `2026-12-11` → `2026/12/11 00:00` |
+| A number (milliseconds since 1970) | Converted to the site's time zone | `1700000000000` → `2023/11/15 07:13` |
+| Text that cannot be read as a date | Shown as it is | `TBD` → `TBD` |
+| Empty or missing | Empty | |
+
+An offset is read only at the **end** of the date and time. Write it as `Z`, `UTC` or `GMT`, or as `+09:00` or `+0900` after the time (for example `2026-12-11T09:00:00+09:00`). With an offset in the middle (`Fri Dec 11 09:00:00 UTC 2026`) or an offset of one digit (`+9`), what is shown may depend on the server or the visitor's device. The same goes for an offset in a value longer than 100 characters.
+
 ### `number`
 
 Outputs numbers in "3-digit comma separated" format.

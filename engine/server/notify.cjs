@@ -11,6 +11,7 @@
 // never logged (#120), error texts are scrubbed of both before they are logged or returned.
 
 const messages = require('./messages.cjs');
+const { RECORD_META } = require('../lib/engine.cjs');
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -150,13 +151,13 @@ const createNotifier = (options = {}) => {
         : `New submission on ${host} (${entity})`);
 
     // "label: value" lines: the form's fields in form order, then every other stored key. Never the id, the time (it has its
-    // own line), the values Bracify adds (data-t-*) or a password / file field of any form of the entity.
+    // own line), the values Bracify adds (data-t-*, the created / updated times) or a password / file field of any form of the entity.
     const bodyLines = (record, form) => {
         const labels = form && isObj(form.labels) ? form.labels : {};
         // A file field (form.files) shows only the file name; every other password / file field is left out
         const files = Array.isArray(form && form.files) ? form.files.map(String) : [];
         const secret = (Array.isArray(form && form.secret) ? form.secret.map(String) : []).filter(s => !files.includes(s));
-        const hidden = (p) => p === 'id' || p === 'received_at' || p.split('.')[0].startsWith('data-t-') || secret.some(s => p === s || p.startsWith(s + '.'));
+        const hidden = (p) => p === 'id' || p === 'received_at' || RECORD_META.includes(p) || p.split('.')[0].startsWith('data-t-') || secret.some(s => p === s || p.startsWith(s + '.'));
         const lines = [];
         const seen = new Set();
         const text = (v) => Array.isArray(v) ? v.map(x => (x !== null && typeof x === 'object') ? JSON.stringify(x) : String(x)).join(', ') : String(v);

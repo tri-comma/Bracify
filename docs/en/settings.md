@@ -14,7 +14,7 @@ The settings a Bracify user can change. Under principle 3 of the [concept](./con
 - **Priority**: environment variable (an engineer's override) -> settings file -> default. When an environment variable is set, the settings screen says so, and the value saved on the screen is not used.
 - **Invalid values**: if the file is broken or a value is out of range, that setting falls back to its default and the server logs a warning. Defaults are the safe choice. An invalid environment variable value (for example `BRACIFY_MAX_LIMIT=500abc`, which is not a whole number of 0 or more) is not used either: the settings file, or else the default, applies, and the server logs a warning.
 - **Secrets**: secret values such as passwords are stored as a hash; the original value is never kept in the file, and the settings screen never shows it ([admin password](./auth.md#setting-the-admin-password)). The mail password is the exception: it has to be given to the mail server as it is, so it cannot be hashed. It is stored in `_sys/secrets.json`, apart from `_sys/settings.json`, never shown on the settings screen and kept out of Git ([how the password is stored](./notify.md#how-the-password-is-stored)).
-- **Local mode**: every current setting is server (SSR) only and is not used in local mode.
+- **Local mode**: only the site's time zone (`timeZone`) is used, when local mode is opened with a project folder. The other settings are server (SSR) only and are not used in local mode.
 
 The file format (for reference; with the settings screen you never need to edit it by hand):
 
@@ -32,6 +32,7 @@ When the settings screen saves, it keeps entries Bracify does not know.
 | Setting | Studio screen | Default | Override environment variable | Status |
 |---|---|---|---|---|
 | Preview server port | Port field on the project screen | First free port from 3000 | None (second argument of `engine/start.cjs`) | Implemented |
+| The site's time zone ([`date` pipe](./pipes.md#date), [`_sys.today`](./system-variables.md#the-current-date-and-time), [date conditions](./data-api.md#date-conditions)) | "Time zone" on the settings screen (`timeZone`; choose a name such as `Asia/Tokyo` from the list) | When you register the project in Studio and when you publish, the time zone of the computer running Studio is saved automatically if none is saved yet. While none is saved, the time zone of the server (of the browser in local mode) | None | Implemented |
 | Cap on `_limit` ([system variables](./system-variables.md)) | "Max `_limit`" on the settings screen (`maxLimit`; `0` removes the cap) | 1000 (fetches without `_limit` are not capped) | `BRACIFY_MAX_LIMIT` (`0` removes the cap) | Implemented |
 | Publish target (server address, port, user name, domain) | The Publish screen ([Publishing from Studio](./deployment.md#publishing-from-studio)) | None | None | Implemented (stored in Studio's own data, not in the project; passwords are not stored) |
 | Static site export folder ([exporting a static site from Studio](./deployment.md#exporting-a-static-site-from-studio)) | "Folder" on the Export screen (or pick it with "Choose...") | None | None | Implemented (stored in Studio's own data, not in the project) |

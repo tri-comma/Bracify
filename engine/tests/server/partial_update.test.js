@@ -32,7 +32,12 @@ async function withProject(files, fn) {
     const base = `http://127.0.0.1:${port}`;
     const api = (entity, qs = '') => `${base}/_sys/data/${entity}.json${qs}`;
     const sameOrigin = { Origin: base };
-    const row = async (entity, id) => (await db.find(entity, {})).find(r => String(r.id) === String(id));
+    // (without the created / updated times, #122, which have their own tests)
+    const row = async (entity, id) => {
+        const r = (await db.find(entity, {})).find(x => String(x.id) === String(id));
+        if (r) { delete r._created_at; delete r._updated_at; }
+        return r;
+    };
     // body: object or array of [k, v] pairs (repeated keys)
     const postForm = (entity, body, qs = '') => fetch(api(entity, qs), {
         method: 'POST', headers: { ...FORM_H, ...sameOrigin }, redirect: 'manual',

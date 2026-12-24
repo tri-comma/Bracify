@@ -568,6 +568,8 @@ class Feeds {
             if (!(asked >= 0 && asked <= cap)) conditions.set('_limit', String(cap));
         }
         const items = structuredClone(await this.items(fetchUrl));
+        // Only the control parameters: any other condition of a feed is ignored
+        for (const key of Array.from(conditions.keys())) if (!['_limit', '_offset', '_sort', '_order', '_fields'].includes(key)) conditions.delete(key);
         const query = conditions.toString();
         const result = query ? Bracify.filterLocalData(items, '?' + query) : items;
         if (Array.isArray(result) && typeof result._total !== 'number') Object.defineProperty(result, '_total', { value: result.length, writable: true, configurable: true });

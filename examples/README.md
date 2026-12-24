@@ -31,7 +31,7 @@ Local mode (`file://`, CSR) reads the seed JSON directly and has no persistent D
    reset the folder access as well.
 
 Local mode is read-only: the browser engine has no write path, so the forms (create / edit / delete / review) only
-work in server mode. Local mode also supports exact-match filters only (no `:gt`, `:lt`, ...), see [Local Development Mode](../docs/en/local-mode.md).
+work in server mode. Local mode has no wildcard (`*`) searches either, see [Local Development Mode](../docs/en/local-mode.md).
 A browser without the File System Access API gets the read-only mock mode (layout includes may be missing there).
 
 The pages are all in the app root and use relative links (`book.html?id=1`) so they behave the same in both modes.
@@ -68,7 +68,7 @@ so there is nothing to build for this app.
 | `_limit=1` single record | `book.html`, `book-edit.html`, `author.html`, `author-edit.html`, `pipes.html` |
 | `_sort` / `_order` / `_limit` / `_offset` | `books.html` (sort links, form, pager), `index.html` (latest books), `book.html` (reviews newest first) |
 | Exact-match filters on numbers / booleans | `index.html` (`featured=true`, `rating=5`), `books.html` (`category_id`), `author.html` |
-| Operators `:ne :gt :gte :lt :lte` | in `data-t-if`: `pipes.html`, `book.html`, `index.html`, `author.html`. (In source URLs they only work on the server, so the app does not use them there, see Limitations.) |
+| Operators `:ne :gt :gte :lt :lte` | in `data-t-if`: `pipes.html`, `book.html`, `index.html`, `author.html`. (They work in source URLs too, on the server and in local mode; the app does not use them there.) |
 | Placeholders, nested access | `{book.meta.isbn}`, `{site.footer.year}` in `book.html`, `_parts/footer.html` |
 | Automatic relations (#18) | `{books.author.name}`, `{books.category.name}` (`books.html`, `index.html`, `author.html`, `pipes.html`), `{topReviews.book.title}` (`index.html`) |
 | Arithmetic | `books.html` (`price * 1.1`, `price * stock`, `_offset - 3`), `book.html` (`pages / 40`, `(price + 100) * 3`), `pipes.html` (`%`, `/ 0`) |
@@ -99,7 +99,7 @@ against the page holding the form, #45). They are still valid syntax.
 
 * **Local mode cannot save forms.** There is no engine code that handles `POST` / `PUT` / `DELETE` forms on `file://`
   (#56).
-* **Source operators (`:gt` ...) in `data-t-source` URLs** work on the server only (local mode is exact-match only, see [Local Development Mode](../docs/en/local-mode.md)).
+* **Source operators (`:gt` ...) in `data-t-source` URLs** work on the server and in local mode ([Operators](../docs/en/data-api.md#operators)).
   The server previously treated them as part of the field name and could not match numeric / boolean fields at all
   (fixed in the same pull request).
 * **Seed JSON files are imported once per entity**, so later edits to a seed file do not affect an existing `_sys/data.db`; delete `_sys/data.db` to re-seed.

@@ -57,7 +57,21 @@ const isWebhookUrl = (v) => {
     try { const u = new URL(v); return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname; } catch (e) { return false; }
 };
 
+// Site time zone (#122): an IANA name that this runtime knows. An offset such as +09:00 is refused (it has no daylight saving
+// time, and old browsers do not know it).
+const isTimeZone = (v) => {
+    if (!/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+)*$/.test(v)) return false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: v }); return true; } catch (e) { return false; }
+};
+// The time zone of the computer this runs on
+const machineTimeZone = () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof tz === 'string' && isTimeZone(tz) ? tz : 'UTC';
+};
+
 const REGISTRY = [
+    // No environment variable: it belongs to the site, not to the server
+    Object.defineProperty(stringSetting('timeZone', { check: isTimeZone, message: 'timeZone must be a time zone name such as Asia/Tokyo' }), 'default', { get: machineTimeZone, enumerable: true }),
     {
         key: 'maxLimit',
         env: 'BRACIFY_MAX_LIMIT',
@@ -236,6 +250,18 @@ const webhookUrl = (projectPath) => {
     return read(projectPath).webhookUrl || '';
 };
 
+// The choices of the settings screen: every time zone with its offset today, and the saved one when the list does not have
+// it (Japan, Asia/Kolkata ...), so that saving another setting never drops it
+const timeZoneChoices = (saved) => {
+    const names = new Set(['UTC', ...Intl.supportedValuesOf('timeZone')]);
+    if (saved) names.add(saved);
+    const now = new Date();
+    return Array.from(names).sort().map(value => {
+        const offset = new Intl.DateTimeFormat('en-US', { timeZone: value, timeZoneName: 'longOffset' }).formatToParts(now).find(p => p.type === 'timeZoneName').value.replace('GMT', '');
+        return { value, label: `${value} (UTC${offset || '+00:00'})` };
+    });
+};
+
 const describe = (projectPath) => {
     // Settings that are not on the screen (the webhook URL) are never described: the page state would carry them to the browser
     const shown = REGISTRY.filter(s => s.screen !== false);
@@ -251,6 +277,7 @@ const describe = (projectPath) => {
     return {
         ...saved,
         effective: effective(projectPath, shown),
+        timeZones: timeZoneChoices(saved.timeZone),
         defaults,
         env,
         adminPasswordSet: !!savedAdminHash(projectPath),
@@ -356,4 +383,39 @@ const save = (projectPath, input) => {
     return next;
 };
 
-module.exports = { REGISTRY, read, effective, describe, save, setLogger, adminCredential, checkAdminPassword, mailConfig, webhookUrl };
+// settings.json as an object ({} when there is none), or null when it cannot be read as one
+const rawSettings = (projectPath) => {
+    let text;
+    try { text = fs.readFileSync(path.join(projectPath, FILE_REL), 'utf8'); } catch (e) { return e.code === 'ENOENT' ? {} : null; }
+    try {
+        const parsed = JSON.parse(text);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch (e) { return null; }
+};
+
+// Saves this computer's time zone as the site's when settings.json has no timeZone key at all (#122: Studio, when a project
+// is registered or published), and returns it. '' when nothing was written: a value the user wrote, even an invalid one, and
+// a broken file are left alone. Never throws.
+const ensureTimeZone = (projectPath) => {
+    try {
+        if (!fs.statSync(projectPath).isDirectory()) return '';
+        const current = rawSettings(projectPath);
+        if (!current || Object.prototype.hasOwnProperty.call(current, 'timeZone')) return '';
+        const timeZone = machineTimeZone();
+        writeAtomic(path.join(projectPath, FILE_REL), JSON.stringify({ version: 1, ...current, timeZone }, null, 2) + '\n');
+        cache.delete(projectPath);
+        return timeZone;
+    } catch (e) {
+        if (e.code !== 'ENOENT') logger(`[Bracify] Settings: the time zone could not be saved: ${e.message}`);
+        return '';
+    }
+};
+
+// The timeZone written in settings.json when it is not a valid name, else ''
+const invalidTimeZone = (projectPath) => {
+    const current = rawSettings(projectPath) || {};
+    if (!Object.prototype.hasOwnProperty.call(current, 'timeZone')) return '';
+    return typeof current.timeZone === 'string' && isTimeZone(current.timeZone.trim()) ? '' : (String(current.timeZone) || '(empty)');
+};
+
+module.exports = { ensureTimeZone, invalidTimeZone, REGISTRY, read, effective, describe, save, setLogger, adminCredential, checkAdminPassword, mailConfig, webhookUrl };
