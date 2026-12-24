@@ -91,6 +91,7 @@ describe('404.html and data-t-required in local mode (#127)', () => {
         const before = b.win.history.length;
         await b.click('#to-9');
         assert.deepStrictEqual([h1(), text('#q')], ['E404', '9']);
+        // jsdom only: on file:// a real browser refuses pushState to another file, and the history does not grow
         assert.strictEqual(b.win.history.length, before + 1);
         assert.strictEqual(b.win.history.state.path, 'book.html?id=9');
         assert.deepStrictEqual({ ...b.win._sys.query }, { id: '9' });

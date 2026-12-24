@@ -325,6 +325,29 @@ describe('what an outsider can tell apart (#127)', () => {
         }));
     });
 
+    test('500.html is empty also above its data sources; other pages stay as they were', async () => {
+        const late = (title, more = '') => `<!DOCTYPE html><html><head><title>${title}</title></head><body data-t-include="_parts/late.html"><div data-t-content="main"><p id="mark">MARK</p>${more}</div></body></html>`;
+        const files = {
+            '_parts/late.html': `<p id="above">[{site.name}]</p><ul><li data-t-list="top">{top.title}</li></ul><div data-t-content="main"></div>${src('site', '_sys/data/site.json')}${src('top', '_sys/data/books.json')}<p id="below">[{site.name}]</p>`,
+            '404.html': late('E404'), 'late.html': late('PAGE'),
+            // Names that are special to JavaScript or to the engine
+            '500.html': late('E500', `<p id="today">{_sys.today}</p><p id="proto">[{__proto__.name}]</p>${src('__proto__', '_sys/data/site.json')}${src('constructor', '_sys/data/site.json')}${src('_sys', '_sys/data/site.json')}`)
+        };
+        await withServer({ files }, async ({ server, ask }) => throwing(server, async () => {
+            const texts = (r) => ['#above', '#below'].map(s => domOf(r).querySelector(s).textContent);
+            const error = await ask('/throw.html'), opened = await ask('/500.html');
+            is500(error);
+            assertPage(opened, 200, 'E500');
+            for (const r of [error, opened]) {
+                assert.deepStrictEqual(texts(r), ['[]', '[]']);
+                assert.match(domOf(r).querySelector('#today').textContent, /^\d{4}-/);
+                assert.strictEqual(domOf(r).querySelector('#proto').textContent, '[]');
+                assert.ok(!r.body.includes('SITE-NAME'));
+            }
+            for (const p of ['/nope.html', '/late.html']) assert.deepStrictEqual(texts(await ask(p)), ['[{site.name}]', '[SITE-NAME]'], p);
+        }));
+    });
+
     test('an error after the page was sent adds no second answer', async () => {
         await withServer({ files: PAGES }, async ({ server, ask, logs }) => {
             const { send } = server.app.response;

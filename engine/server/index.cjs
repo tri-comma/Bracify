@@ -1172,7 +1172,7 @@ class EngineServer {
             if (!allowed(page.composed)) return { denied: true };
             const noData = name === '500.html';
             const search = req.url.indexOf('?');
-            const data = { _sys: this.pageSys(req) };
+            const data = { ...(noData ? errorPage.emptySources(page.composed) : {}), _sys: this.pageSys(req) };
             const { html } = await this.renderPage(req, page.html, data, {
                 // Empty lists, not null: {site.name} becomes empty instead of staying as it is written
                 fetcher: noData ? async () => [] : undefined,

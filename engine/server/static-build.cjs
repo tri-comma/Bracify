@@ -228,7 +228,7 @@ async function build(options) {
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
                 return value;
             };
-            const data = { ...(noData ? {} : structuredClone(mockData)), ...EMPTY_SYS(time) };
+            const data = { ...(noData ? errorPage.emptySources(composed) : structuredClone(mockData)), ...EMPTY_SYS(time) };
             const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, {
                 stripAttributes: true, markBound: true, sources,
                 beforeSerialize: isErrorPage ? (document) => finishErrorPage(document, topName) : undefined

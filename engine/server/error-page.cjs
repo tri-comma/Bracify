@@ -1,5 +1,6 @@
 // What 404.html and 500.html need on top of a normal page (docs/ja/project-structure.md "エラーページ", #127): shared by the
 // server and the static build.
+const { JSDOM } = require('jsdom');
 
 const ERROR_PAGES = ['404.html', '500.html'];
 
@@ -15,6 +16,13 @@ function addNoindex(document) {
 // 500.html is rendered without any data: its sources are taken out, so the browser does not read them either
 function removeSources(document) {
     for (const el of Array.from(document.querySelectorAll('[data-t-source]'))) el.remove();
+}
+
+// Every source of 500.html (composed: with its layouts and parts) as an empty list, known before the page is rendered from top
+// to bottom: {site.name} is empty also above its source
+function emptySources(composed) {
+    const { document } = new JSDOM(composed).window;
+    return Object.fromEntries(Array.from(document.querySelectorAll('[data-t-source]'), el => [el.getAttribute('data-t-source'), []]));
 }
 
 // A data-t-redirect / data-t-confirm value as a path from the top of the site. Empty, root-relative, "#..." / "?..." and
@@ -92,4 +100,4 @@ function addBaseScript(document) {
     document.head.prepend(...(charset ? [charset, script] : [script]));
 }
 
-module.exports = { ERROR_PAGES, addNoindex, removeSources, addBase, addBaseScript };
+module.exports = { ERROR_PAGES, addNoindex, removeSources, emptySources, addBase, addBaseScript };

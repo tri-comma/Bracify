@@ -140,6 +140,20 @@ describe('404.html and 500.html in a static build (#127)', () => {
         assert.ok(!/noindex|XMLHttpRequest/.test(read('blog/404.html') + read('index.html')));
     });
 
+    test('500.html is empty also above its data sources; other pages stay as they were', async () => {
+        const layout = `<p id="above">[{site.name}]</p><div data-t-content="main"></div>${src('site', 'site.json')}<p id="below">[{site.name}]</p>`;
+        const late = '<body data-t-include="_parts/late.html"><div data-t-content="main"><p>{_sys.today}</p></div></body>';
+        const { result, read } = await build({ '_parts/late.html': layout, '500.html': late, '404.html': late, 'late.html': late });
+        assert.deepStrictEqual(result.errors, []);
+        const texts = (f) => { const { document } = new JSDOM(read(f)).window; return ['#above', '#below'].map(s => document.querySelector(s).textContent); };
+        assert.deepStrictEqual(texts('500.html'), ['[]', '[]']);
+        assert.match(read('500.html'), /<p>\d{4}-/);
+        for (const f of ['404.html', 'late.html']) assert.deepStrictEqual(texts(f), ['[{site.name}]', '[SITE-NAME]'], f);
+        // As the page is written: quotes, character references, special names; not the text of a comment
+        const { emptySources } = require('../../server/error-page.cjs');
+        assert.deepStrictEqual(Object.entries(emptySources(`<link data-t-source='a'><link data-t-source=b><link data-t-source="c&amp;d"><link data-t-source="__proto__"><!-- <link data-t-source="x"> -->`)), [['a', []], ['b', []], ['c&d', []], ['__proto__', []]]);
+    });
+
     test('the tags of the page itself win, and admin-only ones are not written', async () => {
         const BASE_TAG = '<base href="/top/">', ROBOTS = '<meta name="robots" content="all">';
         const own = async (tags) => (await build({ '404.html': PAGE404.replace('<title>', tags + '<title>') })).read('404.html');
