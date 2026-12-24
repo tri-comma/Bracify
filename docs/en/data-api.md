@@ -252,9 +252,12 @@ Write data that can have many records, such as products, articles or votes, as a
 
 On a published site, only someone logged in as the administrator can save. Protect the page that holds the form with `<meta name="bracify-access" content="admin">` ([admin login and write protection](./auth.md)).
 
-- **Update**: `PUT` rewrites that one record, whether you send no `id` or any `id`. "Edit" in Studio's data manager works too.
-- **Read**: a `?id=...` condition in `data-t-source` is not used; the source is always that one record.
-- **Create and delete**: `POST` creates a second record, and `DELETE` deletes only a record whose `id` matches. With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting (if you press "Delete" in Studio while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
+- **Update**: `PUT` rewrites that one record, whether you send no `id` or any `id`. "Edit" in Studio's data manager and editing the file work too.
+  - If the data has nested fields (`{ "footer": { ... } }`) or list fields (`[ ... ]`), edit the file instead of using "Edit" (saving with "Edit" turns those fields into text).
+  - If "Save to the file" is shown in Studio, press it before you edit the file (this puts what was changed by forms and the like into the file).
+  - Data updated on a published site does not change when you edit the file and publish, so correct it with the edit form on the site.
+- **Read**: a `?id=...` condition in `data-t-source` is not used; the source is that one record for any `id`. Other conditions (such as `?title=...` or `?id:ne=...`) are used.
+- **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting (if you press "Delete" in Studio while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
 - **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data.
 - **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
 - **Scope**: only entities stored in the project's built-in SQLite (with an [external database](./database.md), `PUT` needs an `id`).
@@ -274,19 +277,22 @@ When data that should have one record has two, a placeholder such as `{site.titl
 
 **A project on your computer** (open the entity in Studio's data manager)
 
-1. Delete the record you do not need with "Delete", so that one record is left. You can correct the one you keep with "Edit".
+1. Delete the record you do not need with "Delete", so that one record is left. If there is no file, keep the one whose `id` is `__default__` (steps 2 and 3 are not needed). If the content you want is in the other one, copy it over before you delete.
 2. If "Save to the file" is shown, press it.
-3. Open the file (`_sys/data/<entity>.json`). If it has `"id": "...",`, remove that. If it is wrapped in `[ ]`, remove those too, and save.
+3. Open the file (`_sys/data/<entity>.json`). If it has `"id": "...",`, remove that. If it is wrapped in `[ ]`, remove those too, and save. Correct the content here as well if you need to.
 
-To go back to the file's content, press "Use the file" instead of steps 1 to 3.
+To go back to the file's content, press "Use the file" instead of steps 1 to 3. If nested or list fields mean you cannot copy with "Edit", note down the content you want, write it in the file without `[ ]` or an `id` (create the file if there is none), and press "Use the file" (if it is not shown, the change is already in place).
 
 **A published site** (publishing again does not replace the data on the server, so you fix it on the site)
 
 1. Set the [admin password](./auth.md#setting-the-admin-password) (not needed if it is already set).
 2. First check that the file on your computer (`_sys/data/<entity>.json`) is not wrapped in `[ ]`. If it is, fix it with the steps for a project on your computer above.
 3. In Studio's data manager, press "Scaffold" for the entity. Write `<meta name="bracify-access" content="admin">` in the `<head>` of the new `<entity>/index.html` and `<entity>/edit.html`, and publish.
-4. Open `/<entity>/edit.html?id=__default__` on the site, log in, enter the content you want to keep and press "Save" (do the same if the form is empty).
-5. Open `/<entity>/index.html` and press "Delete" on every row whose "Edit" link does not go to `?id=__default__` (point at the link, or open it and look at the address).
+   - The pages cannot be created if pages with the same names exist. If Scaffold made them earlier, use them as they are; otherwise rename them, and when you have finished, delete the Scaffold pages, restore the names and publish again.
+   - Scaffold makes no inputs for nested fields that no form has. If the data has any, add inputs such as `<input name="footer.owner">` to the `?_method=PUT` form in `edit.html` before you publish (add `type="number"` for a number and `type="checkbox"` for on/off).
+4. Open `/<entity>/edit.html?id=__default__` on the site, log in, enter the content you want to keep and press "Save" (do the same if the form is empty; choose files again).
+5. Open `/<entity>/index.html`. On each row whose "Edit" link does not go to `?id=__default__` (point at the link, or open it and look at the address), open "Edit" and check that you copied every field in step 4. For fields the form does not show, look in the file on your computer to see whether there are any.
+6. Delete that row with "Delete" (it cannot be brought back). If you need something a form cannot copy, such as a list field (`[ ... ]`), do not delete it (the page stays empty until then).
 
 `__default__` is the `id` Bracify gives to one record written without an `id`.
 
@@ -300,7 +306,7 @@ Query parameters attached to the `href` of `data-t-source` narrow down the data 
 - **`{prop}`**: The item name of the data used for filtering (formal name: property)
 - **`{val}`**: The value specified for the condition
 
-For [one-record data](#one-record-data-site-settings-and-the-like), an `id` condition in `data-t-source` is not used.
+For [one-record data](#one-record-data-site-settings-and-the-like), a `?id=...` condition in `data-t-source` is not used.
 
 ### Operators
 
