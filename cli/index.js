@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-const fs = require('fs');
 const path = require('path');
 const staticBuild = require('@bracify/engine/server/static-build.cjs');
 
@@ -15,20 +14,13 @@ const outputDir = path.resolve(args[1]);
 
 console.log(`Building from ${inputDir} to ${outputDir}...`);
 
-// mock-data.json (optional): its names are bound as before, and a data-t-source of the same name uses it instead of the
-// project's data, filtered like local mode. It is build input only, never written to the output (#146).
-let mockData = {};
-const mockPath = path.join(inputDir, 'mock-data.json');
-if (fs.existsSync(mockPath)) {
-    try { mockData = JSON.parse(fs.readFileSync(mockPath, 'utf-8')); } catch (e) { console.warn(`[Bracify] mock-data.json is not valid JSON: ${e.message}`); }
-}
-
-// The same build as the Studio export (#147); the data is the project's (BRACIFY_DATA_DIR, else <input>/_sys)
+// The same build as the Studio export (#147); the data is the project's (BRACIFY_DATA_DIR, else <input>/_sys).
+// mock-data.json (optional): a data-t-source of a name in it uses it instead of the project's data, filtered like local
+// mode; the build reads it and never writes it to the output (#146).
 staticBuild.build({
     inputDir,
     outputDir,
     dataDir: process.env.BRACIFY_DATA_DIR ? path.resolve(process.env.BRACIFY_DATA_DIR) : undefined,
-    mockData,
     log: (line) => console.log(line),
     warn: (line) => console.warn(line)
 }).then((result) => {
