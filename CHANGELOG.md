@@ -60,6 +60,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
     instead of all of them. `tags=red` no longer matches a list with that one item; use `_q=red&_q_in=tags`.
   - Without `_sort`, the order is still that of the file. A static site made with `mock-data.json` follows these rules
     once you export it again.
+- `404.html` and `500.html` at the top of a project are now error pages (#127). If you already have such a file, it is
+  shown for missing pages or internal errors, and opening `/404.html` directly answers 404 instead of 200. Without a
+  `404.html`, a missing page shows `Not Found` instead of `Cannot GET /...` (other methods too).
 
 #### Features
 
@@ -112,6 +115,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   builds (fixed words only) and with external feeds. Password and file fields are never searched, nor, without `_q_in`,
   the fields `_fields` leaves out. A `DELETE` with `_q` or `_q_in` is refused.
 - Local mode and `mock-data.json` support `*` and nested fields (`meta.isbn=...`) in conditions and `_sort` (#125).
+- Your own error pages (#127): `404.html` at the top of the project is shown, with status 404, for pages that do not
+  exist. Layouts, parts and data sources work in it, also for URLs in subfolders. `500.html` is shown for internal
+  errors, without reading any data.
+- `data-t-required` on a `data-t-source` answers 404 when no record matches, so deleted items do not stay in search
+  engines as empty pages (#127). If data of the page cannot be read (a database that is down, a broken data file), the
+  answer is 500, not 404. Static builds do not write out pages whose required data is missing; pages that depend on the
+  URL (`?id=...`) cannot answer 404 on a static host.
 
 #### Fixes
 
@@ -148,6 +158,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   `_sys.user.role`), could replace the values of `{_sys...}` and `data-t-if="_sys.user.role"`. They no longer can (#122).
 - An update that changes nothing is not saved, so it neither rewrites the data file nor marks the data as changed (#122).
 - In local mode, sorting by a field that some records do not have no longer mixes up the whole list (#125).
+- Requests that match nothing and do not get the `404.html` now all answer `Not Found`, whatever the method or the kind
+  of file (#127).
+- Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
+  links (#127).
 
 ### 日本語
 
@@ -196,6 +210,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   - `_` で始まる知らない名前の条件を無視しなくなりました。`_limt=5` のような書き間違いは、全件ではなく 0 件になります。`tags=red` は、
     要素が 1 つの一覧にも一致しなくなりました。`_q=red&_q_in=tags` を使ってください。
   - `_sort` を書かないときの順は、今までどおりファイルの順です。`mock-data.json` を使う静的サイトは、書き出し直すとこの動作になります。
+- プロジェクト直下の `404.html` と `500.html` が、エラーページになります（#127）。すでに同じ名前のファイルがあると、見つからない
+  ページや内部エラーのときに表示され、`/404.html` を直接開いたときは 200 ではなく 404 になります。`404.html` が無いときの表示は、
+  `Cannot GET /...` から `Not Found` に変わります（GET 以外のメソッドも同じ）。
 
 #### 機能
 
@@ -244,6 +261,12 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   使えます。パスワードとファイルの項目は調べません。`_q_in` を書かなければ、`_fields` で読み込まない項目も調べません。`_q` か `_q_in` の付いた
   `DELETE` は拒否します。
 - ローカルモードと `mock-data.json` で、条件の `*` と、入れ子の項目（`meta.isbn=...`。`_sort` も）が使えるようになりました（#125）。
+- 独自のエラーページ（#127）: プロジェクトの直下に `404.html` を置くと、見つからないページで、その内容を 404 で表示します。レイアウト・
+  部品・データソースを使え、サブフォルダの URL でも崩れません。`500.html` は内部エラーのときに、データを読まずに表示します。
+- `data-t-source` に `data-t-required` を書くと、条件に合うデータが 1 件も無いときに 404 になります（#127）。削除した商品や記事が、
+  検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
+  なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
+  ホスティングでは 404 にできません。
 
 #### 修正
 
@@ -278,6 +301,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   `data-t-if="_sys.user.role"` の値が置き換わることがあったのを直しました（#122）。
 - 内容の変わらない更新は保存しなくなりました。データのファイルを書き直すことも、「変更あり」になることもありません（#122）。
 - ローカルモードで、値の無いレコードがある項目で並べ替えると、一覧全体の順が崩れることがあったのを直しました（#125）。
+- 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
+- セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
+  開きます（#127）。
 
 ## [0.2.0] - 2026-10-30
 

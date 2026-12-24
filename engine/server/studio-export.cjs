@@ -161,6 +161,7 @@ function reportOf(result) {
     const out = [];
     const byReason = (reason) => result.notWritten.filter(n => n.reason === reason).map(n => n.file);
     if (result.skippedRendered.length) out.push(`Only the administrator can see these pages (found once the data was filled in), so they were not exported: ${listOf(result.skippedRendered)}.`);
+    if (result.skippedNoData.length) out.push(`These pages have no data to show (data-t-required), so they were not exported: ${listOf(result.skippedNoData)}.`);
     const unbuilt = result.errors.filter(e => !e.code).map(e => e.page);
     if (unbuilt.length) out.push(`These pages could not be made, so they were not written (if the last export wrote them, that copy is kept): ${listOf(unbuilt)}. See the Studio log for details.`);
     const unwritten = result.errors.filter(e => e.code).map(e => `${e.page} (${FS_SHORT[e.code] || 'could not be exported'})`);

@@ -91,6 +91,13 @@ class DbManager {
         return bestRoute;
     }
 
+    // Whether the database an entity is routed to could not be opened, so that the built-in one answered instead (#127). For an
+    // entity that was just read: a database not used yet counts as not opened.
+    routeFailed(entity) {
+        const route = this.routeFor(entity);
+        return !!route && !this.adapters[JSON.stringify(route)];
+    }
+
     async getAdapterForEntity(entity) {
         const projectDB = this.projectDB;
         if (!projectDB) throw new Error('DB not initialized');
@@ -273,8 +280,10 @@ const count = (entity, filters, options) => current.count(entity, filters, optio
 const save = (entity, id, data) => current.save(entity, id, data);
 const exists = (entity, id) => current.exists(entity, id);
 const singleId = (entity) => current.singleId(entity);
+const seedState = (entity) => current.seedState(entity);
+const routeFailed = (entity) => current.routeFailed(entity);
 const remove = (entity, filters) => current.remove(entity, filters);
 const get = (name) => current.get(name);
 const put = (name, data) => current.put(name, data);
 
-module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, singleId, remove, openProject };
+module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject };

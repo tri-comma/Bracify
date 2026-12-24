@@ -31,6 +31,7 @@ function buildSysQuery(req) {
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const { hasAccessMeta } = require('./access-meta.cjs');
+const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 
 // A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
@@ -135,6 +136,8 @@ class EngineServer {
         // The input waiting on a confirmation page (#121); confirmNow is a test seam like flashNow
         this.confirm = createConfirmStore({ now: options.confirmNow });
         this.confirmWarned = new Set();
+        // Feeds with a data-t-required that has no effect, already warned about (#127)
+        this.feedWarned = new Set();
         // The time of the created / updated times, _sys.now and _sys.today (#122); options.now is a test seam like flashNow
         this.now = () => new Date(typeof options.now === 'function' ? options.now() : Date.now());
         // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
@@ -921,29 +924,12 @@ class EngineServer {
 
             // If HTML, Perform SSR
             if (filePath.toLowerCase().endsWith('.html')) {
+                // Error pages opened directly (#127): 404.html is a missing page, 500.html the page as it is shown for an error
+                const topName = loc.segments.length === 1 ? loc.segments[0].toLowerCase() : '';
+                if (topName === '404.html') return this.notFound(req, res, { page: true });
+                if (topName === '500.html') return this.showServerErrorPage(req, res);
                 try {
-                    let htmlContent;
-                    let composed; // the page with its includes / layouts resolved (no data): what the protection check reads
-                    const cacheKey = filePath;
-                    const renderer = await this.getRenderer();
-
-                    if (this.templateCache.has(cacheKey)) {
-                        htmlContent = composed = this.templateCache.get(cacheKey);
-                    } else {
-                        // Load and resolve SSI for the first time
-                        htmlContent = fs.readFileSync(filePath, 'utf-8');
-                        this.logger(`[Bracify] SSR Cache Miss: ${reqPath}`);
-                        // Resolve the includes / layouts once (no data, no bindings) and cache the result (avoid binding current
-                        // data into the cache). The page protection below needs the composed document, and nothing may be
-                        // rendered or fetched before that decision. The first render still starts from the raw file.
-                        try {
-                            composed = await renderer.processHTML(htmlContent, { _sys: { query: {}, params: {} } }, async (includePath) => this.resolveInclude(includePath), async () => null, null, { processBindings: false });
-                            this.templateCache.set(cacheKey, composed);
-                        } catch (e) {
-                            this.logger(`[Bracify] Cache Warning Error: ${e.message}`);
-                            composed = htmlContent;
-                        }
-                    }
+                    const { html: htmlContent, composed } = await this.loadPage(filePath, reqPath);
 
                     // Page protection (#106): <meta name="bracify-access" content="admin"> in the page, a layout or a part.
                     // login.html at the site root is never protected (a shared layout would otherwise loop the redirect).
@@ -976,19 +962,7 @@ class EngineServer {
                     }
 
                     // Prepare Data
-                    const { timeZone } = settings.effective(this.currentProjectPath);
-                    const { now, ...day } = Bracify.sysTime(this.now(), timeZone);
-                    const _sysData = {
-                        query: buildSysQuery(req),
-                        params: req.params,
-                        user: { role: user ? user.role : '' },
-                        ...day // today and __timeZone (#122)
-                    };
-                    // Part of the page state only when the page reads it: it changes every time, and so would the ETag of every page
-                    Object.defineProperty(_sysData, 'now', {
-                        configurable: true, enumerable: false,
-                        get() { Object.defineProperty(this, 'now', { value: now, enumerable: true }); return now; }
-                    });
+                    const _sysData = this.pageSys(req);
                     if (flashEntry) {
                         // _sys.errors: nested objects (meta.isbn -> { meta: { isbn } }), present only when there is an error.
                         // _sys.__flash: the values for the forms (the engine fills them, templates cannot read the key).
@@ -1018,31 +992,8 @@ class EngineServer {
                     const data = { _sys: _sysData };
                     this.logger(`[Bracify] SSR Start: ${req.url}`);
 
-                    // Spam protection (#124): runs on every render, after the cached composed template was used, so no token is ever cached
-                    let hasProtectedForm = false;
-                    const beforeSerialize = this.manageProjects ? undefined : (document) => { hasProtectedForm = this.injectProtectionFields(document); };
-                    let processed = await renderer.processHTML(htmlContent, data, async (includePath) => {
-                        // Built files already have includes resolved, but just in case
-                        return this.resolveInclude(includePath);
-                    }, async (href) => {
-                        // Data fetcher for SSR
-                        // Studio Data Manager virtual sources (system server only)
-                        if (this.manageProjects) {
-                            const studioResult = await this.studioData.fetch(href);
-                            if (studioResult !== undefined) return studioResult;
-                        }
-
-                        // Project data, resolved exactly like the CLI build does (#145)
-                        return ssrData.fetchSource(href, {
-                            db,
-                            // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
-                            maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
-                            hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!user || this.dev }),
-                            timeZone,
-                            feeds: this.feeds(),
-                            logger: this.logger
-                        });
-                    }, this.logger, { beforeSerialize });
+                    const sources = [], failedEntities = new Set();
+                    let { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities });
 
                     // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
                     // decide before anything is sent
@@ -1054,13 +1005,18 @@ class EngineServer {
                         }
                     }
 
-                    // Inject Client State Script: the state element (window._sys context and the pre-fetched sources, so the
-                    // client does not fetch them again; read with JSON.parse, also from a fetched page on SPA navigation) and
-                    // a small script that publishes it as window._sys / window.__BRACIFY_DATA__ for page scripts.
-                    const { _sys: _omitSys, ...stateData } = data; // _sys travels once, as `sys`
-                    const stateScript = ssrData.stateElement(stateData, _sysData) +
-                        `<script>(function () { var s = JSON.parse(document.getElementById('__bracify_state__').textContent); window._sys = s.sys; window.__BRACIFY_SSR__ = true; var d = window.__BRACIFY_DATA__ = s.data, t = s.totals; for (var k in t) if (d[k] && typeof d[k] === 'object') Object.defineProperty(d[k], '_total', { value: t[k], writable: true, configurable: true }); })();</script>`;
-                    processed = ssrData.injectIntoHead(processed, stateScript);
+                    // Judged last (#127): a visitor who is not logged in never learns whether a protected page has its data
+                    const judged = await ssrData.judgeRequired(sources, { db, failedEntities, warned: this.feedWarned, logger: this.logger });
+                    if (judged.result === 'missing') {
+                        this.logger(`[Bracify] 404: ${req.url} - no data for "${judged.name}" (data-t-required)`);
+                        return await this.notFound(req, res, { page: true });
+                    }
+                    if (judged.result === 'failed') {
+                        this.logger(`[Bracify] 500: ${req.url} - "${judged.name}" could not be read`);
+                        return await this.serverError(req, res, { page: true });
+                    }
+
+                    processed = this.withState(processed, data);
 
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
@@ -1070,7 +1026,7 @@ class EngineServer {
                     res.send(processed);
                 } catch (e) {
                     this.logger(`[Bracify] SSR Error: ${e.message}`);
-                    res.status(500).send('Internal Server Error');
+                    await this.serverError(req, res, { page: true });
                 }
             } else {
                 // Static file (images, css, etc.)
@@ -1080,16 +1036,186 @@ class EngineServer {
             }
         });
 
+        // Nothing matches (#127): one answer whatever the method, never Express's own page
+        this.app.use((req, res) => this.notFound(req, res));
+
         // Final error handler: never fall through to Express's default HTML error page (Issue #44)
         this.app.use((err, req, res, next) => {
             this.logger(`[Engine] Unhandled error: ${err && err.message}`);
             if (res.headersSent) return next(err);
             // Honour 4xx from static/sendFile/URI decoding (e.g. 404 for a directory, 400 for bad %-escapes)
             const st = (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) ? err.status : 500;
-            if (st === 404) return res.status(404).send('Not Found');
-            if (st === 500) return res.status(500).send('Internal Server Error');
+            if (st === 404) return this.notFound(req, res);
+            if (st === 500) return this.serverError(req, res);
             res.status(st === 413 ? 413 : (st === 403 ? 403 : 400)).send(st === 413 ? 'Payload Too Large' : (st === 403 ? 'Forbidden' : 'Bad Request'));
         });
+    }
+
+    // --- Rendering a page ---
+
+    // A page file: { html: what to render, composed: the page with its includes / layouts resolved (no data), what the
+    // protection check reads }
+    async loadPage(filePath, reqPath) {
+        if (this.templateCache.has(filePath)) {
+            const cached = this.templateCache.get(filePath);
+            return { html: cached, composed: cached };
+        }
+        // Load and resolve SSI for the first time
+        const html = fs.readFileSync(filePath, 'utf-8');
+        this.logger(`[Bracify] SSR Cache Miss: ${reqPath}`);
+        // Resolve the includes / layouts once (no data, no bindings) and cache the result (avoid binding current
+        // data into the cache). The page protection needs the composed document, and nothing may be
+        // rendered or fetched before that decision. The first render still starts from the raw file.
+        try {
+            const renderer = await this.getRenderer();
+            const composed = await renderer.processHTML(html, { _sys: { query: {}, params: {} } }, async (includePath) => this.resolveInclude(includePath), async () => null, null, { processBindings: false });
+            this.templateCache.set(filePath, composed);
+            return { html, composed };
+        } catch (e) {
+            this.logger(`[Bracify] Cache Warning Error: ${e.message}`);
+            return { html, composed: html };
+        }
+    }
+
+    // The _sys values every page has
+    pageSys(req) {
+        const { timeZone } = settings.effective(this.currentProjectPath);
+        const { now, ...day } = Bracify.sysTime(this.now(), timeZone);
+        const sys = {
+            query: buildSysQuery(req),
+            params: req.params,
+            user: { role: req.bracifyUser ? req.bracifyUser.role : '' },
+            ...day // today and __timeZone (#122)
+        };
+        // Part of the page state only when the page reads it: it changes every time, and so would the ETag of every page
+        Object.defineProperty(sys, 'now', {
+            configurable: true, enumerable: false,
+            get() { Object.defineProperty(this, 'now', { value: now, enumerable: true }); return now; }
+        });
+        return sys;
+    }
+
+    // Renders a page with the project's data (added to `data`): { html, hasProtectedForm }. fetcher: replaces the data
+    // access; finish(document): changes the finished document; sources / failedEntities: see ssrData.judgeRequired (#127)
+    async renderPage(req, html, data, { fetcher, finish, sources, failedEntities } = {}) {
+        // Spam protection (#124): runs on every render, after the cached composed template was used, so no token is ever cached
+        let hasProtectedForm = false;
+        const beforeSerialize = (document) => {
+            if (!this.manageProjects) hasProtectedForm = this.injectProtectionFields(document);
+            if (finish) finish(document);
+        };
+        const { timeZone } = settings.effective(this.currentProjectPath);
+        const renderer = await this.getRenderer();
+        const rendered = await renderer.processHTML(html, data, async (includePath) => {
+            // Built files already have includes resolved, but just in case
+            return this.resolveInclude(includePath);
+        }, fetcher || (async (href) => {
+            // Data fetcher for SSR
+            // Studio Data Manager virtual sources (system server only)
+            if (this.manageProjects) {
+                const studioResult = await this.studioData.fetch(href);
+                if (studioResult !== undefined) return studioResult;
+            }
+
+            // Project data, resolved exactly like the CLI build does (#145)
+            return ssrData.fetchSource(href, {
+                db,
+                // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
+                maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
+                hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!req.bracifyUser || this.dev }),
+                timeZone,
+                feeds: this.feeds(),
+                failedEntities,
+                logger: this.logger
+            });
+        }), this.logger, { beforeSerialize, sources });
+        return { html: rendered, hasProtectedForm };
+    }
+
+    // Inject Client State Script: the state element (window._sys context and the pre-fetched sources, so the
+    // client does not fetch them again; read with JSON.parse, also from a fetched page on SPA navigation) and
+    // a small script that publishes it as window._sys / window.__BRACIFY_DATA__ for page scripts.
+    withState(html, data) {
+        const { _sys, ...stateData } = data; // _sys travels once, as `sys`
+        const stateScript = ssrData.stateElement(stateData, _sys) +
+            `<script>(function () { var s = JSON.parse(document.getElementById('__bracify_state__').textContent); window._sys = s.sys; window.__BRACIFY_SSR__ = true; var d = window.__BRACIFY_DATA__ = s.data, t = s.totals; for (var k in t) if (d[k] && typeof d[k] === 'object') Object.defineProperty(d[k], '_total', { value: t[k], writable: true, configurable: true }); })();</script>`;
+        return ssrData.injectIntoHead(html, stateScript);
+    }
+
+    // --- Error pages (#127, docs/ja/project-structure.md "エラーページ") ---
+
+    // A GET / HEAD of a page: a URL whose last part has no extension or .html / .htm, or a browser opening it as a page
+    // (Accept has text/html). Images, styles and scripts get the short text.
+    isPageRequest(req) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+        let last = req.path.split('/').pop();
+        try { last = decodeURIComponent(last); } catch (e) { /* keep the raw name */ }
+        return ['', '.html', '.htm'].includes(path.extname(last).toLowerCase()) || /text\/html/i.test(req.headers.accept || '');
+    }
+
+    // Renders 404.html or 500.html at the top of the project once: { html } , { denied: true } for one that only the
+    // administrator may see (nothing sends the visitor to the login: every missing URL would), or {} when there is none or it
+    // fails. Never answers the request and never calls notFound / serverError, so an error page cannot lead to another one.
+    async renderErrorPage(req, name) {
+        try {
+            const loc = this.locateProjectFile(name);
+            if (!loc || loc.segments.length !== 1 || loc.segments[0].startsWith('_') || !fs.statSync(loc.file).isFile()) return {};
+            // False when the page must not be shown to this visitor
+            const allowed = (html) => {
+                if (!hasAccessMeta(html) || req.bracifyUser) return true;
+                if (this.enforceAccess) return false;
+                this.logger(`[Access] WARNING: ${name} is protected (bracify-access); it is shown without login in dev mode, production would show only a short text.`);
+                return true;
+            };
+            const page = await this.loadPage(loc.file, '/' + name);
+            if (!allowed(page.composed)) return { denied: true };
+            const noData = name === '500.html';
+            const search = req.url.indexOf('?');
+            const data = { _sys: this.pageSys(req) };
+            const { html } = await this.renderPage(req, page.html, data, {
+                // Empty lists, not null: {site.name} becomes empty instead of staying as it is written
+                fetcher: noData ? async () => [] : undefined,
+                finish: (document) => {
+                    if (noData) errorPage.removeSources(document);
+                    errorPage.addNoindex(document);
+                    errorPage.addBase(document, req.path + (search < 0 ? '' : req.url.slice(search)));
+                }
+            });
+            // A part chosen by the data can be protected too, like on any page
+            if (!hasAccessMeta(page.composed) && !allowed(html)) return { denied: true };
+            return { html: this.withState(html, noData ? { _sys: data._sys } : data) };
+        } catch (e) {
+            this.logger(`[Bracify] ${name} could not be shown: ${e.message}`);
+            return {};
+        }
+    }
+
+    sendError(res, status, body) {
+        res.set('Cache-Control', 'no-store');
+        res.vary('Cookie');
+        res.status(status).send(body);
+    }
+
+    // 404: 404.html for a page, else a short text. options.page: known to be a page, whatever its URL looks like
+    async notFound(req, res, options = {}) {
+        const usePage = !!this.currentProjectPath && (options.page || this.isPageRequest(req));
+        const { html } = usePage ? await this.renderErrorPage(req, '404.html') : {};
+        this.sendError(res, 404, html || 'Not Found');
+    }
+
+    // 500 while a page was shown: 500.html, else a short text. The reason goes to the log only. options.page as in notFound
+    async serverError(req, res, options = {}) {
+        if (res.headersSent) return;
+        const usePage = !!this.currentProjectPath && (options.page ? ['GET', 'HEAD'].includes(req.method) : this.isPageRequest(req));
+        const { html } = usePage ? await this.renderErrorPage(req, '500.html') : {};
+        this.sendError(res, 500, html || 'Internal Server Error');
+    }
+
+    // /500.html opened directly: the page itself with 200 (monitoring would take a 500 for a failure)
+    async showServerErrorPage(req, res) {
+        const { html, denied } = await this.renderErrorPage(req, '500.html');
+        if (denied) return this.sendError(res, 404, 'Not Found');
+        this.sendError(res, html ? 200 : 500, html || 'Internal Server Error');
     }
 
     // --- Admin login (#106, docs/ja/auth.md) ---
