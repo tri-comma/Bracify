@@ -7,7 +7,7 @@
 There are three ways to publish a Bracify site. There is no service-specific support (Vercel, Netlify, etc.) and no Zip export.
 
 - **Publish to your own server from Studio (recommended)**: from Studio's screens alone, publish and update the site on a Linux server you can log in to over SSH. It works like the preview, form saving included. See [Publishing from Studio](#publishing-from-studio).
-- **Publish as a static site (CLI build)**: `node cli/index.js <input-dir> <output-dir>` (or the `bracify` command, once the `cli` package is installed) writes static HTML with `data-t-include` resolved into the output folder. Folders and files starting with `_` (`_parts`, `_sys`) are not emitted, and `bracify.js` is placed at the top of the output folder so the result also works over `file://`. The output is static and read-only: the Data API (`/_sys/data/*.json`) is not part of it, so forms cannot save data. `data-t-source` data is bound at build time only when a `mock-data.json` exists at the top of the input folder. Any host that can serve static files can publish it.
+- **Publish as a static site (CLI build)**: `node cli/index.js <input-dir> <output-dir>` (or the `bracify` command, once the `cli` package is installed) writes the same HTML as the server (SSR) into the output folder. The output is static and read-only: the Data API (`/_sys/data/*.json`) is not part of it, so forms cannot save data. Any host that can serve static files can publish it. See [CLI build](#cli-build).
 - **Run server mode yourself (advanced)**: start the server with `node engine/start.cjs <project-path> [port]` (see [Starting server mode](#starting-server-mode)). Data is stored in SQLite (`_sys/data.db`), so you need a host that runs Node.js and keeps files on disk. Serverless platforms with an ephemeral file system do not fit.
 
 **Before you publish**: in production mode, data writes are limited to the administrator. Add `data-t-access="public"` to the forms that anyone may send, and set an admin password on the Studio settings screen if you need admin operations ([Admin login and write protection](./auth.md)).
@@ -47,6 +47,24 @@ To update the site, press "Publish" on the same screen. From the second time on,
 - The target (address, port, user name, domain) and the fingerprint of the server's key are stored in Studio's own data, not in the project, so they are never published.
 - Passwords and pasted private keys are never stored. They are used for the first connection only, which adds Studio's own key (`.bracify/studio/id_ed25519` in your home folder) to the server's `~/.ssh/authorized_keys`; later connections use that key. The progress log never contains passwords or keys either.
 - Studio refuses to connect to a server whose key differs from the one recorded on the first connection (protection against impersonation). If you rebuilt the server, clear the record with "Forget server" on the screen and publish again with the password.
+
+## CLI build
+
+`node cli/index.js <input-dir> <output-dir>` writes each page of the input folder into the output folder as the same HTML the server (SSR) returns for that page.
+
+### Data
+
+- **Same result as SSR**: `data-t-source` is resolved by the same code as the server: the conditions in the href (filters on field values and their operators, `_sort`, `_order`, `_limit`, `_offset`, `_fields`), `_limit=1` giving a single record, `{source._total}`, and the `_limit` cap ("Max `_limit`" in the [settings](./settings.md)).
+- **Where the data comes from**: like the server, the project's data (`_sys/data.db`, or the `data.db` in `BRACIFY_DATA_DIR` when it is set). What you edited in Studio's Data manager goes into the output as is. When there is no `data.db` yet (the server has never been started), the seed data (`_sys/data/*.json`) is read. The build never creates `data.db` and never changes data.
+- **`mock-data.json` (optional)**: placed at the top of the input folder, the data under each name in it (a `data-t-source` name) is used instead of the project's data. Conditions are applied as in [local mode](./local-mode.md#data-filtering-and-control-common-specs) (filters on field values are exact match only). Names not in the file read the project's data.
+- **Values that are not written out**: password and file fields of an entity that notifies ([Inbox and notifications](./notify.md)) are left out of the pages, as by a server in production mode.
+
+### What is written out and what is not
+
+- Folders and files starting with `_` (`_parts`, `_sys`) and `mock-data.json` are not written out.
+- `bracify.js` is placed at the top of the output folder (so the result also works over `file://`).
+- The data resolved by the build is embedded in each page in the same form as SSR. In the browser, `bracify.js` uses it and does not fetch it again (a static host has no Data API, so a fetch would be a 404).
+- A `data-t-source` whose href uses the URL query (`{?id}` and the like) has no query at build time, so data for that condition is not embedded. The browser tries to fetch it, which fails on a static host. Pages whose content depends on the query (detail pages and the like) do not suit static publishing.
 
 ## Starting server mode
 
