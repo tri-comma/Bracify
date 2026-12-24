@@ -11,6 +11,10 @@ By utilizing the **File System Access API** provided by modern browsers (Chrome,
 1. **Select Project Folder**: When opening a page via `file://`, a folder selection prompt appears during initialization. By selecting the project's root directory, the browser can directly fetch and operate on files.
 2. **Build-less Preview**: Since `_sys/data/*.json` and `_parts/*.html` are read directly by the browser, any edits and saves are instantly reflected upon browser reload (or transition).
 
+### External feeds
+
+External feeds (RSS / Atom) written in `data-t-source` cannot be fetched in local mode and become an empty list, because most services do not let a browser read their data directly from another site. Check the display in the Studio preview (the server) ([external feeds](./attributes.md#external-feeds-rss--atom)).
+
 ### Resetting Folder Access
 
 The selected folder handle is stored in the browser's IndexedDB and restored automatically next time. To switch to another project or redo the permission, reset it in any of the following ways (`file://` mode only).

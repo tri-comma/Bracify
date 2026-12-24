@@ -107,6 +107,7 @@ Fetch data to display in HTML and give it a name.
     - In CSR (browser), the leading `/` is automatically ignored and treated as a relative path.
 - **Data Name Restrictions**: Only **alphanumeric characters, underscores `_`, and hyphens `-`** are allowed.
   - Paths containing `..` or `/` (Directory Traversal) are **prohibited** and will not be loaded.
+- **External feeds**: an RSS / Atom URL starting with `https://` can also be written ([external feeds](#external-feeds-rss--atom)).
 - **Constraint**: Can only be specified in `<link>` tags.
 - **Example**:
 
@@ -120,6 +121,44 @@ Fetch data to display in HTML and give it a name.
     <!-- NG: Directory traversal is prohibited -->
     <link data-t-source="invalid" href="_sys/data/../../conf.json">
     ```
+
+#### External feeds (RSS / Atom)
+
+Write the URL of an RSS 2.0 or Atom feed that another service publishes (a YouTube channel, note or a blog, a podcast, and so on) in `href`, and its items can be used as a list of records. No account or API key is needed.
+
+```html
+<link data-t-source="videos" href="https://www.youtube.com/feeds/videos.xml?channel_id=UCxxxx&_limit=6">
+
+<ul>
+  <li data-t-list="videos">
+    <a href="{videos.link}"><img src="{videos.image}" alt=""> {videos.title}</a>
+    <time>{videos.published}</time>
+  </li>
+</ul>
+```
+
+- **How to write it**: write the feed's URL, starting with `https://` (or `http://`), in `href`. Write the URL as it is: `{ }` placeholders cannot be used (if used, the source becomes an empty list and a warning is logged).
+- **Conditions**: parameters starting with `_` (`_sort`, `_order`, `_limit`, `_offset`, `_fields`) are Bracify's conditions and are removed from the URL the feed is fetched from. Any other parameter (such as `channel_id` above) is sent as part of the feed's URL. Filtering by field values is not available. `{source._total}`, and `_limit=1` giving a single record, work as for other data.
+- **Order**: without `_sort`, the order written in the feed (newest first for most feeds).
+- **Fields**: whatever the kind of feed, each record has the fields below. A missing field is empty.
+
+  | Field | Content | RSS 2.0 | Atom |
+  |---|---|---|---|
+  | `id` | The item's ID | `guid`, else `link` | `id`, else `link` |
+  | `title` | Title (text only) | `title` | `title` |
+  | `link` | URL of the item's page | `link` | `href` of the `link` with `rel="alternate"`, else of the first `link` |
+  | `published` | Publication time (ISO 8601, UTC, e.g. `2026-01-05T09:00:00.000Z`) | `pubDate`, else `dc:date` | `published`, else `updated` |
+  | `updated` | Update time (ISO 8601, UTC) | `dc:date`, else `pubDate` | `updated`, else `published` |
+  | `summary` | Summary (text with HTML tags removed, up to 1000 characters) | `description` | `summary`, else `content` (`media:description` for YouTube) |
+  | `image` | Image URL | see below | see below |
+  | `author` | Author's name | `dc:creator`, else `author` | `name` of `author` |
+
+  `image` is looked up in this order: `media:thumbnail` (also inside `media:group`), an image `media:content`, an image `enclosure`, `itunes:image`, then the first `<img>` of the summary or content. URL fields (`link`, `image`) take only `http://` and `https://` URLs.
+- **Where it is fetched**: the server (SSR) and static builds (the [CLI build](./deployment.md#cli-build) and the Studio export) fetch the feed and embed it in the page. The browser never fetches another site's feed directly (most services do not allow it). When the browser (CSR) fetches data again, after a page switch for example, it gets what the server fetched from the server's `/_sys/feeds.json?href=<the href value>`.
+- **Cache**: fetched content is reused without fetching again for "Feed cache (minutes)" in the [settings](./settings.md) (30 minutes by default). After that, a request gets the page with the content at hand, and the feed is fetched again in the background. Only when there is no content at hand does the request wait for the fetch (10 seconds at most). The cache is kept in a `feeds` folder in the same folder as `data.db`, and survives restarts. When it is kept in the project's `_sys`, a `feeds/` line is added to `_sys/.gitignore` so that it stays out of Git (the file is created if missing; other lines are left as they are).
+- **When it cannot be fetched**: the content fetched last time is used; if there is none, an empty list. The page never fails. The reason is logged.
+- **Local mode** (`file://`): feeds cannot be fetched and become an empty list (with a warning in the browser console). Check the display in the server preview (Studio).
+- **Safety limits**: see "Fetching external feeds" in [Security](./security.md).
 
 ### Data Display (Universal Placeholder)
 
