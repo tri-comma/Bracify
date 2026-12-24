@@ -676,6 +676,8 @@ class EngineServer {
                             if (candidate === undefined || candidate === '') continue;
                             if (await db.exists(entity, candidate)) return await refuse(409, 'duplicateId');
                         }
+                        // A visitor never makes the record of one-record data (#149): later sends would overwrite it and anyone could read it
+                        if (publicWrite && bodyId === '__default__') return await refuse(400, 'badId');
                         // data-t-confirm (#121): the input is kept for the confirmation page instead of being saved. Files cannot be
                         // kept, so a form that sends them saves as usual (and the server says so once per entity).
                         const confirmTo = req.body['data-t-confirm'];
@@ -707,7 +709,9 @@ class EngineServer {
                     }
                     case 'PUT': {
                         if (badId(ownId(filters), ownId(req.body))) return await refuse(400, 'badId');
-                        const updateId = ownId(filters) || ownId(req.body);
+                        // One-record data (#149) is updated whatever id is sent, or none; the sent id is not stored
+                        const single = Array.isArray(req.body) ? null : await db.singleId(entity);
+                        const updateId = single || ownId(filters) || ownId(req.body);
                         if (!updateId) return await refuse(400, 'putNoId');
                         // PUT is a partial update (#123): submitted fields and the ones listed in data-t-fields but not submitted are rewritten
                         const marker = req.body['data-t-fields'];
@@ -726,6 +730,9 @@ class EngineServer {
                         const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
                         if (problems.length) return await refuseValidation(problems);
                         const existing = (await db.find(entity, { id: updateId }))[0] || {};
+                        // As for POST: a visitor may update that record, but not make it or give an empty one its first field (#149)
+                        if (publicWrite && updateId === '__default__' && Object.keys(existing).every(k => k === 'id')) return await refuse(400, 'badId');
+                        if (single) delete checked.body.id;
                         const merged = this.deepMerge(existing, checked.body);
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
                         for (const n of listed) {

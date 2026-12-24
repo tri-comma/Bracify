@@ -54,6 +54,8 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, feeds = null,
             if (!(asked >= 0 && asked <= cap)) filters._limit = String(cap);
         }
 
+        // One-record data (#149) is that one record whatever the `id` condition says (also an empty or unresolved one)
+        if ('id' in filters && db.singleId && await db.singleId(entity)) delete filters.id;
         const results = await db.find(entity, filters);
         // A password / file value that a form sent is never handed to a page (it would travel in the page state, even
         // when the page does not show it)
