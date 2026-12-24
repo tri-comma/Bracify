@@ -6,13 +6,14 @@ const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const auth = require('./auth.cjs');
 const StudioPublish = require('./studio-publish.cjs');
+const StudioExport = require('./studio-export.cjs');
 const uploads = require('./uploads.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish|protection)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish|protection|export|sync)\.json(?:\?(.*))?$/;
 
 // Plain-language names of the refusal reasons (#124); the internal keys never reach the screen
 const PROTECTION_LABELS = [
@@ -73,6 +74,7 @@ class StudioData {
         this.server = server;
         this.logger = server.logger;
         this.publish = new StudioPublish(this); // SSH publishing (#105); publishImpl may be set by tests
+        this.exporter = new StudioExport(this); // static export (#147)
     }
 
     // { id -> project path } via Studio's own 'projects' entity
@@ -176,6 +178,7 @@ class StudioData {
         try {
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             if (kind === 'publish') return await this.publish.describe(q.project);
+            if (kind === 'export') return await this.exporter.describe(q.project);
             if (kind === 'protection') return await this.describeProtection(q.project);
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
@@ -186,6 +189,8 @@ class StudioData {
                     }));
                 }
                 this.checkEntity(q.entity);
+                // The data file of the entity (#148): { file, conflict, invalid, fileCount, dataCount, removed }
+                if (kind === 'sync') return (await dbm.seedState(q.entity)) || { file: false, conflict: false, fileCount: 0, dataCount: 0, removed: 0 };
                 const schema = await this.schemaFor(dbm, projectPath, q.entity);
                 const fields = schema ? schema.fields : [];
                 if (kind === 'schema') {
@@ -240,6 +245,15 @@ class StudioData {
                         return;
                     }
 
+                    // The data file (#148): Studio's edits are written to _sys/data/<entity>.json too, unless the file and the data
+                    // disagree (the edited file is kept), the file is broken, or the entity has a password field
+                    const before = await dbm.seedState(q.entity);
+                    const writeBack = async () => {
+                        if (!before || !before.file || before.conflict || before.invalid) return;
+                        if (schema.fields.some(f => f.type === 'password')) return;
+                        await dbm.writeSeedFile(q.entity);
+                    };
+
                     if (action === 'delete') {
                         if (!q.id) throw new UserError('Record id is required');
                         // The record's files go with it (declared file fields only, after the removal, and only what no record refers to)
@@ -248,6 +262,7 @@ class StudioData {
                         for (const r of await dbm.find(q.entity, { id: q.id })) doomed.push(...uploads.candidatesOf(r, names));
                         await dbm.remove(q.entity, { id: q.id });
                         await uploads.releaseUnreferenced(path.join(projectPath, '_sys', 'uploads'), q.entity, doomed, () => dbm.find(q.entity, {}), names);
+                        await writeBack();
                         return;
                     }
 
@@ -280,6 +295,7 @@ class StudioData {
                         for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);
                         await dbm.save(q.entity, q.id, next);
                     }
+                    await writeBack();
                 });
                 this.server.redirectBack(req, res, null);
             } catch (e) {
@@ -336,10 +352,36 @@ class StudioData {
             }
         });
         this.publish.register(app);
+        this.exporter.register(app);
         app.post('/_sys/studio/records', handler('create'));
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));
         app.post('/_sys/studio/scaffold', handler('scaffold'));
+        // Resolving a disagreement between the data file and the data (#148): use=file replaces the data with the file,
+        // use=data rewrites the file with the data
+        app.post('/_sys/studio/records/sync', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            const q = req.query || {};
+            const use = (req.body || {}).use;
+            try {
+                this.checkEntity(q.entity);
+                if (use !== 'file' && use !== 'data') throw new UserError('Choose "Use the file" or "Save to the file".');
+                await this.withProjectDb(q.project, async (dbm) => {
+                    const state = await dbm.seedState(q.entity);
+                    if (!state || !state.file) throw new UserError(`There is no data file for ${q.entity}.`);
+                    if (use === 'file') {
+                        if (state.invalid) throw new UserError(`_sys/data/${q.entity}.json is not valid JSON. Fix the file first.`);
+                        await dbm.importSeedFile(q.entity);
+                    } else {
+                        await dbm.writeSeedFile(q.entity);
+                    }
+                });
+                this.server.redirectBack(req, res, null);
+            } catch (e) {
+                this.logger(`[Studio] sync error: ${e.message}`);
+                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+            }
+        });
         // Inbox page (#108): <entity>/inbox.html, never overwritten. Reads the project's HTML only (no database is opened, so
         // no _sys folder appears) and needs no bracify.js copy: it is a server (SSR) page.
         app.post('/_sys/studio/scaffold/inbox', async (req, res) => {

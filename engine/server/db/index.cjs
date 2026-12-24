@@ -7,6 +7,7 @@ let sqlite3Driver = null;
 const setDriver = (driver) => {
     sqlite3Driver = driver;
 };
+const hasDriver = () => !!sqlite3Driver;
 
 /**
  * A DB manager bound to one project (project DB + routing config + routed adapters).
@@ -116,7 +117,9 @@ class DbManager {
                 const adapterOpts = {
                     sqlite3: sqlite3Driver,
                     projectPath: projectDB.projectPath,
-                    ...route.option
+                    ...route.option,
+                    // Data files (_sys/data/*.json) belong to the built-in database only (#148)
+                    seeds: false
                 };
                 const adapter = new DriverClass(adapterOpts);
                 await adapter.init();
@@ -184,6 +187,22 @@ class DbManager {
         return adapter.remove(entity, filters);
     }
 
+    // Data files (#148): only for entities stored in the built-in SQLite; null / false for routed ones
+    async seedState(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.seedState(entity) : null;
+    }
+
+    async writeSeedFile(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.writeSeedFile(entity) : false;
+    }
+
+    async importSeedFile(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.importSeedFile(entity) : false;
+    }
+
     async get(name) {
         const adapter = await this.getAdapterForEntity(name);
         return adapter.get(name);
@@ -219,4 +238,4 @@ const remove = (entity, filters) => current.remove(entity, filters);
 const get = (name) => current.get(name);
 const put = (name, data) => current.put(name, data);
 
-module.exports = { setDriver, init, close, list, get, put, find, count, save, exists, remove, openProject };
+module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, remove, openProject };

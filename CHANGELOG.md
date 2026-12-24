@@ -44,6 +44,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Confirmation pages (#121): `data-t-confirm` on a create form validates the send, keeps the input on the server for 30
   minutes and shows it on the confirmation page with `{_sys.form.x}` / `{_sys.formLabel.x}`; the `?_confirm=1` form
   saves exactly what was confirmed, once, then follows `data-t-redirect`. Nothing goes into URLs or logs.
+- Export a static site from Studio (#147): the new Export screen writes the site into a folder with the same build as
+  the CLI (the data edited in Studio included), lists what does not work on a static host before the export, and keeps
+  the folder for the next time. A first export needs an empty folder; exporting again to the same folder removes only
+  what the previous export wrote and this one does not.
 
 #### Fixes
 
@@ -54,6 +58,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - The CLI build output has nothing build-only in it (#146): `mock-data.json` is no longer copied, and the resolved data
   is embedded in each page so `bracify.js` does not fetch it again (no more 404s on a static host). Sources that depend
   on the URL query are not embedded.
+- Static builds no longer write out pages only the administrator can see (`<meta name="bracify-access" content="admin">`,
+  also through a layout or a part), so data such as an inbox never becomes a public file (#147).
+- Data files (`_sys/data/*.json`) and `data.db` stay in step, so the server and local mode show the same data (#148):
+  an edited file replaces the entity's data on the next read (no restart, production included); edits in Studio's data
+  manager are written to the file too; data written through the Data API (forms) stays in `data.db` only and is never
+  overwritten by a later file edit; when both changed, Studio's entity screen shows the disagreement with "Use the
+  file" and "Save to the file". A `data.db` from an earlier version is compared with the files once.
 
 ### 日本語
 
@@ -90,6 +101,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 確認画面（#121）: 作成のフォームに `data-t-confirm` を付けると、送信を検証だけして入力内容をサーバーに 30 分置き、確認ページで
   `{_sys.form.x}`・`{_sys.formLabel.x}` で表示します。`?_confirm=1` のフォームで、確認した内容をそのまま 1 回だけ保存し、
   `data-t-redirect` へ移ります。入力内容は URL にもログにも残しません。
+- Studio から静的サイトとして書き出せます（#147）。新しい Export 画面で、CLI と同じ処理（Studio で編集したデータを含む）で
+  フォルダに書き出します。書き出す前に静的では動かないものを一覧で表示し、フォルダを次回のために覚えます。初めての書き出しは空の
+  フォルダが必要で、同じフォルダに書き出し直すときは、前回書き出して今回は出さなかったファイルだけを消します。
 
 #### 修正
 
@@ -100,6 +114,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - CLI ビルドの出力に、ビルド用のものが入らなくなります（#146）。`mock-data.json` をコピーしません。解決したデータを各ページに埋め込む
   ので、`bracify.js` が取り直さなくなります（静的なホスティングで 404 が出なくなります）。URL のクエリによって変わるデータは
   埋め込みません。
+- 静的なビルドで、管理者だけが見られるページ（`<meta name="bracify-access" content="admin">`。レイアウトや部品に書いた場合も含む）を
+  出力しなくなります。受信一覧などのデータが、誰でも見られるファイルになりません（#147）。
+- データのファイル（`_sys/data/*.json`）と `data.db` をそろえ、サーバーとローカルモードで同じデータが表示されるようになります（#148）。
+  ファイルを書き換えると、次に読むときにそのエンティティのデータを置き換えます（再起動不要。本番モードでも同じ）。Studio のデータ管理での
+  編集はファイルにも書きます。Data API（フォーム）で書き込んだデータは `data.db` にだけ保存し、あとからファイルを書き換えても上書き
+  しません。両方が変わったときは、Studio のエンティティの画面に食い違いを表示し、「Use the file」か「Save to the file」を選びます。
+  以前の版の `data.db` は、一度だけファイルと比べます。
 
 ## [0.2.0] - 2026-10-30
 

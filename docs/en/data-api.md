@@ -202,6 +202,27 @@ Values of a `POST` / `PUT` that pass validation are converted to the type of the
 
 > **About files**: files sent from forms (`<input type="file">`, `multipart/form-data`) are saved as described in [file uploads](./files.md). The file management endpoints described in earlier versions (GET/POST/PUT/DELETE on `/_sys/file/{filename}.{ext}`) are **not implemented**. Place static files such as images inside the project and reference them by normal URLs (e.g. `/images/logo.png`).
 
+## Data files (`_sys/data/*.json`)
+
+The data written in `_sys/data/<entity>.json` (an array of records, or a single object) becomes that entity's data. Local mode ([local development mode](./local-mode.md)) reads the file directly, and the server imports its content into `_sys/data.db` and uses that. So that both show the same content, the server keeps the file and `data.db` in step as follows.
+
+- **When you edit the file**: the next time the server reads or writes the entity, it notices the change and replaces the entity's data in `data.db` with the file's content. As with HTML, no restart is needed (production mode included).
+- **When you edit in Studio's data manager**: after saving to `data.db`, Studio also writes all the entity's records to the file, so local mode shows the edited content too.
+- **When a form or another Data API request writes**: it is saved to `data.db` only, never to the file (so that personal data received from visitors never goes into the project's files). Local mode therefore keeps showing this entity's content from before the write. And if you edit the file afterwards, the data is not replaced automatically, so that received data is never lost (see "When they disagree" below).
+- **When they disagree**: if, after the import, both the data in `data.db` (written through the Data API) and the file have changed, neither is changed: the data in `data.db` is used and a warning is logged. The entity's screen in Studio's data manager shows "The file and the data disagree" with the number of records in each, and you choose one:
+  - "Use the file": replaces the data with the file's content. Records that are not in the file are deleted (the number deleted is shown before you press it).
+  - "Save to the file": rewrites the file with the current data.
+
+  While they disagree, edits in Studio's data manager are saved to `data.db` only (so the file you edited is not overwritten).
+- **When you create the file later**: if the entity has no data yet, the file's content is imported. If it already has data, you choose in Studio which to use, as when they disagree.
+- **When you delete the file**: the data in `data.db` stays. Editing in Studio does not create the file again.
+- **What is not written to the file**: for an entity that has a password field (`type="password"`), Studio does not write the file when you edit (it saves to `data.db` only).
+- **The file Studio writes**: a file written as a single object stays a single object. Anything else is written as an array with an `id` on each record (indented by 2 spaces).
+- **`id`**: an array item without an `id` gets a new `id` on every import. Give an `id` to records that other pages refer to by `id` (editing in Studio writes the `id` into the file).
+- **When the file is broken**: a file that cannot be read as JSON is not imported; the data in `data.db` is used as it is and a warning is logged.
+- **Scope**: only entities stored in the project's built-in SQLite (`_sys/data.db`). Entities routed to an [external database](./database.md) never import the file.
+- **A `data.db` made by an earlier version**: for an entity imported before this mechanism, the first read compares the file with `data.db`. If they match, nothing changes; if not, you choose in Studio which to use, as when they disagree.
+
 ## Filtering Data
 
 Query parameters attached to the `href` of `data-t-source` narrow down the data to fetch (the same notation is used for `DELETE` filter conditions).

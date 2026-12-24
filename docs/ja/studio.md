@@ -40,8 +40,10 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - **CRUD**: 対象プロジェクトのデータ（`<project>/_sys/data.db` および、そのプロジェクトのルーティング設定）を直接操作します。Studio 自身のDBには影響しません。
     - `POST /_sys/studio/records?project=<id>&entity=<name>`（登録）、`POST /_sys/studio/records/update?project=<id>&entity=<name>&id=<id>`（更新）、`POST /_sys/studio/records/delete?project=<id>&entity=<name>&id=<id>`（削除）
     - 登録・更新時は検出したスキーマに基づきサーバー側で検証（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / 型）し、失敗時は `?error=メッセージ` を付けて 303 リダイレクトで戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。更新は Data API の `PUT` と同じく部分更新で、送信されなかった項目（スキーマに無い項目を含む）は保存済みの値が残ります。ただし、スキーマにある `checkbox` が送信されなかった場合は、チェックを外したものとして `false` になります。
+    - **データのファイル**（[データのファイル](./data-api.md#データのファイル_sysdatajson)）: エンティティに `_sys/data/<entity>.json` があれば、登録・更新・削除のあとに、そのエンティティの全レコードをファイルにも書きます（食い違っているとき・パスワードの項目があるときを除く）。書き込みは一時ファイルからの置き換えで行います。
+    - `POST /_sys/studio/records/sync?project=<id>&entity=<name>`（食い違いの解消。フィールド: `use` = `file`（ファイルの内容でデータを置き換える）または `data`（今のデータでファイルを書き換える））: 処理後は `data-t-redirect`、なければ Referer へ 303 で戻ります。
     - **外部のフィード**（[外部のフィード](./attributes.md#外部のフィードrss--atom)）: `data-t-source` に外部のフィードの URL を書いたソースは、エンティティの一覧に「Feed」として表示します。画面では、URL、最後に取得した日時、取得できなかったときの理由と、取得した項目を表示します。読み取り専用で、登録・更新・削除と Scaffold はできません。「Refresh now」（`POST /_sys/studio/feeds/refresh?project=<id>&entity=<name>`）で、キャッシュを待たずに取り直します。SSR 用データソース: `_sys/studio/feed.json?project=<id>&entity=<name>`（`{feed.url}`・`{feed.fetchedAt}`・`{feed.error}`・`feed.items`）。
-    - SSR 用データソース（Studio ページ専用の仮想 href）: `_sys/studio/entities.json?project=<id>`、`_sys/studio/records.json?project=<id>&entity=<name>`（Data API と同じ絞り込み・`_sort`・`_limit`・`_offset` に対応）、`_sys/studio/schema.json?project=<id>&entity=<name>`。
+    - SSR 用データソース（Studio ページ専用の仮想 href）: `_sys/studio/entities.json?project=<id>`、`_sys/studio/records.json?project=<id>&entity=<name>`（Data API と同じ絞り込み・`_sort`・`_limit`・`_offset` に対応）、`_sys/studio/schema.json?project=<id>&entity=<name>`、`_sys/studio/sync.json?project=<id>&entity=<name>`（ファイルがあるか `{sync.file}`、食い違っているか `{sync.conflict}`、ファイルの件数 `{sync.fileCount}`、データの件数 `{sync.dataCount}`、ファイルの内容で置き換えると消えるレコードの数 `{sync.removed}`）。
   - **Scaffold（開発時のみ）**: `POST /_sys/studio/scaffold?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/index.html`（一覧・削除フォーム）と `<entity>/edit.html`（登録/編集フォーム。スキーマに応じた `type` / `required` / `maxlength` / `pattern` 付きで、`<label>` と、まとめのエラー `{_sys.query.error}`・項目ごとのエラー `{_sys.errors.項目名}` の表示を含みます）を生成します。スキーマにファイルの欄があれば、編集ページのフォームに `enctype="multipart/form-data"` と `accept` 付きの `<input type="file">` を入れ、一覧ページにファイルへのリンク（画像の欄は `<img>`）を出します（[ファイルのアップロード](./files.md)）。生成物は文書化された Bracify 属性のみで構成され、生成されるフォームはルート絶対の `/_sys/data/<entity>.json` へ送信します。既存ファイルは上書きせずエラーになります。
   - **受信一覧の雛形（開発時のみ）**: `POST /_sys/studio/scaffold/inbox?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/inbox.html`（[受信一覧](./notify.md#受信一覧)）を生成します。`<meta name="bracify-access" content="admin">` 付きで、`received_at` の新しい順に 50 件ずつ、すべての項目と受け付けた時刻、前後のページへのリンク、削除のフォームを表示します。エンティティの画面の「Create inbox page」から使います。既存ファイルは上書きせずエラーになります。
   - これらの機能は `/_sys/server/*` と同様に、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。`entity` は英数字・`_`・`-` のみ（先頭 `_` 不可）です。
@@ -64,6 +66,13 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - SSR 用データソース: `_sys/studio/publish.json?project=<id>`。接続先（`{publish.target.host}` など）と、最後の公開の状態・記録（`{publish.job.status}`・`publish.job.log`）を返します。パスワードと秘密鍵は返しません。
   - 公開・更新のたびに、サーバーの `protection.json` を読み、拒否件数と上限に近いエンティティを `projects` レコードに保存して、Publish 画面に表示します（`{publish.protection...}`。記録が無いサーバーでは空）。
   - 接続先と鍵の指紋は Studio 自身の `projects` レコードに保存し、パスワードと貼り付けた秘密鍵は保存しません。Studio 専用の SSH 鍵は、利用者のホームの `.bracify/studio/id_ed25519` に作ります。
+  - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
+- **Export**:
+  - プロジェクトを静的サイトとしてフォルダに書き出す画面です（`studio/export.html?project=<id>`。プロジェクト画面の「Export static site」から開きます）。手順と書き出されるものは[デプロイメント](./deployment.md#studio-から静的サイトとして書き出す)にまとめています。JavaScript を使わない SSR フォームです。
+  - `POST /_sys/studio/export?project=<id>`（書き出し。フィールド: `dir` = 書き出し先のフォルダの絶対パス）: フォルダを検証し、[CLI ビルド](./deployment.md#cli-ビルド)と同じ処理で書き出して、`export.html?project=<id>` へ 303 で戻ります（成功時は `?exported=<ファイル数>`、失敗時は `?error=メッセージ`）。書き出しが終わるまで応答を待ちます。
+  - `POST /_sys/studio/export/choose?project=<id>`: Studio のデスクトップアプリでフォルダを選ぶダイアログを開き、選んだフォルダを書き出し先として保存して、`export.html?project=<id>` へ 303 で戻ります。デスクトップアプリ以外（ブラウザで開いた場合）では使えず、`?error=` を付けて戻ります。そのときは `dir` 欄にパスを入れてください。
+  - SSR 用データソース: `_sys/studio/export.json?project=<id>`。書き出し先（`{export.dir}`）、静的では動かないものの一覧（`export.warnings`。各項目は `page`（ページのパス）と `kind`（`form`・`query`・`admin`））、最後の書き出しの記録（`{export.last.at}`・`{export.last.files}`）を返します。
+  - 書き出し先と、前回書き出したファイルの一覧は、Studio 自身の `projects` レコード（`exportDir`・`exportFiles`）に保存します。
   - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **API Monitor**:
   - 通信ログの確認。

@@ -9,7 +9,7 @@ The mode where you develop by directly opening `index.html` as a local file (`fi
 By utilizing the **File System Access API** provided by modern browsers (Chrome, Edge, etc.), the traditional build process becomes unnecessary.
 
 1. **Select Project Folder**: When opening a page via `file://`, a folder selection prompt appears during initialization. By selecting the project's root directory, the browser can directly fetch and operate on files.
-2. **Build-less Preview**: Since `_sys/data/*.json` and `_parts/*.html` are read directly by the browser, any edits and saves are instantly reflected upon browser reload (or transition).
+2. **Build-less Preview**: Since `_sys/data/*.json` and `_parts/*.html` are read directly by the browser, any edits and saves are instantly reflected upon browser reload (or transition). When you run it on the server (SSR), edits to `_sys/data/*.json` are shown in the same way. Data written by forms and the like, however, is saved only in the server's `data.db`, so local mode does not show it ([data files](./data-api.md#data-files-_sysdatajson)).
 
 ### External feeds
 
