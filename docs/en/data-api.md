@@ -498,6 +498,8 @@ The value of a field that is `type="password"` in a form is not handed to ordina
   - An input that is only in a login or search form (`GET`).
   - An input of a form whose destination is decided by a `{ }` in `action` or by the `formaction` of a button.
   - A form in a folder Bracify has no permission to read (a warning is logged).
+  - A part chosen by a `{ }`, as in `data-t-include="_parts/{?p}.txt"`, when its extension is not `.html` or `.htm`, or when it is a symbolic link (a link to another place). Make parts `.html` files.
+- **Parts chosen by a `{ }`**: the inputs of every file that matches count. With a wide pattern such as `data-t-include="{?p}.html"`, a field may therefore not be handed over because an unrelated form has a password input of the same name. Keep the parts in a folder of their own, such as `_parts`.
 - **`{ }` in `name`**: `name="pw_{i}"` stands for every field with a matching name (`pw_1`, `pw_2` and so on). When the whole name is `{ }`, as in `name="{f.name}"`, the field is not known, so nothing but the `id` and the created and updated times is handed over.
 - **Update forms**: on pages that do not get the value, the input is shown empty. Saving with it empty keeps the current password; it changes only when you enter a new one (`required` on the input works only when no password is stored). If an input was shown with the value and you empty it and save, the password is removed. Inputs in a row, such as `pins.0` and `pins.1`, each follow the same rules.
 - **Sorting**: on pages that do not get the value, it is ignored in `_sort`.
