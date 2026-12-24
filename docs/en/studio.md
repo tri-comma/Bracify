@@ -68,7 +68,7 @@ An integrated management screen that consolidates all operations.
   - `POST /_sys/studio/export?project=<id>` (export; field `dir` = the absolute path of the export folder): validates the folder, exports with the same process as the [CLI build](./deployment.md#cli-build), and redirects (303) to `export.html?project=<id>` (`?exported=<number of files>` on success, `?error=message` on failure). The response waits until the export has finished.
   - `POST /_sys/studio/export/choose?project=<id>`: opens a folder dialog in the Studio desktop app, stores the chosen folder as the export folder, and redirects (303) to `export.html?project=<id>`. Outside the desktop app (opened in a browser) it is not available and redirects with `?error=`; type the path into the `dir` field instead.
   - SSR data source: `_sys/studio/export.json?project=<id>`. Returns the export folder (`{export.dir}`), the list of what does not work on a static host (`export.warnings`; each item has `page` (the page path) and `kind` (`form`, `query` or `admin`)), and the record of the last export (`{export.last.at}`, `{export.last.files}`).
-  - The export folder and the list of files written last time are stored in Studio's own `projects` record (`exportDir`, `exportFiles`).
+  - The export folder and the list of files written last time (with a hash of each file's content) are stored in Studio's own `projects` record (`exportDir`, `exportFiles`).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
 - **API Monitor**:
   - Check communication logs.

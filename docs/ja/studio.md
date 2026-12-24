@@ -68,7 +68,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - `POST /_sys/studio/export?project=<id>`（書き出し。フィールド: `dir` = 書き出し先のフォルダの絶対パス）: フォルダを検証し、[CLI ビルド](./deployment.md#cli-ビルド)と同じ処理で書き出して、`export.html?project=<id>` へ 303 で戻ります（成功時は `?exported=<ファイル数>`、失敗時は `?error=メッセージ`）。書き出しが終わるまで応答を待ちます。
   - `POST /_sys/studio/export/choose?project=<id>`: Studio のデスクトップアプリでフォルダを選ぶダイアログを開き、選んだフォルダを書き出し先として保存して、`export.html?project=<id>` へ 303 で戻ります。デスクトップアプリ以外（ブラウザで開いた場合）では使えず、`?error=` を付けて戻ります。そのときは `dir` 欄にパスを入れてください。
   - SSR 用データソース: `_sys/studio/export.json?project=<id>`。書き出し先（`{export.dir}`）、静的では動かないものの一覧（`export.warnings`。各項目は `page`（ページのパス）と `kind`（`form`・`query`・`admin`））、最後の書き出しの記録（`{export.last.at}`・`{export.last.files}`）を返します。
-  - 書き出し先と、前回書き出したファイルの一覧は、Studio 自身の `projects` レコード（`exportDir`・`exportFiles`）に保存します。
+  - 書き出し先と、前回書き出したファイルの一覧（ファイルごとの中身のハッシュ付き）は、Studio 自身の `projects` レコード（`exportDir`・`exportFiles`）に保存します。
   - `/_sys/studio/*` のほかの機能と同じく、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。
 - **API Monitor**:
   - 通信ログの確認。
