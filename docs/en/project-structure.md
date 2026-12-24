@@ -17,7 +17,7 @@ project/
 │   └── footer.html
 └── _sys/               # [Private] System data and settings
     ├── data.db         # Database file
-    └── data/           # JSON data for entities
+    └── data/           # Data files (the Data API's data, kept in step with data.db)
         └── articles.json
 ```
 

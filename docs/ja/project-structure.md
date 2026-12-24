@@ -17,7 +17,7 @@ project/
 │   └── footer.html
 └── _sys/               # [非公開] システムデータ・設定
     ├── data.db         # データベース本体
-    └── data/           # Data API 用のデータ
+    └── data/           # データのファイル（Data API のデータ。data.db とそろう）
         └── articles.json
 ```
 
