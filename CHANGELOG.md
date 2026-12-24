@@ -44,6 +44,15 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Confirmation pages (#121): `data-t-confirm` on a create form validates the send, keeps the input on the server for 30
   minutes and shows it on the confirmation page with `{_sys.form.x}` / `{_sys.formLabel.x}`; the `?_confirm=1` form
   saves exactly what was confirmed, once, then follows `data-t-redirect`. Nothing goes into URLs or logs.
+- Export a static site from Studio (#147): the new Export screen writes the site into a folder with the same build as
+  the CLI (the data edited in Studio included), lists what does not work on a static host before the export, and keeps
+  the folder for the next time. A first export needs an empty folder; exporting again to the same folder removes only
+  what the previous export wrote and this one does not. Studio keeps a content hash of each file it wrote and replaces
+  or removes only files that are still exactly as written: files you added or changed are never touched (a page with
+  the same name is not written, and the screen says why). Symlinks in the folder are never followed. A page that fails
+  keeps its last copy, a file that cannot be written fails alone, and an export that stops partway is still recorded,
+  so the same folder can be chosen again. The project's `mock-data.json` is used like in the CLI, folder paths that
+  differ only in case count as the same, a pasted path may be in quotes, and file-system errors are told in plain words.
 
 #### Fixes
 
@@ -54,6 +63,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - The CLI build output has nothing build-only in it (#146): `mock-data.json` is no longer copied, and the resolved data
   is embedded in each page so `bracify.js` does not fetch it again (no more 404s on a static host). Sources that depend
   on the URL query are not embedded.
+- Static builds no longer write out pages only the administrator can see (`<meta name="bracify-access" content="admin">`,
+  also through a layout or a part, or a part chosen by the data with `data-t-include="{...}"`, checked on the rendered
+  page like the server does), so data such as an inbox never becomes a public file (#147). `login.html` at the site
+  root is still written, as the server never protects it. Symlinks in the project (files and folders) are not written
+  out, with a warning, so no file from outside the project is published (#147).
 
 ### 日本語
 
@@ -90,6 +104,14 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 確認画面（#121）: 作成のフォームに `data-t-confirm` を付けると、送信を検証だけして入力内容をサーバーに 30 分置き、確認ページで
   `{_sys.form.x}`・`{_sys.formLabel.x}` で表示します。`?_confirm=1` のフォームで、確認した内容をそのまま 1 回だけ保存し、
   `data-t-redirect` へ移ります。入力内容は URL にもログにも残しません。
+- Studio から静的サイトとして書き出せます（#147）。新しい Export 画面で、CLI と同じ処理（Studio で編集したデータを含む）で
+  フォルダに書き出します。書き出す前に静的では動かないものを一覧で表示し、フォルダを次回のために覚えます。初めての書き出しは空の
+  フォルダが必要で、同じフォルダに書き出し直すときは、前回書き出して今回は出さなかったファイルだけを消します。書き出したファイル
+  ごとに中身のハッシュを覚え、書いたままのファイルだけを置き換えたり消したりします。自分で入れたファイルや書き換えたファイルには
+  触れません（同じ名前のページは書かずに、理由を表示します）。フォルダの中のシンボリックリンクはたどりません。組み立てられなかった
+  ページは前回のものを残し、書けなかったファイルはそのファイルだけが失敗し、途中で止まった書き出しも記録するので、同じフォルダに
+  もう一度書き出せます。プロジェクトの `mock-data.json` を CLI と同じく使い、大文字・小文字だけが違うフォルダのパスは同じとみなし、
+  引用符で囲んで貼り付けたパスも受け付け、ファイルシステムのエラーをわかりやすい言葉で表示します。
 
 #### 修正
 
@@ -100,6 +122,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - CLI ビルドの出力に、ビルド用のものが入らなくなります（#146）。`mock-data.json` をコピーしません。解決したデータを各ページに埋め込む
   ので、`bracify.js` が取り直さなくなります（静的なホスティングで 404 が出なくなります）。URL のクエリによって変わるデータは
   埋め込みません。
+- 静的なビルドで、管理者だけが見られるページ（`<meta name="bracify-access" content="admin">`。レイアウトや部品に書いた場合も、
+  データで決まる部品 `data-t-include="{...}"` に書いた場合も含み、サーバーと同じくデータを当てたあとのページでも確かめます）を
+  出力しなくなります。受信一覧などのデータが、誰でも見られるファイルになりません（#147）。サイト直下の `login.html` は、サーバーが
+  保護しないので出力します。プロジェクトの中のシンボリックリンク（ファイルもフォルダも）は出力せず、警告を表示します。プロジェクトの
+  外のファイルを公開しません（#147）。
 
 ## [0.2.0] - 2026-10-30
 

@@ -30,19 +30,7 @@ function buildSysQuery(req) {
 
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-// A <meta name="bracify-access" content="admin"> in a composed document (name and content case-insensitive, any attribute order)
-const META_TAG_RE = /<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-const attrOf = (tag, name) => {
-    const m = tag.match(new RegExp('[\\s/]' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s"\'>]+))', 'i'));
-    return m ? String(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3])).trim().toLowerCase() : null;
-};
-function hasAccessMeta(html) {
-    if (typeof html !== 'string') return false;
-    for (const tag of html.match(META_TAG_RE) || []) {
-        if (attrOf(tag, 'name') === 'bracify-access' && attrOf(tag, 'content') === 'admin') return true;
-    }
-    return false;
-}
+const { hasAccessMeta } = require('./access-meta.cjs');
 
 // A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
 function localPath(value) {
@@ -1567,6 +1555,11 @@ class EngineServer {
 
     setOpenProjectHandler(handler) {
         this.openProjectHandler = handler;
+    }
+
+    // The desktop app's folder dialog for the static export (#147): an async () => absolute path, or null when cancelled
+    setChooseFolderHandler(handler) {
+        this.chooseFolderHandler = handler;
     }
 
     async markProjectStopped(id) {
