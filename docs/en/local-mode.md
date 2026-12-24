@@ -33,27 +33,27 @@ As described in [Page Transitions and SPA Routing (Unified SPA)](project-structu
 
 If the browser does not support the File System Access API or if folder selection is not performed, it operates in the following restricted "Read-only Mock Mode":
 
-- **Filter Limitations**: Searches with `*` are not available (see "Data Filtering and Control" below).
 - **Time zone**: the settings cannot be read, so dates and times use the time zone of the browser.
 - **No Updates**: Data saving via form submission is not performed.
 - **Partial Display**: Loading external files (`data-t-include`) may be restricted.
 
 ### Data Filtering and Control (Common Specs)
 
-In local development mode (both True Zero Server and Mock Mode), simple data processing occurs within the browser with the following limitations and specifications:
+In local development mode (both True Zero Server and Mock Mode), the browser filters and sorts the data. Conditions are written in the same way as on the server and give the same result. The differences are listed below.
 
-- **Filter Limitations**:
-  - **Conditions you can use**: exact match and the operators (`:ne`, `:gt`, `:gte`, `:lt`, `:lte`). The result is the same as on the server ([operators](./data-api.md#operators), [date conditions](./data-api.md#date-conditions)).
-  - **Conditions you cannot use**: searches with `*` (`?title=Web*`) are not available, and `*` is compared as a plain character. Filtering by a nested field such as `meta.isbn` is not available either.
+- **Conditions**:
+  - **Conditions you can use**: exact match, the operators (`:ne`, `:gt`, `:gte`, `:lt`, `:lte`), searches with `*` and the keyword search (`_q`, `_q_in`) ([operators](./data-api.md#operators), [date conditions](./data-api.md#date-conditions), [keyword search](./data-api.md#keyword-search-_q-_q_in), [wildcard](./data-api.md#wildcard-)). You can also filter by a field inside a field, such as `meta.isbn`.
+  - **Differences for some numbers**: comparing decimals of 16 digits or more, decimals smaller than 0.0001, or very large whole numbers (19 digits or more) with `=`, `:ne` or `*` can give a different result from the server.
+  - **Password fields**: in a keyword search, the server does not search `type="password"` fields. Local mode cannot tell which fields they are, so it searches them if they are written in the data file.
   - **Ignore Empty Values**: If the filter value is an empty string (`?name=`), that condition is ignored (all items are displayed).
   - **Empty `id` Exception**: A filter on the key `id` is the one exception: if its value is empty or an unresolved placeholder (e.g. `{?}`), it returns no records instead of being ignored (so `?id={?id}&_limit=1` with no id shows "not found" rather than the first record).
   - **One record written without `[ ]`**: local mode uses no conditions; the source is always that one record. The server does not use a `?id=...` condition for [one-record data](./data-api.md#one-record-data-site-settings-and-the-like) either. It does use it for a record with an `id` and for `{}`, and it always uses the other conditions.
 
 - **Supported Control Parameters**:
-  The following parameters operate simply even in local environments:
+  The following parameters also work in local environments:
   - `_limit`: Display limit
   - `_offset`: Data skip
-  - `_sort`: Sort key
+  - `_sort`: Sort key. Without `_sort`, and among records with the same value, the order is the one written in the file. On the server it is the order of `id` ([how `_sort` orders records](./system-variables.md#control-parameters-sort--pagination))
   - `_order`: `asc` (ascending) or `desc` (descending)
   - `_fields`: Field projection (comma-separated, `id` is always kept)
 

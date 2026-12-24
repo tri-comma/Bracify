@@ -25,11 +25,11 @@ Data operations are performed via HTTP requests, but the response is always a "r
 
 Standard `<form>` elements can only send `GET` / `POST`, so a `POST` with `_method=PUT` or `_method=DELETE` in the query string is handled as that method (e.g. `<form method="POST" action="/_sys/data/article.json?id=1&_method=DELETE">`).
 
-A `DELETE` requires at least one data filter (such as `id`). A `DELETE` without a filter (including one with only `_limit` and similar parameters) is rejected with 400 so that it can never wipe the whole entity.
+A `DELETE` requires at least one data filter (such as `id`). A `DELETE` without a filter (including one with only `_limit` and similar parameters) is rejected with 400 so that it can never wipe the whole entity. A `DELETE` with a [keyword search](#keyword-search-_q-_q_in) (`_q`, `_q_in`) is rejected too.
 
 For the entity of a form with `data-t-notify`, every create gets the server time in `received_at` ([inbox and notifications](./notify.md)).
 
-The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fields`), the `_total` count and the cap on `_limit` ([settings](./settings.md)) are described in [System Variables](./system-variables.md).
+The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fields` / `_q` / `_q_in`), the `_total` count and the cap on `_limit` ([settings](./settings.md)) are described in [System Variables](./system-variables.md).
 
 ### Created and updated times
 
@@ -165,6 +165,7 @@ The summary message joins the messages as they are in Japanese, and with a space
 | An `id` that is neither a string nor a number; or a send from a form anyone can send to the `id` `__default__` when it holds no data | ID の値が正しくありません。 | The id is not valid. |
 | `PUT` without an `id` (except for one-record data) | 更新するデータの ID がありません。 | The id of the record to update is missing. |
 | `DELETE` without a condition | 削除するデータの条件がありません。 | The record to delete is not specified. |
+| A `DELETE` with a keyword search (`_q`, `_q_in`) | 検索の条件（_q）では削除できません。 | Records cannot be deleted by a search (_q). |
 | Rate limit | 送信が多すぎます。しばらくしてから送ってください。 | Too many submissions. Please wait a while and try again. |
 | Time before sending (under 2 seconds) | もう一度送ってください。 | Please send the form again. |
 | Time before sending (missing, invalid or older than 24 hours) | ページを読み込み直してから送ってください。 | Please reload the page and send the form again. |
@@ -345,7 +346,7 @@ If there is no file, instead of steps 3 to 5 make one in the form of step 5 with
 
 ## Filtering Data
 
-Query parameters attached to the `href` of `data-t-source` narrow down the data to fetch (the same notation is used for `DELETE` filter conditions).
+Query parameters attached to the `href` of `data-t-source` narrow down the data to fetch (the same notation is used for `DELETE` filter conditions, except that the [keyword search](#keyword-search-_q-_q_in) and the [wildcard](#wildcard-) cannot be used there).
 
 ### Parameters
 
@@ -367,6 +368,10 @@ By adding symbols (operators) after the item name, you can specify more detailed
 | `:gte` | Greater than or equal | `?price:gte=1000` | Price is 1000 **or higher** (1000~) |
 | `:lt` | Less than | `?stock:lt=10` | Stock is **less than** 10 (~9) |
 | `:lte` | Less than or equal | `?stock:lte=10` | Stock is 10 **or less** (~10) |
+
+- **A field inside a field** is written with a dot, as in `?meta.isbn=...`.
+- **Missing values**: a record without the field matches only `:ne`.
+- **A field with several values** (such as a group of checkboxes) cannot be chosen with `?tags=red`. Use the [keyword search](#keyword-search-_q-_q_in), as in `?_q=red&_q_in=tags` (it also finds values that contain "red", such as "dark red").
 
 ### Date conditions
 
@@ -429,6 +434,60 @@ Fields other than `_created_at` and `_updated_at` are compared in the order of t
 
 Dates are compared the same way in [`data-t-if`](./attributes.md#data-t-if).
 
+### Keyword search (`_q`, `_q_in`)
+
+Write the words to look for in `_q` and the fields to look in in `_q_in`, and you get only the records that contain the words. Use it for a search page where visitors type the words.
+
+```html
+<!-- search.html -->
+<link data-t-source="results" href="_sys/data/articles.json?_q={?q}&_q_in=title,body&_limit=20">
+
+<form method="GET" action="search.html">
+  <input type="search" name="q" maxlength="200">
+  <button>Search</button>
+</form>
+<div data-t-if="_sys.query.q">
+  <p>{results._total} found</p>
+  <ul><li data-t-list="results"><a href="article.html?id={results.id}">{results.title}</a></li></ul>
+</div>
+```
+
+- **Write the file name of this page in `action`.** Without it, the search does not work in [local mode](./local-mode.md) opened with a project folder. For a page inside a folder (`posts/search.html`), write it from `/`, as in `action="/posts/search.html"`. That form cannot be used when you open the file directly without choosing a folder.
+- **When no words are entered** (also when empty or only spaces), nothing is filtered and all records are returned. To show no list until the visitor searches, put it inside `data-t-if` as in the example.
+
+**How the words are matched**
+
+- Words separated by spaces (full-width spaces too) must all be in the record. A record is found even if the first word is in `title` and the second in `body`. The order of the words does not matter.
+- Upper and lower case, and full-width and half-width characters (`ＡＢＣ１` and `abc1`, `ｶﾞ` and `ガ`), count as the same. Hiragana and katakana, and `é` and `e`, are different characters.
+- Symbols such as `*`, `%` and `_` are searched for as plain characters.
+- If the text typed is longer than 200 characters in all, nothing is found.
+- The records found are in the same order as without a search ([`_sort`](./system-variables.md#control-parameters-sort--pagination)).
+
+**The fields to look in (`_q_in`)**
+
+| How to write it | What is searched |
+| :--- | :--- |
+| `_q_in=title,body` | The fields you write (separated by commas, up to 50) |
+| `_q_in=meta.isbn` | `isbn` inside `meta`. With `_q_in=meta`, all text and numbers inside `meta` are searched |
+| `_q_in=tags` | A field with several values, such as a group of checkboxes. Each value is searched separately |
+| `_q_in=title,year` | Number fields are searched too when you write them (`2026` finds records whose `year` is 2026) |
+| Not written | All text fields. `id` and numbers are not searched. If you write `_fields`, only the fields in `_fields` are searched |
+
+- If none of the fields you write exists, nothing is found. Check the spelling of the field names.
+- Not searched: files, checked or unchecked values (`true`, `false`), and the created and updated times (use the [date conditions](#date-conditions)). Fields that are `type="password"` in a form are not searched either, even if you write them in `_q_in`.
+- Password fields are recognized by the forms in your HTML. A field with no `type="password"` input in any form cannot be recognized, so choose the fields to search with `_q_in`.
+- If a form has a `type="password"` or `type="file"` input whose `name` starts with `{` (such as `name="{f.name}"`), a search of that data always finds nothing. Write a fixed name in `name`.
+- Names that are in other data, such as `{article.author.name}`, are not searched.
+- HTML tags and URLs are searched as text. If you get unrelated records, choose the fields with `_q_in`.
+- You can let visitors choose the field, as in `_q_in={?in}`. Do not do this on a page that keeps some fields out with `_fields`: visitors could name such a field and guess its content from the number of records found.
+
+**Other notes**
+
+- It can be used together with other conditions, as in `status=published&_q={?q}`.
+- It cannot be used with `DELETE`. A `DELETE` with `_q` or `_q_in` is rejected with 400 even if it has other conditions, and nothing is deleted.
+- It is meant for up to about 10,000 records. With more, a search takes longer.
+- On a static site, a search that visitors type does not work ([what does not work on a static host](./deployment.md#what-does-not-work-on-a-static-host)).
+
 ### Wildcard (`*`)
 
 If the value of a condition without an operator (equal) contains `*`, it becomes a pattern search (like SQL `LIKE`) where `*` matches any string.
@@ -438,6 +497,5 @@ If the value of a condition without an operator (equal) contains `*`, it becomes
 | `?title=Web*` | Titles starting with `Web` |
 | `?title=*Guide*` | Titles containing `Guide` |
 
-- Only effective in server mode (Data API). In Local Development Mode, `*` is compared as a plain character.
 - In the `id` condition and in `DELETE` filter conditions, `*` is treated as a normal character (no pattern search).
-- **Note**: If you use user input directly as a condition, as in `?title={?q}`, users can specify a pattern search, for example `q=*` matches every record that has that field. Also, when the value contains `*`, `_` matches any single character and `%` matches any string, as in SQL `LIKE`, and Latin letters are matched case-insensitively.
+- **Note**: For a search that visitors type, use the [keyword search](#keyword-search-_q-_q_in). If you use user input directly as a condition, as in `?title={?q}`, users can specify a pattern search, for example `q=*` matches every record that has that field. Also, when the value contains `*`, `_` matches any single character and `%` matches any string, as in SQL `LIKE`, and Latin letters are matched case-insensitively.
