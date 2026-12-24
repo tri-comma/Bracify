@@ -56,7 +56,7 @@ To update the site, press "Publish" on the same screen. From the second time on,
 1. Open the project in Studio and press "Export static site".
 2. Choose the folder to export to ("Choose..." picks a folder, or type its path). From the second time on, the previous folder is filled in.
 3. Check "What does not work on a static host" on the screen and press "Export".
-4. The number of exported files is shown. Upload the folder on the screen of the host you use.
+4. The number of exported files is shown. If some files were not written or some pages could not be built, the reasons are shown with it. Upload the folder on the screen of the host you use.
 
 After changing the content, press "Export" on the same screen and upload again.
 
