@@ -60,6 +60,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   on the URL query are not embedded.
 - Static builds no longer write out pages only the administrator can see (`<meta name="bracify-access" content="admin">`,
   also through a layout or a part), so data such as an inbox never becomes a public file (#147).
+- Data files (`_sys/data/*.json`) and `data.db` stay in step, so the server and local mode show the same data (#148):
+  an edited file replaces the entity's data on the next read (no restart, production included); edits in Studio's data
+  manager are written to the file too; data written through the Data API (forms) stays in `data.db` only and is never
+  overwritten by a later file edit; when both changed, Studio's entity screen shows the disagreement with "Use the
+  file" and "Save to the file". A `data.db` from an earlier version is compared with the files once.
 
 ### 日本語
 
@@ -111,6 +116,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   埋め込みません。
 - 静的なビルドで、管理者だけが見られるページ（`<meta name="bracify-access" content="admin">`。レイアウトや部品に書いた場合も含む）を
   出力しなくなります。受信一覧などのデータが、誰でも見られるファイルになりません（#147）。
+- データのファイル（`_sys/data/*.json`）と `data.db` をそろえ、サーバーとローカルモードで同じデータが表示されるようになります（#148）。
+  ファイルを書き換えると、次に読むときにそのエンティティのデータを置き換えます（再起動不要。本番モードでも同じ）。Studio のデータ管理での
+  編集はファイルにも書きます。Data API（フォーム）で書き込んだデータは `data.db` にだけ保存し、あとからファイルを書き換えても上書き
+  しません。両方が変わったときは、Studio のエンティティの画面に食い違いを表示し、「Use the file」か「Save to the file」を選びます。
+  以前の版の `data.db` は、一度だけファイルと比べます。
 
 ## [0.2.0] - 2026-10-30
 

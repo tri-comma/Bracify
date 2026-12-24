@@ -117,7 +117,9 @@ class DbManager {
                 const adapterOpts = {
                     sqlite3: sqlite3Driver,
                     projectPath: projectDB.projectPath,
-                    ...route.option
+                    ...route.option,
+                    // Data files (_sys/data/*.json) belong to the built-in database only (#148)
+                    seeds: false
                 };
                 const adapter = new DriverClass(adapterOpts);
                 await adapter.init();
@@ -183,6 +185,22 @@ class DbManager {
     async remove(entity, filters) {
         const adapter = await this.getAdapterForEntity(entity);
         return adapter.remove(entity, filters);
+    }
+
+    // Data files (#148): only for entities stored in the built-in SQLite; null / false for routed ones
+    async seedState(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.seedState(entity) : null;
+    }
+
+    async writeSeedFile(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.writeSeedFile(entity) : false;
+    }
+
+    async importSeedFile(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.importSeedFile(entity) : false;
     }
 
     async get(name) {
