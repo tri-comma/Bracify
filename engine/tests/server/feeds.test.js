@@ -318,6 +318,17 @@ test('#150 client: embedded data is used as it is; on a server it asks /_sys/fee
 });
 
 // --- The static build ---
+test('#125 static build: a feed with fixed words in _q gives only the items that hold them', async () => {
+    const dir = mkTmp('bracify-feed-search-'), out = mkTmp('bracify-feed-search-out-');
+    write(dir, 'index.html', SITE_PAGE(`${origin}/yt.xml?_q=ｎｅｗｅｓｔ&amp;_q_in=title`));
+    const r = await staticBuild.build({ inputDir: dir, outputDir: out, feedOptions: ALLOW });
+    assert.deepStrictEqual(r.errors, []);
+    const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    assert.match(html, /Second &amp; newest/);
+    assert.match(html, /<p id="total">1<\/p>/);
+    assert.ok(!html.includes('First') && !html.includes('watch?v=A0'), 'the other item is nowhere in the page, its embedded data included');
+});
+
 test('#150 static build: fetches every feed, falls back to the project cache, never writes the cache', async () => {
     const dir = mkTmp('bracify-feed-build-');
     write(dir, 'index.html', SITE_PAGE(`${origin}/yt.xml`));

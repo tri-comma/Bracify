@@ -257,16 +257,17 @@ class StudioData {
                 if (kind === 'schema') {
                     return schema ? { ...schema, fields: fields.map(decorateField), fieldCount: fields.length } : null;
                 }
-                const { project, entity, ...conditions } = q;
                 // Dates are those of the target project (#122), not of Studio
                 const { timeZone } = settings.effective(projectPath);
-                const filters = Bracify.expandDateFilters(conditions, timeZone);
+                const filters = Bracify.sourceFilters(m[2] || '', timeZone);
+                delete filters.project;
+                delete filters.entity;
                 const dateText = (value) => Bracify.resolveValue("{value | date: 'yyyy/mm/dd HH:MM'}", { value, _sys: { __timeZone: timeZone } });
                 const records = await dbm.find(q.entity, filters);
                 const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r, q.project)), createdText: dateText(r._created_at), updatedText: dateText(r._updated_at) }));
                 // _total: matches before _limit/_offset (same meta property as the Data API sources)
                 const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
-                const total = paged ? await dbm.count(q.entity, filters) : rows.length;
+                const total = typeof records._total === 'number' ? records._total : paged ? await dbm.count(q.entity, filters) : rows.length;
                 Object.defineProperty(rows, '_total', { value: total, writable: true, configurable: true });
                 if (filters._limit === '1' && rows.length === 1) {
                     return Object.defineProperty(rows[0], '_total', { value: total, writable: true, configurable: true });

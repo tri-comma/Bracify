@@ -137,6 +137,10 @@ describe('Bracify Books: local mode (file:// + File System Access API)', () => {
             await localDoc('books.html?q=Salt%20Roads', async ({ doc }) => {
                 assert.deepStrictEqual(titles(doc), ['Salt Roads']);
             });
+            // A keyword search (#125): part of the title or the summary, any case and width
+            await localDoc('books.html?q=' + encodeURIComponent('ｔｏｗｎ lighthouse'), async ({ doc }) => {
+                assert.deepStrictEqual(titles(doc), ["The Lighthouse Keeper's Atlas"]);
+            });
             await localDoc('books.html?sort=year&order=desc', async ({ doc }) => {
                 assert.deepStrictEqual(titles(doc), ['Unfinished Manuscript', 'Small Software', 'Plain HTML']);
             });
@@ -216,6 +220,7 @@ describe('Bracify Books: local mode (file:// + File System Access API)', () => {
         const pages = [
             'index.html', 'index.html?welcome=1', 'books.html', 'books.html?_offset=3', 'books.html?_offset=6',
             'books.html?category=1', 'books.html?status=draft', 'books.html?author=2', 'books.html?q=Salt%20Roads', 'books.html?q=Nope',
+            'books.html?q=the&sort=title', 'books.html?q=*',
             'books.html?sort=year&order=desc', 'books.html?category=4&status=published&sort=year&order=asc&_offset=1',
             'books.html?q=Salt%20Roads&category=3&status=published&sort=year&order=desc',
             'book.html?id=1', 'book.html?id=2', 'book.html?id=8', 'book.html?id=999', 'book.html',

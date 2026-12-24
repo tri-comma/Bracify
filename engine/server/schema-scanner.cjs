@@ -428,7 +428,8 @@ const collectChoices = (controls) => {
  * @param {(includePath: string) => void} [onLayout] called for each partial that was filled as a layout (it has slots)
  * @param {{includeDelete?: boolean, page?: string}} [options] page: URL path of the page the forms live on (recorded on each form, #120).
  *   includeDelete also lists POST ?_method=DELETE forms (kind 'DELETE'); they are
- *   never validation forms, but data-t-access (#106) can open them
+ *   never validation forms, but data-t-access (#106) can open them. leadsToOutside(path): whether a partial may (transitively)
+ *   contain a control with a form="id" attribute (#125); without it such controls are found only in the parts filled anyway
  * @returns {Array<{entity: string, fields: Map<string, object>, kind: string, access: string}>} one entry per write form;
  *   kind is POST, PUT or DELETE (from the action's _method, else POST); access is the trimmed, lower-cased data-t-access
  */
@@ -439,6 +440,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
     // The <html lang> of the composed document, layouts included (#120: the language of the messages)
     const lang = document.documentElement.getAttribute('lang') || '';
     const out = [];
+    const byFormId = []; // [the id of a <form>, its entry in out]
     document.querySelectorAll('form').forEach(form => {
         const entity = entityFromHref(form.getAttribute('action'));
         if (!entity || isConfirmForm(form)) return;
@@ -524,7 +526,15 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
             entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, notify, autoreply, emailFields, order: Array.from(fields.keys()),
             confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls)
         });
+        if (form.getAttribute('id')) byFormId.push([form.getAttribute('id'), out[out.length - 1]]);
     });
+    // The password / file controls tied to a form by form="id" (secretOutside), for the keyword search only (#125). They may
+    // be in any part, so the includes that lead to one are filled now that the forms have been read.
+    if (byFormId.length) {
+        if (resolveInclude && options.leadsToOutside) expandIncludes(document.documentElement, resolveInclude, options.leadsToOutside, () => {});
+        const outside = Array.from(document.querySelectorAll('input[form][name]')).filter(c => ['password', 'file'].includes(String(c.getAttribute('type') || '').toLowerCase()));
+        for (const [id, entry] of byFormId) entry.secretOutside = outside.filter(c => c.getAttribute('form') === id && c.getAttribute('name')).map(c => c.getAttribute('name'));
+    }
     return out;
 };
 
@@ -909,25 +919,33 @@ async function scanProjectWriteSchema(root, resolveInclude) {
         if (!partials.has(includePath)) partials.set(includePath, resolveInclude(includePath));
         return partials.get(includePath);
     };
-    // Whether a partial contains a <form>, directly or through its own includes (memoized per scan)
+    // Whether a partial matches re, directly or through the parts includesOf(partial) finds in it (memoized per scan)
     const FORM_RE = /<form[\s>]/i;
     const INCLUDE_RE = /data-t-include\s*=\s*["']([^"'{]+)["']/gi;
-    const formFlags = new Map();
-    const leadsToForm = (includePath, stack = []) => {
-        if (stack.length === 0 && formFlags.has(includePath)) return formFlags.get(includePath);
-        let found = false;
-        const partial = stack.includes(includePath) || stack.length >= 10 ? null : resolve(includePath);
-        if (partial) {
-            if (FORM_RE.test(partial)) found = true;
-            else {
-                for (const m of partial.matchAll(INCLUDE_RE)) {
-                    if (leadsToForm(m[1], [...stack, includePath])) { found = true; break; }
+    const leadsTo = (re, includesOf) => {
+        const flags = new Map();
+        const leads = (includePath, stack = []) => {
+            if (stack.length === 0 && flags.has(includePath)) return flags.get(includePath);
+            let found = false;
+            const partial = stack.includes(includePath) || stack.length >= 10 ? null : resolve(includePath);
+            if (partial) {
+                if (re.test(partial)) found = true;
+                else {
+                    for (const p of includesOf(partial)) {
+                        if (leads(p, [...stack, includePath])) { found = true; break; }
+                    }
                 }
             }
-        }
-        if (stack.length === 0) formFlags.set(includePath, found);
-        return found;
+            if (stack.length === 0) flags.set(includePath, found);
+            return found;
+        };
+        return leads;
     };
+    const leadsToForm = leadsTo(FORM_RE, (html) => Array.from(html.matchAll(INCLUDE_RE), m => m[1]));
+    // A form="id" attribute (#125), however it is written; a match elsewhere only fills a part more. The paths are read
+    // in every way an attribute may be written.
+    const ANY_INCLUDE_RE = /data-t-include\s*=\s*(?:"([^"{]+)"|'([^'{]+)'|([^\s"'>{]+))/gi;
+    const leadsToOutside = leadsTo(/\bform\s*=/i, (html) => Array.from(html.matchAll(ANY_INCLUDE_RE), m => (m[1] || m[2] || m[3]).replace(/&amp;/g, '&')));
     // A file that some scanned page filled as a layout (static include path, partial with slots) is counted
     // through those pages, not on its own; any other file (unused layout, dynamic include paths) is counted as is.
     const rootDir = path.resolve(root);
@@ -946,7 +964,7 @@ async function scanProjectWriteSchema(root, resolveInclude) {
             if (!includes.some(p => leadsToForm(p))) continue;
         }
         const page = '/' + path.relative(rootDir, file).split(path.sep).join('/');
-        const forms = scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true, page });
+        const forms = scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true, page, leadsToOutside });
         if (forms.length) scanned.push({ key: normKey(path.relative(rootDir, file)), forms });
         // Yield between files so a large project does not stall request handling
         await new Promise(r => setImmediate(r));

@@ -767,6 +767,8 @@ class EngineServer {
                         break;
                     }
                     case 'DELETE': {
+                        // A search never deletes (#125): ignoring its `_q` would delete more than it finds
+                        if (Bracify.hasSearchKey(req.query)) return await refuse(400, 'deleteSearch');
                         // Refuse an unfiltered delete (it would wipe the whole entity); pagination/sort params are not filters.
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
                         const deleteFilters = Bracify.expandDateFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k))), limits.timeZone);
@@ -1477,12 +1479,13 @@ class EngineServer {
 
     // Password field names of the forms writing an entity that has a data-t-notify form (else none): never handed to a page.
     // File fields (#107) are handed over only when `showFiles` (the logged-in administrator, or dev mode).
-    // Returns { hide: names to delete, files: file field names handed over (checked per record by the caller) }.
+    // Returns { hide: names to delete, files: file field names handed over (checked per record by the caller),
+    // secret: names a keyword search never looks at, null when they are not known (#125) }.
     async hiddenFields(entity, { showFiles = false } = {}) {
-        if (this.manageProjects || !this.currentProjectPath) return { hide: [], files: [] };
+        if (this.manageProjects || !this.currentProjectPath) return { hide: [], files: [], secret: [] };
         try {
             return ssrData.hiddenFieldsOf(await this.getWriteSchema(), entity, { showFiles });
-        } catch (e) { return { hide: [], files: [] }; }
+        } catch (e) { return { hide: [], files: [], secret: null }; }
     }
 
     // Hands a saved record to the notifier. Never throws, never logs a value.

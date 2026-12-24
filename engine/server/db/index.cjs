@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const SQLiteAdapter = require('./drivers/sqlite.cjs');
+const { searchOf, hasSearchKey } = require('../../lib/engine.cjs');
 
 let sqlite3Driver = null;
 
@@ -168,14 +169,22 @@ class DbManager {
         return this.projectDB.list();
     }
 
-    async find(entity, filters) {
-        const adapter = await this.getAdapterForEntity(entity);
-        return adapter.find(entity, filters);
+    // Keyword search (#125) with a driver that does not have it: refused, never ignored (that would give every record)
+    checkSearch(adapter, entity, filters) {
+        if (adapter.supportsSearch || !filters) return filters;
+        if (searchOf(filters)) throw new Error(`Keyword search (_q) is not supported by the database of "${entity}"`);
+        const { _q, _q_in, ...rest } = filters;
+        return rest;
     }
 
-    async count(entity, filters) {
+    async find(entity, filters, options) {
         const adapter = await this.getAdapterForEntity(entity);
-        return adapter.count(entity, filters);
+        return adapter.find(entity, this.checkSearch(adapter, entity, filters), options);
+    }
+
+    async count(entity, filters, options) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter.count(entity, this.checkSearch(adapter, entity, filters), options);
     }
 
     async save(entity, id, data) {
@@ -194,7 +203,9 @@ class DbManager {
         return adapter === this.projectDB ? adapter.singleId(entity) : null;
     }
 
+    // Never by a search (#125): without its `_q` a delete would reach more records
     async remove(entity, filters) {
+        if (hasSearchKey(filters)) throw new Error('Records cannot be deleted by a search (_q)');
         const adapter = await this.getAdapterForEntity(entity);
         return adapter.remove(entity, filters);
     }
@@ -223,6 +234,7 @@ class DbManager {
     }
 
     async studioRemove(entity, filters, options) {
+        if (hasSearchKey(filters)) throw new Error('Records cannot be deleted by a search (_q)');
         const adapter = await this.getAdapterForEntity(entity);
         if (adapter === this.projectDB) return adapter.studioRemove(entity, filters, options);
         await adapter.remove(entity, filters);
@@ -256,8 +268,8 @@ const openProject = async (projectPath, options = {}) => {
 const init = (projectPath, options) => current.init(projectPath, options);
 const close = () => current.close();
 const list = () => current.list();
-const find = (entity, filters) => current.find(entity, filters);
-const count = (entity, filters) => current.count(entity, filters);
+const find = (entity, filters, options) => current.find(entity, filters, options);
+const count = (entity, filters, options) => current.count(entity, filters, options);
 const save = (entity, id, data) => current.save(entity, id, data);
 const exists = (entity, id) => current.exists(entity, id);
 const singleId = (entity) => current.singleId(entity);

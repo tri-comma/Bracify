@@ -11,7 +11,7 @@
     <!-- Filters come from the URL ({?name} = _sys.query.name); empty / missing values are ignored.
          "shelf" is one page (3 rows); shelf._total is the number of matches before paging. -->
     <link data-t-source="shelf"
-        href="_sys/data/books.json?status={?status}&category_id={?category}&author_id={?author}&title={?q}&_sort={?sort}&_order={?order}&_limit=3&_offset={?_offset}">
+        href="_sys/data/books.json?status={?status}&category_id={?category}&author_id={?author}&_q={?q}&_q_in=title,summary&_sort={?sort}&_order={?order}&_limit=3&_offset={?_offset}">
     <link rel="stylesheet" href="style.css">
     <script src="bracify.js"></script>
 </head>
@@ -25,7 +25,7 @@
 
         <!-- Search form: GET + data-t-scope="_sys.query" fills every field from the URL -->
         <form class="filters" method="GET" action="books.html" data-t-scope="_sys.query">
-            <input type="search" name="q" placeholder="Exact title">
+            <input type="search" name="q" placeholder="Title or summary">
             <label class="inline"><input type="radio" name="category" value="" checked> All</label>
             <label class="inline" data-t-list="categories"><input type="radio" name="category" value="{categories.id}"> {categories.name}</label>
             <select name="status">

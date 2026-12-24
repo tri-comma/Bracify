@@ -52,6 +52,14 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   not saved, even inside other fields. If JSON you bring in from elsewhere contains these names, rename them before you
   send it. Sending a saved array again also removes the values with these names inside it. `created_at` and `updated_at`
   can still be used freely.
+- `_q` and `_q_in` in `data-t-source` are now the keyword search (#125). A condition on a field with one of these names
+  (`?_q=x`) no longer works; saving and showing such a field does.
+- Local mode and `mock-data.json` filter and sort like the server (#125). On a published site it was always so.
+  - `*` in a condition is a pattern, sorting puts upper case before lower case, and `id` is sorted as text (`1, 10, 2`).
+  - A condition on an unknown name that starts with `_` is no longer ignored, so a misspelled `_limt=5` shows no records
+    instead of all of them. `tags=red` no longer matches a list with that one item; use `_q=red&_q_in=tags`.
+  - Without `_sort`, the order is still that of the file. A static site made with `mock-data.json` follows these rules
+    once you export it again.
 
 #### Features
 
@@ -99,6 +107,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - The site's time zone (#122): "Time zone" on the Studio settings screen (`timeZone`). Studio saves the time zone of the
   computer when a project is registered or published without one.
 - Local mode and `mock-data.json` support the operators `:ne`, `:gt`, `:gte`, `:lt` and `:lte` in `data-t-source` (#122).
+- Keyword search in `data-t-source` (#125): `_q={?q}&_q_in=title,body` keeps the records that hold every word, in any of
+  the fields. Upper and lower case, full and half width count as the same. It works on the server, in local mode, in static
+  builds (fixed words only) and with external feeds. Password and file fields are never searched, nor, without `_q_in`,
+  the fields `_fields` leaves out. A `DELETE` with `_q` or `_q_in` is refused.
+- Local mode and `mock-data.json` support `*` and nested fields (`meta.isbn=...`) in conditions and `_sort` (#125).
 
 #### Fixes
 
@@ -134,6 +147,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Security: inside `data-t-scope`, the names of fields in data that was sent, or of URL parameters (such as `_sys` or
   `_sys.user.role`), could replace the values of `{_sys...}` and `data-t-if="_sys.user.role"`. They no longer can (#122).
 - An update that changes nothing is not saved, so it neither rewrites the data file nor marks the data as changed (#122).
+- In local mode, sorting by a field that some records do not have no longer mixes up the whole list (#125).
 
 ### 日本語
 
@@ -175,6 +189,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 項目名 `_created_at` と `_updated_at` は Bracify が使います（#122）。フォームや JSON で送っても、入れ子の中でも保存されません。
   外部から取り込んだ JSON の中にこの名前があるときは、別の名前にしてから送ってください。保存済みの配列を送り直すと、その中の同じ
   名前の値も消えます。`created_at`・`updated_at` は今までどおり自由に使えます。
+- `data-t-source` の `_q` と `_q_in` は、キーワード検索に使います（#125）。この名前の項目で絞り込む条件（`?_q=x`）は使えなくなりました。
+  保存と表示は今までどおりです。
+- ローカルモードと `mock-data.json` の絞り込みと並び替えが、サーバーと同じになりました（#125）。公開したサイトでは、前からこの動作です。
+  - 条件の `*` はパターンになります。並び替えは英字の大文字が小文字より先になり、`id` は文字として並べます（`1, 10, 2`）。
+  - `_` で始まる知らない名前の条件を無視しなくなりました。`_limt=5` のような書き間違いは、全件ではなく 0 件になります。`tags=red` は、
+    要素が 1 つの一覧にも一致しなくなりました。`_q=red&_q_in=tags` を使ってください。
+  - `_sort` を書かないときの順は、今までどおりファイルの順です。`mock-data.json` を使う静的サイトは、書き出し直すとこの動作になります。
 
 #### 機能
 
@@ -218,6 +239,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - サイトのタイムゾーン（#122）: Studio の設定画面の「Time zone」（`timeZone`）。未設定のプロジェクトを登録・公開するときに、Studio が PC の
   タイムゾーンを保存します。
 - ローカルモードと `mock-data.json` で、`data-t-source` の演算子 `:ne`・`:gt`・`:gte`・`:lt`・`:lte` が使えるようになりました（#122）。
+- `data-t-source` のキーワード検索（#125）: `_q={?q}&_q_in=title,body` と書くと、すべての言葉を、どれかの項目に含むレコードだけになります。
+  英字の大文字と小文字、全角と半角は同じとみなします。サーバー、ローカルモード、静的な書き出し（決まった言葉だけ）、外部のフィードで
+  使えます。パスワードとファイルの項目は調べません。`_q_in` を書かなければ、`_fields` で読み込まない項目も調べません。`_q` か `_q_in` の付いた
+  `DELETE` は拒否します。
+- ローカルモードと `mock-data.json` で、条件の `*` と、入れ子の項目（`meta.isbn=...`。`_sort` も）が使えるようになりました（#125）。
 
 #### 修正
 
@@ -251,6 +277,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - セキュリティ: `data-t-scope` の中で、送られたデータの項目や URL のパラメータの名前（`_sys`・`_sys.user.role` など）によって、`{_sys...}` や
   `data-t-if="_sys.user.role"` の値が置き換わることがあったのを直しました（#122）。
 - 内容の変わらない更新は保存しなくなりました。データのファイルを書き直すことも、「変更あり」になることもありません（#122）。
+- ローカルモードで、値の無いレコードがある項目で並べ替えると、一覧全体の順が崩れることがあったのを直しました（#125）。
 
 ## [0.2.0] - 2026-10-30
 

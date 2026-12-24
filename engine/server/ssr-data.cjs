@@ -10,8 +10,11 @@ const VALID_HREF = /^(\/|\\)?_sys(\/|\\)data(\/|\\)([a-zA-Z0-9_-]+)\.json(\?.*)?
 
 // The fields of an entity that a page never gets: password / file values a form sent to an entity that notifies
 // (#108, the inbox). `files` are file fields shown only as a file the server stored (showFiles: a logged-in or dev view).
+// `secret` (#125): the password / file fields of every form of the entity, notifying or not, which a keyword search never
+// looks at; null when the forms are not known.
 function hiddenFieldsOf(schema, entity, { showFiles = false } = {}) {
-    const none = { hide: [], files: [] };
+    const secret = schema && schema.allForms ? Array.from(new Set((schema.allForms.get(entity) || []).flatMap(f => [...(f.secret || []), ...(f.secretOutside || [])]))) : null;
+    const none = { hide: [], files: [], secret };
     if (!schema || !(schema.get(entity) || []).some(f => f.notify)) return none;
     const hide = new Set(), files = new Set();
     for (const f of (schema.allForms && schema.allForms.get(entity)) || []) {
@@ -20,14 +23,38 @@ function hiddenFieldsOf(schema, entity, { showFiles = false } = {}) {
         }
     }
     for (const n of hide) files.delete(n);
-    return { hide: Array.from(hide), files: Array.from(files) };
+    return { hide: Array.from(hide), files: Array.from(files), secret };
+}
+
+// A function that takes the `secret` fields out of a record before a search looks at it. A name that is not a plain path
+// takes out more: `user[pw]` and `user.pw_{i}` the whole `user` (and keys such as `user[pw]` saved as they are), `pw_{i}`
+// everything that starts with `pw_`, a path through a list the whole list. null when that is every field.
+function withoutSecret(names) {
+    const paths = [], prefixes = [];
+    for (const name of names) {
+        const top = name.split(/[.[]/)[0];
+        if (!top || top.includes('{')) prefixes.push(top.split('{')[0]);
+        else if (/[[{]/.test(name)) { paths.push(top); prefixes.push(top + '[', top + '.'); }
+        else paths.push(name);
+    }
+    if (prefixes.includes('')) return null;
+    return (record) => {
+        for (const key of Object.keys(record)) if (prefixes.some(p => key.startsWith(p))) delete record[key];
+        for (const name of paths) {
+            delete record[name];
+            const segs = name.split('.');
+            const list = segs.findIndex((_, i) => i > 0 && Array.isArray(schemaScanner.getPath(record, segs.slice(0, i).join('.'))));
+            schemaScanner.deletePath(record, list < 0 ? name : segs.slice(0, list).join('.'));
+        }
+        return record;
+    };
 }
 
 // Answers one data-t-source href from the project's data, as SSR does: filters, _sort / _order / _limit / _offset /
 // _fields (in the DB layer), the _limit cap, _total, hidden fields and the single record of _limit=1.
-//   db: { find(entity, filters), count(entity, filters) }
+//   db: { find(entity, filters, options), count(entity, filters, options) }
 //   maxLimit: the effective cap (0 = none), or a function returning it (read only for a valid href)
-//   hiddenFields: async (entity) => { hide, files }
+//   hiddenFields: async (entity) => { hide, files, secret }
 //   timeZone: the site's time zone, for the date conditions of _created_at / _updated_at (#122)
 //   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
 // Returns null for an href that is not a project data source.
@@ -46,7 +73,7 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         const urlStr = href.startsWith('http') ? href : `http://localhost/${href.replace(/^\//, '')}`;
         const url = new URL(urlStr);
         const entity = url.pathname.split('/').pop().replace('.json', '');
-        const filters = Bracify.expandDateFilters(Object.fromEntries(url.searchParams), timeZone);
+        const filters = Bracify.sourceFilters(url.search, timeZone);
         const cap = typeof maxLimit === 'function' ? maxLimit() : maxLimit;
 
         // A present _limit that is negative or not a number (-1 = unlimited in SQLite, "abc") is clamped too;
@@ -58,10 +85,14 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
 
         // One-record data (#149) is that one record whatever the `id` condition says (also an empty or unresolved one)
         if ('id' in filters && db.singleId && await db.singleId(entity)) delete filters.id;
-        const results = await db.find(entity, filters);
+        const hidden = hiddenFields ? await hiddenFields(entity) : { hide: [], files: [], secret: [] };
+        // A search finds nothing when every field is secret, or when the forms could not be read (#125)
+        const view = hidden.secret ? withoutSecret(hidden.secret) : null;
+        const blocked = !view && Bracify.searchOf(filters) !== null;
+        if (blocked) logger(`[Bracify] ${entity}: a search (_q) finds nothing, because its password and file fields are not known or are every field`);
+        const results = blocked ? [] : await db.find(entity, filters, { view });
         // A password / file value that a form sent is never handed to a page (it would travel in the page state, even
         // when the page does not show it)
-        const hidden = hiddenFields ? await hiddenFields(entity) : { hide: [], files: [] };
         if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
             for (const r of results) {
                 for (const name of hidden.hide) schemaScanner.deletePath(r, name);
@@ -72,7 +103,7 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         // _total: matches before _limit/_offset (a meta property like _length, not a record field)
         if (Array.isArray(results)) {
             const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
-            const total = paged ? await db.count(entity, filters) : results.length;
+            const total = blocked ? 0 : typeof results._total === 'number' ? results._total : paged ? await db.count(entity, filters, { view }) : results.length;
             Object.defineProperty(results, '_total', { value: total, writable: true, configurable: true });
         }
         logger(`[Bracify] SSR Fetch: ${href} -> ${results ? (Array.isArray(results) ? results.length : 1) : 0} items`);

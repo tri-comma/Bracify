@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const BaseAdapter = require('./base.cjs');
-const { RECORD_META } = require('../../../lib/engine.cjs');
+const { RECORD_META, searchOf, matchSearch } = require('../../../lib/engine.cjs');
 
 // --- Filter building (Data API: `key=val`, `key:ne|gt|gte|lt|lte=val`) ---
 const OPERATORS = { ne: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
@@ -551,6 +551,7 @@ class SQLiteAdapter extends BaseAdapter {
         for (const [key, val] of Object.entries(filters)) {
             // An empty/unresolved `id` filter matches nothing (never "ignored", which would return the first record).
             if (key === 'id' && isBlankIdFilter(val)) return null;
+            if (key === '_q' || key === '_q_in') continue; // see _search
             if (val === undefined || val === null || val === '' || val === '{?}') continue;
             // Ignore unresolved placeholders (e.g. "{_sys.query.q}" when the URL parameter is absent),
             // consistent with the CSR filterLocalData(); otherwise they would filter out every record.
@@ -569,29 +570,70 @@ class SQLiteAdapter extends BaseAdapter {
         return q;
     }
 
-    async find(entity, filters = {}) {
+    get supportsSearch() {
+        return true;
+    }
+
+    // Keyword search (#125): the ids of the records that match `_q` and the other conditions; null without a `_q`. SQLite
+    // cannot compare full and half width, so the records are read 100 at a time (by id: a rowid is used again when a data
+    // file is imported meanwhile) and checked in JavaScript, letting other requests run every 10 ms.
+    async _search(entity, filters, q, { view } = {}) {
+        const search = searchOf(filters);
+        if (!search) return null;
+        if (search.none) return [];
+        const ids = (await this._all("SELECT id FROM data_records " + q.sql, q.params)).map(r => r.id);
+        const found = [];
+        let since = Date.now();
+        for (let i = 0; i < ids.length; i += 100) {
+            const rows = await this._all("SELECT id, value FROM data_records WHERE entity = ? AND id IN (SELECT value FROM json_each(?))", [entity, JSON.stringify(ids.slice(i, i + 100))]);
+            for (const r of rows) {
+                const record = { ...JSON.parse(r.value), id: r.id };
+                if (matchSearch(view ? view(record) : record, search)) found.push(r.id);
+                if (Date.now() - since > 10) {
+                    await new Promise(resolve => setImmediate(resolve));
+                    since = Date.now();
+                }
+            }
+        }
+        return found;
+    }
+
+    // options.view: see BaseAdapter. The result of a search carries _total, the number of records found.
+    async find(entity, filters = {}, options = {}) {
         await this.syncSeed(entity);
+        if (!this.db) throw new Error('No DB connected');
+        const q = this.parseQuery(entity, filters);
+        if (!q) return [];
+        const found = await this._search(entity, filters, q, options);
+        if (found) {
+            q.sql += ' AND id IN (SELECT value FROM json_each(?))';
+            q.params.push(JSON.stringify(found));
+        }
+        const records = await this._select(q);
+        return found ? Object.defineProperty(records, '_total', { value: found.length, writable: true, configurable: true }) : records;
+    }
+
+    // The records of a parsed query, sorted and cut. The order is always written out: ids (as texts) without _sort and
+    // among equal values.
+    _select(q) {
         return new Promise((resolve, reject) => {
-            if (!this.db) return reject(new Error('No DB connected'));
-
-            const q = this.parseQuery(entity, filters);
-            if (!q) return resolve([]);
-
             let sql = "SELECT id, value FROM data_records " + q.sql;
             const params = q.params;
             const { limit, offset, sort, order } = q;
 
             if (sort) {
                 if (sort === 'id' || sort === 'entity') {
-                    sql += ` ORDER BY ${sort} ${order}`;
+                    sql += ` ORDER BY ${sort} ${order}, id`;
                 } else if (RECORD_META.includes(sort)) {
                     // Created / updated time (#122): records without it last in both directions, equal times in the saved order
                     sql += ` ORDER BY COALESCE(json_extract(value, ?), '') = '', CAST(json_extract(value, ?) AS TEXT) ${order}, rowid ${order}`;
                     params.push(`$.${sort}`, `$.${sort}`);
                 } else {
-                    sql += ` ORDER BY json_extract(value, ?) ${order}`;
+                    sql += ` ORDER BY json_extract(value, ?) ${order}, id`;
                     params.push(`$.${sort}`);
                 }
+            } else {
+                sql += ' ORDER BY id';
             }
 
             const hasLimit = limit !== null && !isNaN(limit);
@@ -623,17 +665,14 @@ class SQLiteAdapter extends BaseAdapter {
     }
 
     // Number of records matching the filters, ignoring _limit / _offset / _sort / _fields (Issue #54).
-    async count(entity, filters = {}) {
+    async count(entity, filters = {}, options = {}) {
         await this.syncSeed(entity);
-        return new Promise((resolve, reject) => {
-            if (!this.db) return reject(new Error('No DB connected'));
-            const q = this.parseQuery(entity, filters);
-            if (!q) return resolve(0);
-            this.db.get("SELECT COUNT(*) AS n FROM data_records " + q.sql, q.params, (err, row) => {
-                if (err) reject(err);
-                else resolve(row ? row.n : 0);
-            });
-        });
+        if (!this.db) throw new Error('No DB connected');
+        const q = this.parseQuery(entity, filters);
+        if (!q) return 0;
+        const found = await this._search(entity, filters, q, options);
+        if (found) return found.length;
+        return (await this._get("SELECT COUNT(*) AS n FROM data_records " + q.sql, q.params)).n;
     }
 
     // A Data API write (forms): saved to data.db only, and the data is marked as having changes that are not in the file

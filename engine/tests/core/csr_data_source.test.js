@@ -150,8 +150,8 @@ describe('CSR query parameters: sorting', () => {
         assert.deepStrictEqual(await list(U + '?_sort=views&_order=DESC'), ['Banana', 'apple', 'Elder', 'Durian', 'Cherry']);
     });
 
-    test('string sort is case-insensitive', async () => {
-        assert.deepStrictEqual(await list(U + '?_sort=title'), ['apple', 'Banana', 'Cherry', 'Durian', 'Elder']);
+    test('string sort is case-sensitive, as on the server (#125)', async () => {
+        assert.deepStrictEqual(await list(U + '?_sort=title'), ['Banana', 'Cherry', 'Durian', 'Elder', 'apple']);
     });
 
     test('sort combined with filter', async () => {
