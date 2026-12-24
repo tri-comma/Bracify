@@ -254,7 +254,7 @@ On a published site, only someone logged in as the administrator can save. Prote
 
 - **Update**: `PUT` rewrites that one record, whether you send no `id` or any `id`. "Edit" in Studio's data manager and editing the file work too.
   - If the data has nested fields (`{ "footer": { ... } }`) or list fields (`[ ... ]`), edit the file instead of using "Edit" (saving with "Edit" turns those fields into text).
-  - If "Save to the file" is shown in Studio, press it before you edit the file (this puts what was changed by forms and the like into the file).
+  - If "Save to the file" is shown in Studio, press it before you edit the file (this puts what was changed by forms and the like into the file). If you have already edited the file, note down your edit, press the button, then edit the file again.
   - Data updated on a published site does not change when you edit the file and publish, so correct it with the edit form on the site.
 - **Read**: a `?id=...` condition in `data-t-source` is not used; the source is that one record for any `id`. Other conditions (such as `?title=...` or `?id:ne=...`) are used.
 - **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting (if you press "Delete" in Studio while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
