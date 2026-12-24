@@ -125,6 +125,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 
 #### Fixes
 
+- Safety fixes:
+  - Studio never writes the data file (`_sys/data/*.json`) of an entity that has a password field, "Save to the file" included; the screen no longer offers that button for it.
+  - Parsing and fetching external feeds can no longer stall the server for long or leave connections downloading.
+  - Static builds treat a page with an upper-case `.HTML` extension as a page too, so an admin-only one is not written out.
 - The CLI build gives the same result as SSR (#145): `data-t-source` is resolved by the server's own code (conditions,
   `_limit=1`, `_total`, the `_limit` cap, hidden fields of notifying entities) from the project's data (`data.db`, or the
   seeds when there is none), so what was edited in Studio is built. The build never changes the project's data.
@@ -270,6 +274,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 
 #### 修正
 
+- 安全面の修正です。
+  - パスワードの項目があるエンティティは、Studio の「Save to the file」でもデータのファイル（`_sys/data/*.json`）に書かなくなります。画面にもこのボタンを出しません。
+  - 外部のフィードの解析と取得で、サーバーが長く止まったり、通信が続いたりすることがないようにしました。
+  - 拡張子が大文字の `.HTML` のページも、静的なビルドでページとして扱います。管理者だけが見られるページは書き出しません。
 - CLI ビルドが SSR と同じ結果になります（#145）。`data-t-source` をサーバーと同じ処理（条件・`_limit=1`・`_total`・`_limit` の上限・
   通知するエンティティの非公開の項目）で、プロジェクトのデータ（`data.db`。無ければ初期データ）から解決するので、Studio で編集した内容が
   出力に入ります。ビルドはプロジェクトのデータを変えません。`mock-data.json` は任意で、書いた名前だけ、ローカルモードと同じ方法で

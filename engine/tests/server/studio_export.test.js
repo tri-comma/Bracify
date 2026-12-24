@@ -356,6 +356,22 @@ test('#147 build(): a page that is admin-only through a dynamic include is skipp
     for (const f of fs.readdirSync(out)) assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('SECRET-VISITOR'), f);
 });
 
+test('build(): a page with an upper-case .HTML extension is a page too: an admin one is skipped and listed', async () => {
+    const root = makeProject(mkTmp('bracify-exupper-'));
+    write(root, 'Secret.HTML', '<!DOCTYPE html><html><head><meta name="bracify-access" content="admin"><title>S</title></head><body>{x.y}</body></html>');
+    write(root, 'Open.Html', '<!DOCTYPE html><html><head><title>O</title><link data-t-source="x" href="_sys/data/x.json?_limit=1"></head><body><p>{x.y}</p></body></html>');
+    write(root, '_sys/data/x.json', JSON.stringify([{ id: 'a', y: 'RENDERED' }]));
+    const out = mkTmp('bracify-exupper-out-');
+    const result = await staticBuild.build({ inputDir: root, outputDir: out });
+    assert.ok(result.skipped.includes('Secret.HTML'), JSON.stringify(result.skipped));
+    assert.ok(!fs.existsSync(path.join(out, 'Secret.HTML')));
+    assert.ok(!result.files.includes('Secret.HTML'));
+    // a public page with that extension is rendered like any page, not copied as it is
+    assert.match(read(out, 'Open.Html'), /<p>RENDERED<\/p>/);
+    const list = await staticBuild.warnings(root);
+    assert.ok(list.some(w => w.page === 'Secret.HTML' && w.kind === 'admin'), JSON.stringify(list));
+});
+
 test('#147 build(): login.html at the root is exported even with an admin layout (the server never protects it)', async () => {
     const root = makeProject(mkTmp('bracify-exlogin-'));
     write(root, 'login.html', `<body data-t-include="_parts/admin-layout.html"><div data-t-content="main"><form method="POST" action="/_sys/auth/login"></form></div></body>`);
