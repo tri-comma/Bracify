@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const { isRecordMeta } = require('../lib/engine.cjs');
 
 // Studio Data Manager: collect entities / schema info from a project's HTML (Issue #9)
 
@@ -9,6 +10,8 @@ const isValidEntityName = (name) => typeof name === 'string' && ENTITY_RE.test(n
 
 // Written by the server into public forms (#124): never schema fields
 const RESERVED_FIELDS = new Set(['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-hp', 'data-t-ts']);
+// ... nor are the created / updated times (#122), which the server sets
+const isReserved = (name) => RESERVED_FIELDS.has(name) || isRecordMeta(name);
 // The form of a confirmation page (#121) saves what the input page left pending: it is no write form of the entity
 const CONFIRM_ACTION_RE = /[?&]_confirm=1(?:[&#]|$)/;
 const isConfirmForm = (form) => CONFIRM_ACTION_RE.test(form.getAttribute('action') || '');
@@ -106,7 +109,7 @@ const scan = (projectPath, opts = {}) => {
         return entities.get(name);
     };
     const addField = (ent, field) => {
-        if (!field.name || RESERVED_FIELDS.has(field.name) || !FIELD_NAME_RE.test(field.name)) return;
+        if (!field.name || isReserved(field.name) || !FIELD_NAME_RE.test(field.name)) return;
         const existing = ent.fields.get(field.name);
         if (existing) mergeField(existing, field); else ent.fields.set(field.name, field);
     };
@@ -141,7 +144,7 @@ const scan = (projectPath, opts = {}) => {
             const checkboxes = new Set();
             form.querySelectorAll('input, select, textarea').forEach(el => {
                 const name = el.getAttribute('name');
-                if (!name || RESERVED_FIELDS.has(name)) return;
+                if (!name || isReserved(name)) return;
                 const type = (el.getAttribute('type') || '').toLowerCase();
                 if (['submit', 'button', 'reset', 'image'].includes(type)) return;
                 // Several checkboxes with one name in a form are a group (submitted as an array)
@@ -395,7 +398,7 @@ const collectChoices = (controls) => {
     const out = Object.create(null);
     for (const el of controls) {
         const name = el.getAttribute('name');
-        if (!name || RESERVED_FIELDS.has(name) || !FIELD_NAME_RE.test(name) || el.hasAttribute('disabled') || el.closest('fieldset[disabled]')) continue;
+        if (!name || isReserved(name) || !FIELD_NAME_RE.test(name) || el.hasAttribute('disabled') || el.closest('fieldset[disabled]')) continue;
         const tag = el.tagName.toLowerCase();
         const type = (el.getAttribute('type') || '').toLowerCase();
         let kind = null;
@@ -463,7 +466,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         }
         controls.forEach(el => {
             const name = el.getAttribute('name');
-            if (!name || RESERVED_FIELDS.has(name) || !FIELD_NAME_RE.test(name)) return;
+            if (!name || isReserved(name) || !FIELD_NAME_RE.test(name)) return;
             const type = (el.getAttribute('type') || '').toLowerCase();
             if (['submit', 'button', 'reset', 'image'].includes(type)) return;
             // Disabled controls are never submitted
@@ -510,7 +513,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         const emailFields = [];
         for (const c of controls) {
             const n = c.getAttribute('name');
-            if (!n || !FIELD_NAME_RE.test(n) || RESERVED_FIELDS.has(n) || emailFields.includes(n)) continue;
+            if (!n || !FIELD_NAME_RE.test(n) || isReserved(n) || emailFields.includes(n)) continue;
             if (c.tagName.toLowerCase() !== 'input' || String(c.getAttribute('type') || '').toLowerCase() !== 'email') continue;
             if (c.hasAttribute('disabled') || c.closest('fieldset[disabled]')) continue;
             emailFields.push(n);

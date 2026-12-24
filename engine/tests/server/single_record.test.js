@@ -55,7 +55,9 @@ const writeSite = (dir, data) => {
     const t = new Date(Date.now() + (++tick) * 2000); // the mtime always moves
     fs.utimesSync(siteFile(dir), t, t);
 };
-const readSite = (dir) => JSON.parse(fs.readFileSync(siteFile(dir), 'utf8'));
+// The created / updated times (#122) have their own tests: left out of what is compared here
+const noTimes = ({ _created_at, _updated_at, ...rest }) => rest;
+const readSite = (dir) => { const v = JSON.parse(fs.readFileSync(siteFile(dir), 'utf8')); return Array.isArray(v) ? v.map(noTimes) : noTimes(v); };
 const writeFiles = (dir, files) => {
     for (const [rel, c] of Object.entries(files)) {
         fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -75,7 +77,7 @@ const studio = async (dir, fn) => {
     try { return await fn(m); } finally { await m.close(); }
 };
 // [id, value] as stored in data.db
-const stored = (dir) => studio(dir, async (m) => (await m.projectDB._all("SELECT id, value FROM data_records WHERE entity = 'site' ORDER BY rowid")).map(r => [r.id, JSON.parse(r.value)]));
+const stored = (dir) => studio(dir, async (m) => (await m.projectDB._all("SELECT id, value FROM data_records WHERE entity = 'site' ORDER BY rowid")).map(r => { const v = JSON.parse(r.value); return [r.id, Array.isArray(v) ? v : noTimes(v)]; }));
 
 const docOf = (text) => new JSDOM(text).window.document;
 const titleOf = (text) => docOf(text).querySelector('#t').textContent;
@@ -99,7 +101,7 @@ async function serve(dir, fn, { prod = false, password = false } = {}) {
             del: async (qs = '') => (await form(api('?_method=DELETE' + qs), {})).status,
             page: async (p) => (await call(p)).text(),
             title: async (p = '/') => titleOf(await (await call(p)).text()),
-            rows: () => db.find('site', {}),
+            rows: async () => (await db.find('site', {})).map(noTimes),
             login: async () => {
                 const r = await form('/_sys/auth/login', { password: PASSWORD });
                 const c = r.headers.getSetCookie().find(x => x.startsWith('bracify_session='));

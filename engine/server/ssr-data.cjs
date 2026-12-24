@@ -3,6 +3,7 @@
 
 const schemaScanner = require('./schema-scanner.cjs');
 const uploads = require('./uploads.cjs');
+const Bracify = require('../lib/engine.cjs');
 const { isFeedHref } = require('./feeds.cjs');
 
 const VALID_HREF = /^(\/|\\)?_sys(\/|\\)data(\/|\\)([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
@@ -27,9 +28,10 @@ function hiddenFieldsOf(schema, entity, { showFiles = false } = {}) {
 //   db: { find(entity, filters), count(entity, filters) }
 //   maxLimit: the effective cap (0 = none), or a function returning it (read only for a valid href)
 //   hiddenFields: async (entity) => { hide, files }
+//   timeZone: the site's time zone, for the date conditions of _created_at / _updated_at (#122)
 //   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
 // Returns null for an href that is not a project data source.
-async function fetchSource(href, { db, maxLimit = 0, hiddenFields, feeds = null, logger = () => {} }) {
+async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, logger = () => {} }) {
     if (isFeedHref(href)) {
         if (!feeds) return null;
         try { return await feeds.source(href, { maxLimit }); } catch (e) { logger(`[Feed] Error: ${e.message}`); return []; }
@@ -44,7 +46,7 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, feeds = null,
         const urlStr = href.startsWith('http') ? href : `http://localhost/${href.replace(/^\//, '')}`;
         const url = new URL(urlStr);
         const entity = url.pathname.split('/').pop().replace('.json', '');
-        const filters = Object.fromEntries(url.searchParams);
+        const filters = Bracify.expandDateFilters(Object.fromEntries(url.searchParams), timeZone);
         const cap = typeof maxLimit === 'function' ? maxLimit() : maxLimit;
 
         // A present _limit that is negative or not a number (-1 = unlimited in SQLite, "abc") is clamped too;

@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const BaseAdapter = require('./base.cjs');
+const { RECORD_META } = require('../../../lib/engine.cjs');
 
 // --- Filter building (Data API: `key=val`, `key:ne|gt|gte|lt|lte=val`) ---
 const OPERATORS = { ne: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
@@ -583,6 +584,10 @@ class SQLiteAdapter extends BaseAdapter {
             if (sort) {
                 if (sort === 'id' || sort === 'entity') {
                     sql += ` ORDER BY ${sort} ${order}`;
+                } else if (RECORD_META.includes(sort)) {
+                    // Created / updated time (#122): records without it last in both directions, equal times in the saved order
+                    sql += ` ORDER BY COALESCE(json_extract(value, ?), '') = '', CAST(json_extract(value, ?) AS TEXT) ${order}, rowid ${order}`;
+                    params.push(`$.${sort}`, `$.${sort}`);
                 } else {
                     sql += ` ORDER BY json_extract(value, ?) ${order}`;
                     params.push(`$.${sort}`);
@@ -667,7 +672,8 @@ class SQLiteAdapter extends BaseAdapter {
     }
 
     // One-record data (#149): the id of the only record is '__default__' (the id given to an object written without one; a
-    // form or the legacy kv_store may have made it too) and the record has a field besides the id. Decided by the record,
+    // form or the legacy kv_store may have made it too) and the record has a field besides the id and the times Bracify
+    // adds (#122). Decided by the record,
     // so a file that is {}, broken or gone does not matter; a file that is a list does.
     async singleId(entity) {
         if (!this.seedsEnabled(entity)) return null;
@@ -678,7 +684,7 @@ class SQLiteAdapter extends BaseAdapter {
         if (file && Array.isArray(file.data)) return null;
         let value;
         try { value = JSON.parse(rows[0].value); } catch (e) { return null; }
-        return isRecord(value) && Object.keys(value).some(k => k !== 'id') ? '__default__' : null;
+        return isRecord(value) && Object.keys(value).some(k => k !== 'id' && !RECORD_META.includes(k)) ? '__default__' : null;
     }
 
     // A Data API delete: marks the data as changed only when records were deleted

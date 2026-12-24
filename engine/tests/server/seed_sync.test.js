@@ -46,6 +46,8 @@ const writeSeed = (dir, entity, data, raw = false) => {
     fs.utimesSync(f, t, t);
 };
 const readSeed = (dir, entity) => JSON.parse(fs.readFileSync(seedFile(dir, entity), 'utf8'));
+// The created / updated times (#122) have their own tests: left out of what is compared here
+const noTimes = ({ _created_at, _updated_at, ...rest }) => rest;
 const values = (rows, k = 'v') => rows.map(r => r[k]).sort();
 // seedState() without its fingerprint (dataHash)
 const sync = (st) => { const { dataHash, ...rest } = st; assert.match(String(dataHash), /^[0-9a-f]{32}$/); return rest; };
@@ -615,7 +617,7 @@ test('#148 Studio create / update / delete write the whole entity to the file', 
     assert.deepStrictEqual(readSeed(dir, 'list').map(f => f.v).sort(), ['A2', 'NEW']);
     r = await post(`/_sys/studio/records/delete?project=s1&entity=list&id=${newId}`);
     assert.strictEqual(r.status, 303);
-    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'A2' }]);
+    assert.deepStrictEqual(readSeed(dir, 'list').map(noTimes), [{ id: 'x', v: 'A2' }]);
     // in step: a hand edit shows in Studio afterwards
     writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
     assert.deepStrictEqual(values(await projectRows(dir, 'list')), ['HAND']);
@@ -789,5 +791,5 @@ test('#148 Studio: a file that cannot be written still saves the record and says
     assert.match(page, /The data has changes that are not in the file/);
     r = await post('/_sys/studio/records/sync?project=s9&entity=list', { use: 'data' });
     assert.strictEqual(r.status, 303);
-    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'B' }]);
+    assert.deepStrictEqual(readSeed(dir, 'list').map(noTimes), [{ id: 'x', v: 'B' }]);
 });

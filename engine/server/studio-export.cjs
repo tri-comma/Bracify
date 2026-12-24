@@ -17,6 +17,7 @@ const staticBuild = require('./static-build.cjs');
 const KIND_LABELS = {
     form: 'A form on this page saves data (it sends to _sys/data/). On a static host, sending it saves nothing.',
     query: 'What this page shows depends on the page address (like a page for one item). That part stays empty on a static host.',
+    today: 'This page uses the current date. It stays at the day of the export: export again to update it.',
     admin: 'Only the administrator can see this page. It is not exported.'
 };
 

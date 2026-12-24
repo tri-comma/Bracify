@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
+const settings = require('./settings.cjs');
 
 // Studio side of publishing a project to the user's own server over SSH (Issue #105, part 2).
 // Registered by studio-data.cjs, so it exists only on the system server (manageProjects).
@@ -85,6 +86,14 @@ class StudioPublish {
         await db.save('projects', id, { ...rec, ...fields, id });
     }
 
+    // Before the files are collected (#122): a site without a time zone would run in that of its server
+    prepareTimeZone(projectPath, log) {
+        const saved = settings.ensureTimeZone(projectPath);
+        if (saved) log(`Time zone: ${saved} (from this computer). You can change it in Settings.`);
+        const invalid = settings.invalidTimeZone(projectPath);
+        if (invalid) log(`The time zone "${invalid}" in Settings is not valid. The site will use the time zone of the server. Choose one in Settings.`);
+    }
+
     // sameServer: the stored fingerprint / port belong to this host, port and user
     start(projectId, projectPath, target, auth, sameServer = true) {
         const job = { id: crypto.randomBytes(4).toString('hex'), status: 'running', log: [], url: '' };
@@ -115,7 +124,7 @@ class StudioPublish {
                 }, this.deadlineMs);
             });
             try {
-                const work = Promise.resolve().then(() => impl({ target, auth, projectPath, projectId, log, signal: controller.signal }));
+                const work = Promise.resolve().then(() => this.prepareTimeZone(projectPath, log)).then(() => impl({ target, auth, projectPath, projectId, log, signal: controller.signal }));
                 work.catch(() => { }); // a late failure after the deadline is ignored
                 const result = await Promise.race([work, deadline]);
                 job.url = String((result && result.url) || '');

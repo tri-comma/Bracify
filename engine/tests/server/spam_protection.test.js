@@ -672,7 +672,7 @@ test('#124 reserved names: dotted and bracketed children of data-t-* fields are 
         for (const id of ['r1', 'r2']) {
             const rec = (await db.find('contacts', { id }))[0];
             assert.ok(rec, id);
-            assert.deepStrictEqual(Object.keys(rec).filter(k => k !== 'created_at' && k !== 'updated_at').sort(), ['id', 'name'], JSON.stringify(rec));
+            assert.deepStrictEqual(Object.keys(rec).filter(k => k !== '_created_at' && k !== '_updated_at').sort(), ['id', 'name'], JSON.stringify(rec));
         }
     });
 });
@@ -725,7 +725,7 @@ test('#124 stripped on public writes: the stored record never has data-t-hp / da
         for (const id of ['c1', 'c2']) {
             const rec = (await db.find('contacts', { id }))[0];
             assert.ok(rec, id);
-            assert.deepStrictEqual(Object.keys(rec).filter(k => k !== 'created_at' && k !== 'updated_at').sort(), ['id', 'name'], JSON.stringify(rec));
+            assert.deepStrictEqual(Object.keys(rec).filter(k => k !== '_created_at' && k !== '_updated_at').sort(), ['id', 'name'], JSON.stringify(rec));
         }
         await db.save('pubput', 'p1', { v: 'old' });
         accepted(await formWrite(base, 'pubput', '?_method=PUT&id=p1', { v: 'new', 'data-t-hp': '', 'data-t-ts': tok }));

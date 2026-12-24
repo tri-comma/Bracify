@@ -135,6 +135,8 @@ class EngineServer {
         // The input waiting on a confirmation page (#121); confirmNow is a test seam like flashNow
         this.confirm = createConfirmStore({ now: options.confirmNow });
         this.confirmWarned = new Set();
+        // The time of the created / updated times, _sys.now and _sys.today (#122); options.now is a test seam like flashNow
+        this.now = () => new Date(typeof options.now === 'function' ? options.now() : Date.now());
         // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
         this.notifier = createNotifier({ logger: this.logger, transport: options.mailTransport, fetchImpl: options.webhookFetch });
         this.protectionStatsCache = null;
@@ -601,12 +603,14 @@ class EngineServer {
                         // A password was never kept: its `required` cannot be met any more
                         const never = new Set(entry.never);
                         if ((checked.errors || []).some(e => !never.has(String(e.field).split(/[.[]/)[0]))) return backToConfirm(400, 'internal');
-                        const record = checked.errors ? pending : checked.body;
+                        let record = checked.errors ? pending : checked.body;
                         const notifyPlan = await this.notifyPlan(entity, req, entry.inputPage);
-                        if (notifyPlan) record.received_at = new Date().toISOString();
+                        const now = this.now().toISOString(); // the time of this save, not of the input (#122)
+                        if (notifyPlan) record.received_at = now;
                         const recordId = ownId(record);
                         if (badId(recordId)) return backToConfirm(400, 'badId');
                         if (recordId !== undefined && recordId !== '' && await db.exists(entity, recordId)) return backToConfirm(409, 'duplicateId');
+                        record = Bracify.stampCreate(record, now);
                         const savedId = await db.save(entity, null, record);
                         saved = true;
                         this.logger(`[Confirm] ${entity}: saved`);
@@ -696,11 +700,15 @@ class EngineServer {
                         }
                         // A create to an entity with a data-t-notify form records the time it was received (server time, #108)
                         const notifyPlan = await this.notifyPlan(entity, req);
-                        if (notifyPlan) unflattenedBody.received_at = new Date().toISOString();
+                        const now = this.now().toISOString();
+                        if (notifyPlan) unflattenedBody.received_at = now;
                         // The files go to their ids only now that nothing can refuse the send any more; a failed save removes them again
                         for (const s of await storeFiles(prepared.send, publicWrite ? 'admin' : 'public')) schemaScanner.setPath(unflattenedBody, s.field, s.value);
+                        unflattenedBody = Bracify.stampCreate(unflattenedBody, now); // _created_at / _updated_at (#122)
                         const savedId = await db.save(entity, null, unflattenedBody);
                         committed = true;
+                        // A project registered in Studio gets this computer's time zone, unless it has one (#122)
+                        if (this.manageProjects && entity === 'projects' && typeof unflattenedBody.path === 'string' && unflattenedBody.path) settings.ensureTimeZone(path.resolve(unflattenedBody.path));
                         if (capToCheck) this.getProtectionStats().nearCap(entity, capToCheck.count + 1, capToCheck.cap);
                         res.redirect(redirect);
                         // Only now, after the answer: a notification never delays or breaks the save (#108)
@@ -719,7 +727,7 @@ class EngineServer {
                         if (typeof marker === 'string') {
                             for (const raw of marker.split(',')) {
                                 const n = raw.trim();
-                                if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
+                                if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !Bracify.isRecordMeta(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
                             }
                         }
                         // A file field is never rewritten from the list: without a new file the stored one stays (#107)
@@ -729,11 +737,12 @@ class EngineServer {
                         const checked = await validateWrite(unflattenedBody, { listed });
                         const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
                         if (problems.length) return await refuseValidation(problems);
-                        const existing = (await db.find(entity, { id: updateId }))[0] || {};
+                        const found = (await db.find(entity, { id: updateId }))[0];
+                        const existing = found || {};
                         // As for POST: a visitor may update that record, but not make it or give an empty one its first field (#149)
-                        if (publicWrite && updateId === '__default__' && Object.keys(existing).every(k => k === 'id')) return await refuse(400, 'badId');
+                        if (publicWrite && updateId === '__default__' && Object.keys(existing).every(k => k === 'id' || Bracify.RECORD_META.includes(k))) return await refuse(400, 'badId');
                         if (single) delete checked.body.id;
-                        const merged = this.deepMerge(existing, checked.body);
+                        const merged = this.deepMerge(structuredClone(existing), checked.body); // a clone: `existing` is compared with the result
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
                         for (const n of listed) {
                             if (schemaScanner.getPath(checked.body, n) !== undefined || (checked.removed || []).includes(n)) continue;
@@ -743,7 +752,11 @@ class EngineServer {
                         }
                         const stored = await storeFiles(prepared.send, publicWrite ? 'admin' : 'public');
                         for (const s of stored) schemaScanner.setPath(merged, s.field, s.value);
-                        await db.save(entity, updateId, merged);
+                        // An update that changes nothing is not saved, so neither its time nor the state of the data file changes (#122)
+                        if (!found || !Bracify.sameContent(existing, merged)) {
+                            const now = this.now().toISOString();
+                            await db.save(entity, updateId, found ? Bracify.stampUpdate(existing, merged, now) : Bracify.stampCreate(merged, now));
+                        }
                         committed = true;
                         // The files this update replaced go away (only those of this entity and field that no record refers to any more)
                         if (stored.length) {
@@ -756,7 +769,7 @@ class EngineServer {
                     case 'DELETE': {
                         // Refuse an unfiltered delete (it would wipe the whole entity); pagination/sort params are not filters.
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
-                        const deleteFilters = Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k)));
+                        const deleteFilters = Bracify.expandDateFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k))), limits.timeZone);
                         if (Object.keys(deleteFilters).length === 0) return await refuse(400, 'deleteNoFilter');
                         // The files of the records that go away (#107)
                         // (candidates only from the declared file fields; deleted after the DB operation, and only what no record refers to)
@@ -802,7 +815,8 @@ class EngineServer {
         this.unflatten = (data) => {
             const result = {};
             const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-            for (const [key, value] of Object.entries(data)) {
+            // The created / updated times are never taken from what is sent, at any depth (#122)
+            for (const [key, value] of Object.entries(Bracify.stripRecordMeta(data))) {
                 // Engine-written fields (and any dotted / bracketed child of them) are never part of a record
                 if (RESERVED_FIELDS.includes(key.split(/[.\[]/)[0])) continue;
                 const parts = key.split('.');
@@ -960,11 +974,19 @@ class EngineServer {
                     }
 
                     // Prepare Data
+                    const { timeZone } = settings.effective(this.currentProjectPath);
+                    const { now, ...day } = Bracify.sysTime(this.now(), timeZone);
                     const _sysData = {
                         query: buildSysQuery(req),
                         params: req.params,
-                        user: { role: user ? user.role : '' }
+                        user: { role: user ? user.role : '' },
+                        ...day // today and __timeZone (#122)
                     };
+                    // Part of the page state only when the page reads it: it changes every time, and so would the ETag of every page
+                    Object.defineProperty(_sysData, 'now', {
+                        configurable: true, enumerable: false,
+                        get() { Object.defineProperty(this, 'now', { value: now, enumerable: true }); return now; }
+                    });
                     if (flashEntry) {
                         // _sys.errors: nested objects (meta.isbn -> { meta: { isbn } }), present only when there is an error.
                         // _sys.__flash: the values for the forms (the engine fills them, templates cannot read the key).
@@ -1014,6 +1036,7 @@ class EngineServer {
                             // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
                             maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
                             hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!user || this.dev }),
+                            timeZone,
                             feeds: this.feeds(),
                             logger: this.logger
                         });
@@ -1488,7 +1511,7 @@ class EngineServer {
     keepFlash(req, entity, kind, target, errors, ctx) {
         const values = Object.create(null);
         let count = 0;
-        for (const [name, value] of Object.entries(req.body || {})) {
+        for (const [name, value] of Object.entries(Bracify.stripRecordMeta(req.body || {}))) {
             const parts = name.split(/[.[]/);
             if (!ctx.known || parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p)) || ctx.never.has(parts[0])) continue;
             values[name] = value;
@@ -1516,7 +1539,7 @@ class EngineServer {
         const values = structuredClone(converted);
         for (const name of ctx.never) schemaScanner.deletePath(values, name);
         const raw = Object.create(null);
-        for (const [name, value] of Object.entries(req.body || {})) {
+        for (const [name, value] of Object.entries(Bracify.stripRecordMeta(req.body || {}))) {
             const parts = name.split(/[.[]/);
             if (parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p)) || ctx.never.has(parts[0])) continue;
             raw[name] = value;

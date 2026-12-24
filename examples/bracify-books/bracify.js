@@ -117,6 +117,179 @@ const factory = function () {
         return NO_RELATION;
     }
 
+    // --- Fields Bracify adds to every saved record (#122, docs/ja/data-api.md "作成日時と更新日時") ---
+    // RECORD_META: never taken from what is sent, never a schema field. DATE_META: those of them that hold a time; their
+    // conditions take a date in the site's time zone.
+    const RECORD_META = ['_created_at', '_updated_at'];
+    const DATE_META = ['_created_at', '_updated_at'];
+
+    // Whether a field name is, or passes through, one of them (a._created_at, meta[_created_at], _Created_At ...)
+    function isRecordMeta(name) {
+        return String(name).split(/[.[\]]/).some(p => RECORD_META.includes(p.trim().toLowerCase()));
+    }
+
+    // A copy of sent data without them at any depth. An object that only held them goes away with its key (left empty, it
+    // would replace a stored value or hide a data source); an item of a list stays as {} to keep the positions.
+    function stripRecordMeta(value) {
+        if (Array.isArray(value)) return value.map(stripRecordMeta);
+        if (!value || typeof value !== 'object') return value;
+        const out = [];
+        for (const [k, v] of Object.entries(value)) {
+            if (k === '__proto__' || isRecordMeta(k)) continue;
+            const copy = stripRecordMeta(v);
+            const emptied = copy && typeof copy === 'object' && !Array.isArray(copy) && !Object.keys(copy).length && Object.keys(v).length;
+            if (!emptied) out.push([k, copy]);
+        }
+        return Object.fromEntries(out);
+    }
+
+    // Whether two records hold the same content: only the record's own id and RECORD_META are left out (a nested id counts),
+    // the order of keys does not matter, the order of lists and the types do
+    function sameContent(a, b) {
+        const text = (v, top) => {
+            if (Array.isArray(v)) return '[' + v.map(x => text(x)).join(',') + ']';
+            if (v && typeof v === 'object') {
+                const keys = Object.keys(v).filter(k => v[k] !== undefined && !(top && (k === 'id' || RECORD_META.includes(k))));
+                return '{' + keys.sort().map(k => JSON.stringify(k) + ':' + text(v[k])).join(',') + '}';
+            }
+            return v === undefined ? 'null' : JSON.stringify(v);
+        };
+        return text(a, true) === text(b, true);
+    }
+
+    // now: an ISO string, one per write
+    function stampCreate(record, now) {
+        return { ...record, _created_at: now, _updated_at: now };
+    }
+    // A record without a created time does not get one (the real time is not known)
+    function stampUpdate(existing, merged, now) {
+        const out = { ...merged, _updated_at: now };
+        if (existing && Object.prototype.hasOwnProperty.call(existing, '_created_at')) out._created_at = existing._created_at;
+        else delete out._created_at;
+        return out;
+    }
+
+    // --- Dates and the site's time zone (#122) ---
+    // A "wall time" below is the date and time a clock shows, kept as the milliseconds of the same digits in UTC.
+    const zoneFormats = new Map();
+    // The formatter of a time zone. An unknown name (an old browser, for example) is that of the runtime, with one warning.
+    function zoneFormat(timeZone) {
+        const key = timeZone || '';
+        if (!zoneFormats.has(key)) {
+            const make = (tz) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+            let format;
+            try { format = make(timeZone || undefined); } catch (e) {
+                console.warn(`[Bracify] Unknown time zone "${timeZone}": the time zone of this device is used.`);
+                format = make(undefined);
+            }
+            zoneFormats.set(key, format);
+        }
+        return zoneFormats.get(key);
+    }
+
+    // Date.UTC, but years 0 to 99 are not 1900 to 1999
+    function utcTime(y, mo, d, h = 0, mi = 0, s = 0, ms = 0) {
+        const date = new Date(0);
+        date.setUTCFullYear(y, mo - 1, d);
+        return date.setUTCHours(h, mi, s, ms);
+    }
+
+    function wallTime(time, timeZone) {
+        const seconds = Math.floor(time / 1000) * 1000;
+        const p = {};
+        for (const { type, value } of zoneFormat(timeZone).formatToParts(new Date(seconds))) p[type] = Number(value);
+        return utcTime(p.year, p.month, p.day, p.hour % 24, p.minute, p.second) + (time - seconds);
+    }
+
+    // The moment of a wall time in the time zone: the earlier one when the clock shows it twice, and the moment after the
+    // change when a daylight saving change skips it
+    function timeOfWall(wall, timeZone) {
+        const candidates = [-86400000, 86400000].map(d => wall - (wallTime(wall + d, timeZone) - (wall + d)));
+        const real = candidates.filter(t => wallTime(t, timeZone) === wall);
+        return real.length ? Math.min(...real) : Math.max(...candidates);
+    }
+
+    // The values of _sys for one render: { now, today, __timeZone }. __timeZone is internal (a template cannot read it).
+    function sysTime(date, timeZone) {
+        return {
+            now: date.toISOString(),
+            today: new Date(wallTime(date.getTime(), timeZone)).toISOString().slice(0, 10),
+            __timeZone: zoneFormat(timeZone).resolvedOptions().timeZone
+        };
+    }
+    const timeZoneOf = (data) => (data && data._sys && data._sys.__timeZone) || undefined;
+
+    const YEAR_MONTH = /^(\d{4})(?:-(\d{2}))?$/;
+    const DATE_TIME = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?)?$/;
+    // A date text that ends with a time zone or an offset. An offset counts only after a time ("12-11-2026" has none).
+    const HAS_ZONE = /(?:(?:\d|\s|[AP]M)(?:Z|UTC?|GMT|[ECMP][SD]T)|(?:GMT|UTC?)\s*[+-]\d{1,2}(?::?\d{2})?|\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M)?\s*[+-]\d{2}(?::?\d{2})?)\s*(?:\([^)]*\))?$/i;
+
+    // The wall time that the date pipe shows, or null when the value is not a date. A value with an offset (or a number) is
+    // a moment, shown in the time zone; a value without one is shown as it is written.
+    function shownTime(value, timeZone) {
+        const text = typeof value === 'string' ? value.trim() : null;
+        const m = text !== null && (YEAR_MONTH.exec(text) || DATE_TIME.exec(text));
+        if (m) {
+            const [y, mo = 1, d = 1, h = 0, mi = 0, s = 0] = m.slice(1).map(x => x === undefined ? undefined : Number(x));
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 24 || mi > 59 || s > 59) return null;
+            return utcTime(y, mo, d, h, mi, s);
+        }
+        const date = new Date(text === null ? value : text);
+        if (isNaN(date.getTime())) return null;
+        if (timeZone && (text === null || HAS_ZONE.test(text))) return wallTime(date.getTime(), timeZone);
+        return utcTime(date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds());
+    }
+
+    // A comparison of a DATE_META field as text comparisons with UTC times: dateCondition('lte', '2026-12-11', 'Asia/Tokyo')
+    // -> [['lt', '2026-12-11T15:00:00.000Z'], ['gte', NO_TIME]]. A date, month or year is that whole period in the time zone.
+    // :lt and :lte get a lower bound, so that a record with an empty time never matches.
+    const NO_TIME = '0000-01-01T00:00:00.000Z';
+    function dateCondition(op, value, timeZone) {
+        const text = String(value).trim();
+        if (text === '') return [[op, value]];
+        const floor = op === 'lt' || op === 'lte' ? [['gte', NO_TIME]] : [];
+        // Years outside 0000 to 9999 have another text form, which would not compare
+        const iso = (time) => new Date(Math.min(Math.max(time, utcTime(0, 1, 1)), utcTime(9999, 12, 31, 23, 59, 59, 999))).toISOString();
+        const isDate = (y, mo, d) => mo >= 1 && mo <= 12 && d >= 1 && new Date(utcTime(y, mo, d)).getUTCDate() === d;
+        let m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(text);
+        if (m) {
+            const y = Number(m[1]), mo = Number(m[2] || 1), d = Number(m[3] || 1);
+            if (!isDate(y, mo, d)) return [[op, value], ...floor];
+            const wall = op === 'gte' || op === 'lt' ? utcTime(y, mo, d)
+                : m[3] ? utcTime(y, mo, d + 1) : m[2] ? utcTime(y, mo + 1, 1) : utcTime(y + 1, 1, 1);
+            return [[op === 'gte' || op === 'gt' ? 'gte' : 'lt', iso(timeOfWall(wall, timeZone))], ...floor];
+        }
+        m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*(?:(Z)|([+-])(\d{2})(?::?(\d{2}))?)?$/i.exec(text);
+        if (m) {
+            const [y, mo, d, h, mi, s] = m.slice(1, 7).map(x => Number(x || 0));
+            if (!isDate(y, mo, d) || h > 24 || mi > 59 || s > 59) return [[op, value], ...floor];
+            const wall = utcTime(y, mo, d, h, mi, s, Number(((m[7] || '') + '000').slice(0, 3)));
+            const offset = m[9] ? (m[9] === '-' ? -1 : 1) * (Number(m[10]) * 60 + Number(m[11] || 0)) * 60000 : 0;
+            return [[op, iso(m[8] || m[9] ? wall - offset : timeOfWall(wall, timeZone))], ...floor];
+        }
+        return [[op, value], ...floor];
+    }
+
+    // Data API filters with the comparisons of DATE_META fields replaced as above. Two conditions that become the same key
+    // keep the narrower one. Empty values and unresolved placeholders are left alone (they are ignored later).
+    function expandDateFilters(filters, timeZone) {
+        const out = {};
+        const ignored = (v) => v === undefined || v === null || v === '' || (String(v).includes('{') && String(v).includes('}'));
+        const put = (key, op, value) => {
+            const narrower = ignored(out[key]) || (op === 'gt' || op === 'gte' ? value > out[key] : value < out[key]);
+            if (narrower) out[key] = value;
+        };
+        for (const [key, raw] of Object.entries(filters || {})) {
+            const m = /^(.*):(gt|gte|lt|lte)$/.exec(key);
+            if (!m || !DATE_META.includes(m[1]) || ignored(raw)) {
+                if (!(key in out) || !ignored(raw)) Object.defineProperty(out, key, { value: raw, enumerable: true, writable: true, configurable: true });
+                continue;
+            }
+            for (const [op, v] of dateCondition(m[2], String(raw), timeZone)) put(`${m[1]}:${op}`, op, v);
+        }
+        return out;
+    }
+
     function getNestedValue(data, path, noExpand = false, noRelation = false) {
         if (!path) return undefined;
         let isNegative = false;
@@ -143,16 +316,16 @@ const factory = function () {
             if (value === undefined || value === null) break;
 
             // Security: Prevent accessing prototype properties
-            // __flash (#120) is the internal carrier of the restored form values: a template can never read it
-            if (key === '__proto__' || key === 'constructor' || key === 'prototype' || key === '__flash') {
+            // __flash (#120, the restored form values) and __timeZone (#122) are internal: a template can never read them
+            if (key === '__proto__' || key === 'constructor' || key === 'prototype' || key === '__flash' || key === '__timeZone') {
                 value = undefined;
                 break;
             }
 
             // Handle automatic expansion of single-item arrays for traversal
-            // Skip if key starts with '_' (meta properties like _length) or is a number index
+            // Skip if key starts with '_' (meta properties like _length, but not the record fields _created_at ...) or is a number index
             const isNumericKey = !isNaN(parseInt(key));
-            if (Array.isArray(value) && !key.startsWith('_') && !isNumericKey && !['map', 'filter', 'forEach', 'reduce', 'slice'].includes(key)) {
+            if (Array.isArray(value) && (!key.startsWith('_') || RECORD_META.includes(key)) && !isNumericKey && !['map', 'filter', 'forEach', 'reduce', 'slice'].includes(key)) {
                 if (value.length === 1) {
                     value = value[0];
                 } else if (value.length > 1) {
@@ -185,18 +358,20 @@ const factory = function () {
     }
 
     const pipes = {
-        date: (value, format) => {
+        // timeZone: the site's (#122), given by resolveValue; the runtime's without one
+        date: (value, format, timeZone) => {
             if (!value) return '';
-            const date = new Date(value);
-            if (isNaN(date.getTime())) return value;
+            const shown = shownTime(value, timeZone);
+            if (shown === null) return value;
+            const date = new Date(shown);
             let str = format || 'yyyy/mm/dd';
             const map = {
-                yyyy: date.getFullYear(),
-                mm: ('0' + (date.getMonth() + 1)).slice(-2),
-                dd: ('0' + date.getDate()).slice(-2),
-                HH: ('0' + date.getHours()).slice(-2),
-                MM: ('0' + date.getMinutes()).slice(-2),
-                SS: ('0' + date.getSeconds()).slice(-2)
+                yyyy: date.getUTCFullYear(),
+                mm: ('0' + (date.getUTCMonth() + 1)).slice(-2),
+                dd: ('0' + date.getUTCDate()).slice(-2),
+                HH: ('0' + date.getUTCHours()).slice(-2),
+                MM: ('0' + date.getUTCMinutes()).slice(-2),
+                SS: ('0' + date.getUTCSeconds()).slice(-2)
             };
             for (const key in map) str = str.replace(key, map[key]);
             return str;
@@ -474,7 +649,7 @@ const factory = function () {
                         val = '';
                         continue;
                     }
-                    val = pipes[name](val, ...args);
+                    val = name === 'date' ? pipes.date(val, args[0], timeZoneOf(data)) : pipes[name](val, ...args);
                 }
             }
             // If the final value is still an array (and no pipe was used), treat it as undefined
@@ -573,8 +748,12 @@ const factory = function () {
             }
             return true;
         } else {
+            const isDate = operator !== '=' && DATE_META.includes(key.split('.').pop());
             for (const target of targetValues) {
-                if (compareValues(dataVal, target, operator)) return true;
+                // The created / updated time is compared with a date in the site's time zone (#122)
+                if (isDate) {
+                    if (dateCondition(operator.slice(1, -1), target, timeZoneOf(data)).every(([op, v]) => compareValues(dataVal, v, `:${op}=`))) return true;
+                } else if (compareValues(dataVal, target, operator)) return true;
             }
             return false;
         }
@@ -617,14 +796,34 @@ const factory = function () {
         return result;
     }
 
+    // One `key:op=value` condition of filterLocalData, with the rules of the SQLite driver (buildFilter in sqlite.cjs):
+    // numbers when the value is a number, else text; a missing or null field matches only :ne
+    function matchOperator(item, key, op, val) {
+        const has = item && typeof item === 'object' && Object.prototype.hasOwnProperty.call(item, key);
+        const field = has ? item[key] : undefined;
+        if (field === undefined || field === null) return op === 'ne';
+        const text = typeof field === 'object' ? JSON.stringify(field) : String(field);
+        if (op === 'ne') return text !== val;
+        let a = text, b = val;
+        if (val.trim() !== '' && isFinite(Number(val))) {
+            // Every id is compared as a number (one that does not start with a number is 0); other fields only when they look like one
+            if (key !== 'id' && typeof field !== 'number' && !(typeof field === 'string' && /^ *[-0-9.]/.test(field))) return false;
+            const m = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i.exec(text);
+            a = m ? Number(m[0]) : 0;
+            b = Number(val);
+        }
+        return op === 'gt' ? a > b : op === 'gte' ? a >= b : op === 'lt' ? a < b : a <= b;
+    }
+
     // hydrated: `data` is the current page's server-rendered embed (true while the current page came with a server-rendered embed): rows that are already
     // filtered, sliced and projected and carry their _total are returned as is, otherwise an `_offset` would be applied twice.
-    function filterLocalData(data, href, hydrated) {
+    // options.timeZone: the site's time zone, for the date conditions of _created_at / _updated_at (#122)
+    function filterLocalData(data, href, hydrated, options = {}) {
         if (hydrated && data && typeof data === 'object' && typeof data._total === 'number') return data;
         if (!Array.isArray(data) || !href || !href.includes('?')) return data;
         try {
             const url = new URL(href, 'http://localhost');
-            const params = Object.fromEntries(url.searchParams);
+            const params = expandDateFilters(Object.fromEntries(url.searchParams), options.timeZone);
             let result = [...data];
             let limit = null;
             let offset = 0;
@@ -645,14 +844,23 @@ const factory = function () {
                 else if (key === '_sort') sort = val;
                 else if (key === '_order') order = val.toLowerCase();
                 else if (key === '_fields') fields = val.split(',').map(f => f.trim()).filter(Boolean);
-                else if (!key.startsWith('_')) {
-                    // Exact match only for data fields
-                    result = result.filter(item => String(item[key]) === String(val));
+                else {
+                    const m = /^(.+):(ne|gt|gte|lt|lte)$/.exec(key);
+                    const name = m ? m[1] : key;
+                    if (name.startsWith('_') && !RECORD_META.includes(name)) continue;
+                    if (m) result = result.filter(item => matchOperator(item, name, m[2], String(val)));
+                    else result = result.filter(item => String(item[key]) === String(val));
                 }
             }
 
             // Sort
-            if (sort) {
+            if (RECORD_META.includes(sort)) {
+                // Records without the time last in both directions, equal times in the saved order (as the SQLite driver does)
+                const dir = order === 'desc' ? -1 : 1;
+                const keyed = result.map((item, i) => ({ item, i, text: item[sort] === undefined || item[sort] === null ? '' : String(item[sort]) }));
+                keyed.sort((a, b) => ((a.text === '') - (b.text === '')) || dir * (a.text < b.text ? -1 : a.text > b.text ? 1 : a.i - b.i));
+                result = keyed.map(k => k.item);
+            } else if (sort) {
                 result.sort((a, b) => {
                     let va = a[sort];
                     let vb = b[sort];
@@ -740,6 +948,8 @@ const factory = function () {
         const validHrefPattern = /^\/?_sys\/data\/([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
         if (!validHrefPattern.test(href)) return null;
 
+        const inZone = { timeZone: timeZoneOf(typeof window !== 'undefined' ? window : null) };
+
         // Normalize path for File System lookup (remove leading slash)
         const cleanPath = href.split('?')[0].replace(/^\//, '');
         // In browser, check window.__BRACIFY_DATA__
@@ -753,7 +963,7 @@ const factory = function () {
                     const content = await readFileContent(h);
                     if (content) {
                         const data = JSON.parse(content);
-                        return filterLocalData(data, href);
+                        return filterLocalData(data, href, false, inZone);
                     }
                 }
             } catch (e) { }
@@ -762,15 +972,15 @@ const factory = function () {
         // 2. Try global data (Hydration / Mock / SSR)
         const entityName = cleanPath.split('/').pop().replace(/\.json$/i, '');
         const hydrated = typeof window !== 'undefined' && (window.__BRACIFY_SSR_DATA__ !== undefined ? window.__BRACIFY_SSR_DATA__ === true : window.__BRACIFY_SSR__ === true);
-        if (globalData[name]) return filterLocalData(globalData[name], href, hydrated);
-        if (globalData[entityName]) return filterLocalData(globalData[entityName], href, hydrated);
+        if (globalData[name]) return filterLocalData(globalData[name], href, hydrated, inZone);
+        if (globalData[entityName]) return filterLocalData(globalData[entityName], href, hydrated, inZone);
 
         // 3. Try fetch (Production / Standard HTTP)
         // Skip fetch on file:// protocol as it triggers CORS errors for local files
         if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
             try {
                 const res = await fetch(href);
-                if (res.ok) return filterLocalData(await res.json(), href);
+                if (res.ok) return filterLocalData(await res.json(), href, false, inZone);
             } catch (e) { }
         }
 
@@ -778,8 +988,8 @@ const factory = function () {
         return new Promise((resolve) => {
             const jsHref = href.split('?')[0].replace(/\.json$/i, '.js');
             // Check again if data appeared (script might have been in HTML)
-            if (globalData[name]) return resolve(filterLocalData(globalData[name], href, hydrated));
-            if (globalData[entityName]) return resolve(filterLocalData(globalData[entityName], href, hydrated));
+            if (globalData[name]) return resolve(filterLocalData(globalData[name], href, hydrated, inZone));
+            if (globalData[entityName]) return resolve(filterLocalData(globalData[entityName], href, hydrated, inZone));
 
             // Hook for both names
             const resolveHandler = () => {
@@ -787,7 +997,7 @@ const factory = function () {
                 if (data) {
                     delete pendingLoads[name];
                     delete pendingLoads[entityName];
-                    resolve(filterLocalData(data, href));
+                    resolve(filterLocalData(data, href, false, inZone));
                     return true;
                 }
                 return false;
@@ -1149,7 +1359,11 @@ const factory = function () {
                     if (Array.isArray(val) && val.length === 1) val = val[0];
                     this.log(`[Engine] Scope: ${scopeKey} -> Object(${Object.keys(val || {}).join(',')})`);
                     data = { ...data, [scopeKey]: val };
-                    if (typeof val === 'object' && val !== null && !Array.isArray(val)) data = { ...data, ...val };
+                    // The keys may come from a visitor (a saved field, a URL parameter): none may stand for _sys or for a
+                    // created / updated time of another record (#122)
+                    if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
+                        data = { ...data, ...Object.fromEntries(Object.entries(val).filter(([k]) => k !== '_sys' && !k.startsWith('_sys.') && !(k.includes('.') && isRecordMeta(k)))) };
+                    }
                 }
                 if (localConfig.stripAttributes) element.removeAttribute('data-t-scope');
             }
@@ -1203,7 +1417,7 @@ const factory = function () {
                         const skip = new Set(['id', 'data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-hp', 'data-t-ts', '_method']);
                         const consider = (c) => {
                             const n = c.getAttribute('name');
-                            if (!n || skip.has(n) || seen.has(n) || c.hasAttribute('disabled')) return;
+                            if (!n || skip.has(n) || isRecordMeta(n) || seen.has(n) || c.hasAttribute('disabled')) return;
                             // Only names the server accepts (the marker is comma-separated; the server drops anything else)
                             if (!/^[A-Za-z0-9_.-]+$/.test(n) || n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) return;
                             if (c.tagName === 'INPUT' && ['submit', 'button', 'reset', 'image', 'file'].includes((c.getAttribute('type') || '').toLowerCase())) return;
@@ -1306,6 +1520,7 @@ const factory = function () {
 
     return {
         Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
+        RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
@@ -1336,11 +1551,39 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
     };
 
+    // Fills _sys.now / _sys.today / _sys.__timeZone (#122): the values the server rendered the page with, else (local mode, a
+    // static build) those of this device's clock in the site's time zone. That one is read from the settings of the opened
+    // folder; without it, the browser's is used.
+    const TIME_KEYS = ['now', 'today', '__timeZone'];
+    let deviceTime = false; // the values are this device's: worked out again for every render
+    async function ensureSysTime() {
+        const sys = window._sys || (window._sys = { query: {}, params: {} });
+        const complete = (s) => !!(s && s.today && s.__timeZone);
+        if (deviceTime) for (const k of TIME_KEYS) delete sys[k];
+        if (!complete(sys)) {
+            const st = BracifyLib.parseSsrState(document);
+            if (st && complete(st.sys)) for (const k of TIME_KEYS) { if (st.sys[k]) sys[k] = st.sys[k]; }
+        }
+        deviceTime = !complete(sys);
+        if (deviceTime) {
+            let timeZone;
+            if (BracifyLib.rootHandle) {
+                try {
+                    const h = await BracifyLib.resolvePathHandle(BracifyLib.rootHandle, '_sys/settings.json');
+                    const saved = JSON.parse(await BracifyLib.readFileContent(h));
+                    if (saved && typeof saved.timeZone === 'string') timeZone = saved.timeZone;
+                } catch (e) { /* no settings, or not readable */ }
+            }
+            Object.assign(sys, BracifyLib.sysTime(new Date(), timeZone));
+        } else if (!sys.now) sys.now = new Date().toISOString();
+    }
+
     async function initializeBracify(initOptions = {}) {
         // navigate() re-creates every script of the swapped-in body itself (hydrateScripts); the initial load only
         // re-creates the scripts the engine inserted (includes/slots), since the page's own ones already ran at parse.
         const { skipScriptHydration, ...processOptions } = initOptions;
         const existingScripts = skipScriptHydration ? null : new Set(document.querySelectorAll('body script'));
+        await ensureSysTime();
         const data = await BracifyLib.preloadSources();
         const options = {
             includeResolver: async (path) => {
@@ -1757,6 +2000,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             // The confirmation page's input (#121) is server-only too: it belongs to the page the server just rendered
             if (fresh.form) window._sys.form = fresh.form; else delete window._sys.form;
             if (fresh.formLabel) window._sys.formLabel = fresh.formLabel; else delete window._sys.formLabel;
+            // The time too (#122): without a server value, ensureSysTime works it out again
+            for (const k of TIME_KEYS) { if (fresh[k]) window._sys[k] = fresh[k]; else delete window._sys[k]; }
+            deviceTime = false;
         } catch (e) { }
 
         window.scrollTo(0, 0);

@@ -29,6 +29,17 @@
             <form data-t-scope="settings" method="POST" action="/_sys/studio/settings?project={?project}"
                 data-t-redirect="/settings.html?project={?project}&saved=1">
                 <div class="form-group">
+                    <label>Time zone <span style="color: var(--text-muted); font-weight: normal;">(timeZone)</span></label>
+                    <select name="timeZone">
+                        <option value="">Not set (this computer: {settings.defaults.timeZone})</option>
+                        <option data-t-list="settings.timeZones" value="{settings.timeZones.value}">{settings.timeZones.label}</option>
+                    </select>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        Dates and times on the site, and "today", use this time zone. Currently in effect: {settings.effective.timeZone}.
+                    </p>
+                </div>
+
+                <div class="form-group">
                     <label>Max _limit <span style="color: var(--text-muted); font-weight: normal;">(maxLimit)</span></label>
                     <input type="number" name="maxLimit" min="0" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
