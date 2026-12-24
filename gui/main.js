@@ -95,6 +95,12 @@ ipcMain.handle('start-system-server', async (event, port, projectPath) => {
             await systemServer.setCurrentProjectPath(projectPath);
         }
 
+        // Folder dialog for the static export (#147): the chosen folder, or null when cancelled
+        systemServer.setChooseFolderHandler(async () => {
+            const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
+            return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+        });
+
         // Set Open Project Handler for Server (keep for dynamic change while running)
         systemServer.setOpenProjectHandler(async (req, res) => {
             let pPath = req.body && req.body.path;
