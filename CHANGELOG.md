@@ -63,6 +63,25 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - `404.html` and `500.html` at the top of a project are now error pages (#127). If you already have such a file, it is
   shown for missing pages or internal errors, and opening `/404.html` directly answers 404 instead of 200. Without a
   `404.html`, a missing page shows `Not Found` instead of `Cannot GET /...` (other methods too).
+- Files and folders starting with `.` are not public anywhere: the server answers 404 (`.html` files too), and static
+  exports (the Studio export and the CLI build) no longer write them out. The only exception is `.well-known` at the top
+  of the project, which the server and publishing from Studio now deliver too. The server no longer delivers the
+  `mock-data.json` at the top either.
+  - If you have published a static export made with an earlier version: check the published site and the export folder for
+    files such as `.env` or `.git`. If there are any, delete them, and change the passwords and keys written in them.
+  - If you relied on the export for `.htaccess` or `.nojekyll`: put the file into the export folder yourself. The Studio
+    export keeps the ones already there.
+- The values of password fields (`type="password"` in a form) are handed only to pages with
+  `<meta name="bracify-access" content="admin">`, in the Studio preview too. Before, only entities with `data-t-notify`
+  were protected (for those they are still not handed to any page).
+  - If an admin page shows or edits passwords: write the `<meta>` in the page or its layout. Elsewhere the input is empty,
+    and saving it empty keeps the current password (with JSON, send `null` to remove it).
+  - If a `data-t-source` has a condition on a password field (`?email={?email}&password={?password}`): it works only as an
+    exact match when the other conditions leave exactly one record, and 10 wrong values within 15 minutes stop it for that
+    client. Otherwise there are no records. `_sort` by a password field is ignored.
+  - If you have published a site or a static export that loads such data: publish or export it again. The passwords may
+    have been in the page source, so have them changed.
+  - When the forms of the project cannot be read (a locked file, for example), a static export stops and says why.
 
 #### Features
 
@@ -166,6 +185,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   of file (#127).
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
+- Security: password fields with a name such as `user[password]`, or placed outside the form with `form="..."`, are
+  recognized everywhere: in pages, notification mail, the webhook and the input kept after an input error. For entities
+  with `data-t-notify`, file fields not handed to a page cannot be used in its conditions or sorting either.
+- Security: password inputs are never filled from the URL, and a path in `data-t-include` that comes from a `{ }` value
+  cannot load names starting with `.`.
+- An update form with a password input that was shown empty no longer erases the stored password.
+- Data containing `$` followed by certain characters no longer breaks the page.
 
 ### 日本語
 
@@ -217,6 +243,24 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - プロジェクト直下の `404.html` と `500.html` が、エラーページになります（#127）。すでに同じ名前のファイルがあると、見つからない
   ページや内部エラーのときに表示され、`/404.html` を直接開いたときは 200 ではなく 404 になります。`404.html` が無いときの表示は、
   `Cannot GET /...` から `Not Found` に変わります（GET 以外のメソッドも同じ）。
+- 「.」で始まるファイルとフォルダは、どこでも公開しなくなります。サーバーは 404 を返し（`.html` も同じ）、静的な書き出し（Studio の
+  Export と CLI ビルド）にも含めません。例外はプロジェクト直下の `.well-known` だけで、サーバーと Studio からの公開でも届くようになります。
+  直下の `mock-data.json` も、サーバーは返さなくなります。
+  - 以前の版で書き出した静的サイトを公開しているとき: 公開先と書き出し先のフォルダに、`.env` や `.git` などが無いか確かめてください。
+    あれば消して、中に書いてあるパスワードや鍵を変えてください。
+  - `.htaccess` や `.nojekyll` を書き出しに頼っていたとき: 書き出し先のフォルダに自分で入れてください。Studio の書き出しでは、すでに
+    あるものは残します。
+- パスワードの項目（フォームで `type="password"` にした項目）の値は、`<meta name="bracify-access" content="admin">` のあるページに
+  だけ渡します。Studio のプレビューでも同じです。以前は `data-t-notify` のエンティティだけを守っていました（こちらは今までどおり、
+  どのページにも渡しません）。
+  - 管理画面でパスワードを表示・編集しているとき: ページかレイアウトにこの `<meta>` を書いてください。ほかのページでは欄が空になり、
+    空のまま保存すると今のパスワードが残ります（JSON で消すときは `null` を送ります）。
+  - `data-t-source` でパスワードの項目を条件にしているとき（`?email={?email}&password={?password}`）: ほかの条件だけで 1 件に決まる
+    ときの完全一致だけが使えます。同じ接続元からの間違いが 15 分間に 10 回になると、しばらく使えません。それ以外は 0 件になります。
+    パスワードの項目の `_sort` は無視します。
+  - そのようなデータを読み込むサイトや静的な書き出しを公開しているとき: 公開や書き出しをやり直してください。パスワードがページの
+    ソースに入っていた可能性があるので、変えてもらってください。
+  - プロジェクトのフォームを読み取れないとき（ほかのプログラムがファイルを開いているなど）は、静的な書き出しを中止して理由を表示します。
 
 #### 機能
 
@@ -312,6 +356,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
+- セキュリティ: `user[password]` のような名前の欄と、`form="..."` でフォームの外に置いた欄も、ページ・通知メール・Webhook・入力エラーで
+  戻ったページのすべてで、パスワードの項目として扱います。`data-t-notify` のエンティティでは、ページに渡さないファイルの項目を、条件や
+  並び替えにも使えなくなります。
+- セキュリティ: パスワードの欄に URL の値を入れなくなります。`data-t-include` のパスのうち、`{ }` の値で決まる「.」で始まる名前も
+  読み込まなくなります。
+- 空で表示されたパスワードの欄をそのまま更新フォームで保存しても、保存済みのパスワードが消えなくなります。
+- データに `$` と特定の文字の並びがあると、ページが壊れることがあったのを直しました。
 
 ## [0.2.0] - 2026-10-30
 
