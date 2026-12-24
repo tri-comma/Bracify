@@ -49,7 +49,7 @@ Put a `404.html` at the top of the project, and its content is returned with sta
 - **When there is no data**: to answer 404 when a product or an article has no data either, write [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) on the data source.
 - **Where to put it**: only the `404.html` and `500.html` at the top are used. `blog/404.html` is an ordinary page.
 - **Writing links**: use the same relative paths as in a page at the top (`style.css`, `index.html`), even though the page may be shown for a URL in a subfolder such as `/blog/old.html` (local development mode has [limitations for pages in subfolders](./local-mode.md#pages-in-subfolders)).
-- **Images and CSS**: when an image, a CSS file or the like is not found, the short text is returned instead of `404.html`.
+- **Images and CSS**: when an image, a CSS file or the like used in a page is not found, the short text is returned instead of `404.html`. If its URL is opened directly in the address bar, the content of `404.html` is shown.
 - **Do not make it admin-only**: do not add [page protection](./auth.md) (`bracify-access`) to `404.html` or `500.html`, nor to the layout they use. Anyone who is not logged in would get only the short text.
 - **Opening it directly**: opening `/404.html` directly is a 404 too. `noindex` is added to `404.html` and `500.html` automatically, so they do not appear in search results.
 
@@ -81,7 +81,8 @@ Bracify treats **all page transitions as SPA by default** in both SSR and CSR mo
 - **Permission Persistence**: Crucial for CSR mode. In a `file://` environment, a full page reload resets browser folder access permissions. The SPA approach allows you to maintain permission throughout the session.
 - **Automatic Interception**: Standard `<a>` tags for internal links are automatically detected and promoted to SPA transitions. Developers can build SPA apps without writing a single line of JavaScript.
 - **Browser History Support**: Utilizes the `history.pushState` API so that URL updates and "Back/Forward" buttons work exactly as expected even during SPA transitions.
-- **On errors**: when the next page is an error such as a 404, the browser loads that page again in full and shows it.
+- **Links to pages in another folder**: when a link goes to a page in another folder, such as from `news/index.html` to `../index.html`, the CSS may not load, and "Back/Forward" after that may lead to a page that is not found. Write `rel="external"` on links that go to another folder: the whole page is then loaded again and neither happens (for example `<a href="../index.html" rel="external">Home</a>`). The same can happen when a search form (GET) goes to a page in another folder, but `rel="external"` has no effect on forms.
+- **On errors**: when the next page is an error such as a 404, the browser loads that page again in full and shows it (for local development mode, see [Missing pages and data](./local-mode.md#missing-pages-and-data)).
 - **Links to other sites**: only pages of the same site (origin) are loaded as SPA transitions. Links to other sites open as normal links.
 
 ### 4. Loading the Client-Side Engine

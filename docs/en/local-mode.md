@@ -46,10 +46,11 @@ When no folder is selected, `data-t-required` has no effect, and a page that doe
 
 ### Pages in subfolders
 
-In local mode, a page in a subfolder such as `blog/x.html` differs from the server in the following ways. Check it in the Studio preview.
+In local mode, a page in a subfolder such as `blog/x.html` has the following limitations.
 
-- **Links**: they are read as paths from the top of the project. A link written relative to the subfolder, such as `y.html` or `../index.html` in `blog/x.html`, does not open correctly.
-- **CSS and images**: relative paths are read from the place of the file you opened first. After a link to a page in another folder, the CSS and images may not load. The same applies to the content of `404.html` when it is shown while a page in a subfolder is open. The CSS and images load when you open the file of that page directly (for `404.html`, when you start from a page at the top).
+- **Links**: they are read as paths from the top of the project. A link written relative to the subfolder, such as `y.html` or `../index.html` in `blog/x.html`, opens on the server but does not open correctly in local mode.
+- **CSS and images**: relative paths are read from the place of the file you opened first. After a link to a page in another folder, the CSS and images may not load. The same applies to the content of `404.html` when it is shown while a page in a subfolder is open. The CSS may also fail to load on the server and on static sites (see "Links to pages in another folder" in [Page Transitions and SPA Routing](./project-structure.md#3-page-transitions-and-spa-routing-unified-spa)).
+- **How to avoid it**: write `rel="external"` on links to pages in subfolders and on links in those pages. The file is then opened directly, so the links, CSS and images are correct. You may be asked to select the folder again. If the file does not exist, you get the browser's own error, not `404.html`. If the content of `404.html` appears when you open a page in a subfolder, links in it may not open correctly. Open the file of a page at the top again.
 
 ### Limitations in Unsupported Browsers
 
