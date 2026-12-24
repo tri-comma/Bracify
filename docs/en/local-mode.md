@@ -44,6 +44,13 @@ In the following cases the page is shown as usual, even with `data-t-required`. 
 
 When no folder is selected, `data-t-required` has no effect, and a page that does not exist gives the browser's own error. `500.html` is not used in local mode.
 
+### Pages in subfolders
+
+In local mode, a page in a subfolder such as `blog/x.html` differs from the server in the following ways. Check it in the Studio preview.
+
+- **Links**: they are read as paths from the top of the project. A link written relative to the subfolder, such as `y.html` or `../index.html` in `blog/x.html`, does not open correctly.
+- **CSS and images**: relative paths are read from the place of the file you opened first. After a link to a page in another folder, the CSS and images may not load. The same applies to the content of `404.html` when it is shown while a page in a subfolder is open. The CSS and images load when you open the file of that page directly (for `404.html`, when you start from a page at the top).
+
 ### Limitations in Unsupported Browsers
 
 If the browser does not support the File System Access API or if folder selection is not performed, it operates in the following restricted "Read-only Mock Mode":

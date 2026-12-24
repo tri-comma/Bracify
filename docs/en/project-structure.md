@@ -39,7 +39,7 @@ Put a `404.html` at the top of the project, and its content is returned with sta
 
 - **When there is no data**: to answer 404 when a product or an article has no data either, write [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) on the data source.
 - **Where to put it**: only the `404.html` and `500.html` at the top are used. `blog/404.html` is an ordinary page.
-- **Writing links**: use the same relative paths as in a page at the top (`style.css`, `index.html`), even though the page may be shown for a URL in a subfolder such as `/blog/old.html`.
+- **Writing links**: use the same relative paths as in a page at the top (`style.css`, `index.html`), even though the page may be shown for a URL in a subfolder such as `/blog/old.html` (local development mode has [limitations for pages in subfolders](./local-mode.md#pages-in-subfolders)).
 - **Images and CSS**: when an image, a CSS file or the like is not found, the short text is returned instead of `404.html`.
 - **Do not make it admin-only**: do not add [page protection](./auth.md) (`bracify-access`) to `404.html` or `500.html`, nor to the layout they use. Anyone who is not logged in would get only the short text.
 - **Opening it directly**: opening `/404.html` directly is a 404 too. `noindex` is added to `404.html` and `500.html` automatically, so they do not appear in search results.
