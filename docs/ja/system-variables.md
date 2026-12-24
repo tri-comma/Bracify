@@ -68,7 +68,7 @@
 <!-- URLが ?title=Web&_limit=10 の場合 -->
 
 <!-- 1. 自動バインド記法：キー名がURLパラメータ名と一致する場合に最適 -->
-<link data-t-source="articles" href="/_sys/data/articles.json?title={?}&_limit={?}&_sort=created_at">
+<link data-t-source="articles" href="/_sys/data/articles.json?title={?}&_limit={?}&_sort=_created_at">
 
 <!-- 2. 短縮記法：URLパラメータ名（例: q）とAPIのキー名（例: title）が異なる場合 -->
 <link data-t-source="search" href="/_sys/data/articles.json?title={?q}">
@@ -97,7 +97,7 @@
 | :--- | :--- | :--- |
 | `_limit` | 取得する最大件数 | `?_limit=20` |
 | `_offset` | 読み飛ばす件数（ページネーション用） | `?_offset=20` (21件目から取得) |
-| `_sort` | ソート対象のキー項目名。作成日時の順に並べるときは `_created_at` を使います（[作成日時と更新日時](./data-api.md#作成日時と更新日時)） | `?_sort=created_at` |
+| `_sort` | ソート対象のキー項目名。作成日時の順に並べるときは `_created_at` を使います（[作成日時と更新日時](./data-api.md#作成日時と更新日時)）。日時の無いレコードは最後に並びます | `?_sort=_created_at` |
 | `_order` | 並び順 (`asc`: 昇順, `desc`: 降順) | `?_order=desc` (省略時は `asc`) |
 | `_fields` | 取得する項目をカンマ区切りで絞ります。`id` は常に含まれ、存在しない項目名は無視されます。リレーション（`{book.author.name}`）に使う `author_id` のようなキーも、書いたとおりにしか残らないため明示してください。ページに埋め込まれる項目（`window.__BRACIFY_DATA__`）も絞られるので、表示しない項目をレスポンスに含めたくない場合にも使えます。 | `?_fields=id,title,price` |
 

@@ -54,11 +54,11 @@ When a record is saved, Bracify adds two fields to it automatically. You do not 
 - **Values that are sent are not used**: `_created_at` and `_updated_at` sent by a form or as JSON are not saved, so a sender cannot fake the time. Fields with the same names inside other fields (`meta._created_at`, or a field of a list item) are not saved either.
   - If JSON you bring in from elsewhere contains these names, rename them before you send it.
   - Sending a saved list (array) again also removes the values with these names inside it.
-- **Updates that change nothing**: when the content is exactly the same, nothing is saved and `_updated_at` does not change.
+- **Updates that change nothing**: when the content is exactly the same, nothing is saved and `_updated_at` does not change. When a field the record did not have is added with an empty value, that is saved as a change (this can also happen when you press "Save" in Studio without editing anything).
 - **Records you already have**: `_created_at` is never added later to a record without it (the real time is not known), so `{news._created_at}` is empty. The next update adds only `_updated_at`.
 - **Order**: with `_sort=_created_at` or `_sort=_updated_at`, records without the time come last, in ascending and descending order alike. Records with the same time are in the order they were saved (reversed for descending).
 - **Filtering by date**: see [Date conditions](#date-conditions).
-- **The page source**: every field a `data-t-source` loads is in the page source even if you do not show it, and so are these two. To leave them out, list only the fields you use, such as `_fields=title,body`.
+- **The page source**: every field a `data-t-source` loads is in the page source even if you do not show it, and so are these two. To leave them out, list only the fields you use, such as `_fields=title,body`. To show the time on a page that uses `_fields`, add it to the list, as in `_fields=title,_created_at`.
 - **`created_at` and `updated_at`**: names without the leading `_` are still ordinary fields you can use freely. They are not filled in automatically.
 
 ### Partial update (`PUT`)
@@ -389,6 +389,7 @@ Combine today's date, [`{_sys.today}`](./system-variables.md#the-current-date-an
 
 - **Always write `publish_on:gte=1900-01-01` as well.** It leaves out articles whose publish date is empty. An empty value counts as earlier than any date, so without this condition an article with an empty publish date is published.
 - Put the same conditions on the article page. Without them, anyone who knows the URL of an article can open it before it is published.
+- The page of an article that is not published yet is empty. A line such as `<p data-t-if="!article.id">This article is not published.</p>` helps the visitor.
 - Articles without the publish date field are not shown either. Fill in the publish date of the articles you already have.
 - To hide articles that are not published yet, use the conditions of `data-t-source`, not `data-t-if`. `data-t-if` only removes the display: the articles that were loaded are still in the page source.
 
@@ -414,9 +415,9 @@ For `_created_at` and `_updated_at` you can write a date or a month as it is. It
 | `?_created_at:gte=2026-12&_created_at:lte=2026-12` | Created in December 2026 (write `2026` for the whole year) |
 | `?_created_at:lt=2026-12-11T09:00` | Created before 9:00 on December 11 |
 
-- `=` (no operator) and `:ne` check whether the value is exactly the same. To choose one day, use `:gte` and `:lte` as above.
+- `=` (no operator) and `:ne` check whether the value is exactly the same. To choose one day, use `:gte` and `:lte` as above. Choosing a day with `*`, as in `2026-12-11*`, uses the date in UTC, not in the site's time zone.
 - Records without the time match none of `:gt`, `:gte`, `:lt` and `:lte`.
-- To write a time offset such as `+09:00` directly in a condition, write the `+` as `%2B`.
+- To write a time offset such as `+09:00` directly in the URL of a `data-t-source`, write the `+` as `%2B`. In `data-t-if`, write `+` as it is.
 
 **Dates in other fields**
 
@@ -426,7 +427,7 @@ Fields other than `_created_at` and `_updated_at` are compared in the order of t
 - An empty date matches `:lt` and `:lte`. Add a condition that leaves out empty dates, as in the examples above.
 - For times in UTC that end with `Z` (`received_at`, `published` of an external feed and so on), a condition with only a date is off by the time difference at the edges. To filter by the day a form was received, use `_created_at` instead of `received_at`.
 
-These conditions work the same in [`data-t-if`](./attributes.md#data-t-if).
+Dates are compared the same way in [`data-t-if`](./attributes.md#data-t-if).
 
 ### Wildcard (`*`)
 

@@ -46,7 +46,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
     `09:00` in Japan and the day before in America.
   - Times without an offset (such as `datetime-local` values) do not change.
   - For a site you have already published, publish it again from Studio: the time zone of your computer is set
-    automatically.
+    automatically. If you do not publish from Studio (your own server, the CLI build), choose "Time zone" on the settings
+    screen, then publish again. Until then, the time zone of the computer running the server or the build is used.
 - The field names `_created_at` and `_updated_at` are used by Bracify (#122). Values sent for them by a form or as JSON are
   not saved, even inside other fields. If JSON you bring in from elsewhere contains these names, rename them before you
   send it. Sending a saved array again also removes the values with these names inside it. `created_at` and `updated_at`
@@ -91,6 +92,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Created and updated times (#122): every record saved through the Data API or Studio gets `_created_at` and `_updated_at`
   from the server, for sorting (`_sort=_created_at`), showing and filtering by day, month or year
   (`_created_at:gte={_sys.today}`). Existing records are not changed. Studio's record list shows both.
+  Editing in Studio also writes them to the data file (`_sys/data/*.json`), so they show up in Git diffs, and the
+  webhook's `record` has them too.
 - `{_sys.today}` and `{_sys.now}` (#122): today's date in the site's time zone and the current time, in text, `data-t-if`
   and `data-t-source`. On static sites they stay at the time of the export, and the Export screen lists those pages.
 - The site's time zone (#122): "Time zone" on the Studio settings screen (`timeZone`). Studio saves the time zone of the
@@ -166,7 +169,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   - 日付だけの値（`2026-12-11`）は、いつも書いたとおりの日付になり、時刻は `00:00` です。今までは、日本では `09:00`、アメリカでは
     前の日になっていました。
   - 時差の無い日時（`datetime-local` の値など）は変わりません。
-  - すでに公開しているサイトは、Studio からもう一度公開すると、PC のタイムゾーンが自動で設定されます。
+  - すでに公開しているサイトは、Studio からもう一度公開すると、PC のタイムゾーンが自動で設定されます。Studio を使わずに公開しているとき
+    （自分でサーバーを動かす・CLI ビルド）は、設定画面の「Time zone」で選んでから、公開し直してください。それまでは、サーバーや
+    ビルドを動かすコンピューターのタイムゾーンを使います。
 - 項目名 `_created_at` と `_updated_at` は Bracify が使います（#122）。フォームや JSON で送っても、入れ子の中でも保存されません。
   外部から取り込んだ JSON の中にこの名前があるときは、別の名前にしてから送ってください。保存済みの配列を送り直すと、その中の同じ
   名前の値も消えます。`created_at`・`updated_at` は今までどおり自由に使えます。
@@ -206,7 +211,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   受け取り、ローカルモードでは空の一覧です。Studio ではフィードの URL ごとに 1 行で読み取り専用で表示し、「Refresh now」で取り直せます。
 - 作成日時と更新日時（#122）: Data API と Studio で保存するレコードに、サーバーが `_created_at` と `_updated_at` を付けます。並び替え
   （`_sort=_created_at`）、表示、日・月・年での絞り込み（`_created_at:gte={_sys.today}`）に使えます。前からあるレコードは変えません。
-  Studio のレコードの一覧にも表示します。
+  Studio のレコードの一覧にも表示します。Studio で編集すると、データのファイル（`_sys/data/*.json`）にもこの 2 項目が書かれ、Git の差分に
+  出ます。Webhook の `record` にも入ります。
 - `{_sys.today}` と `{_sys.now}`（#122）: サイトのタイムゾーンの今日の日付と、今の日時です。本文・`data-t-if`・`data-t-source` で
   使えます。静的サイトでは書き出したときの日時のままになり、Export 画面にそのページを表示します。
 - サイトのタイムゾーン（#122）: Studio の設定画面の「Time zone」（`timeZone`）。未設定のプロジェクトを登録・公開するときに、Studio が PC の

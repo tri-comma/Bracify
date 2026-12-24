@@ -68,7 +68,7 @@ Inside the `href` attribute of `data-t-source`, you can dynamically embed query 
 <!-- If the URL is ?title=Web&_limit=10 -->
 
 <!-- 1. Auto Binding: Best when the key name matches the URL parameter name -->
-<link data-t-source="articles" href="/_sys/data/articles.json?title={?}&_limit={?}&_sort=created_at">
+<link data-t-source="articles" href="/_sys/data/articles.json?title={?}&_limit={?}&_sort=_created_at">
 
 <!-- 2. Shorthand: When the URL parameter name (e.g., q) and API key name (e.g., title) differ -->
 <link data-t-source="search" href="/_sys/data/articles.json?title={?q}">
@@ -97,7 +97,7 @@ To control the number of data items fetched and their order, use reserved parame
 | :--- | :--- | :--- |
 | `_limit` | Maximum number of items to fetch | `?_limit=20` |
 | `_offset` | Number of items to skip (for pagination) | `?_offset=20` (starts from the 21st item) |
-| `_sort` | Item name to sort by. Use `_created_at` to sort by the created time ([created and updated times](./data-api.md#created-and-updated-times)) | `?_sort=created_at` |
+| `_sort` | Item name to sort by. Use `_created_at` to sort by the created time ([created and updated times](./data-api.md#created-and-updated-times)); records without the time come last | `?_sort=_created_at` |
 | `_order` | Sort order (`asc`: ascending, `desc`: descending) | `?_order=desc` (default is `asc`) |
 | `_fields` | Comma-separated list of the fields to return. `id` is always kept and unknown names are ignored. The list is applied literally, so a key used by a relation (such as `author_id` for `{book.author.name}`) must be listed too. The embedded page data (`window.__BRACIFY_DATA__`) is projected as well, so fields you do not show stay out of the response. | `?_fields=id,title,price` |
 
