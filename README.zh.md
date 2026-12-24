@@ -173,7 +173,7 @@ Bracify 尚处于早期阶段，请在了解以下几点的前提下使用。
 
 - **本地模式是只读的。** 在 `file://` 下无法保存表单（[#56](https://github.com/tri-comma/Bracify/issues/56)）。
 - **认证仅限管理员登录。** 在已发布的网站（生产模式）上，只有管理员可以写入数据，任何人都能提交的表单用 `data-t-access="public"` 开放（[管理员登录，英文](./docs/en/auth.md)）。目前还没有普通用户账户（[#112](https://github.com/tri-comma/Bracify/issues/112)）。
-- **暂不支持文件上传**（[#107](https://github.com/tri-comma/Bracify/issues/107)）。
+- **文件上传仅在服务器模式下可用**。本地模式（`file://`）和静态构建不处理上传的文件（[文件上传](./docs/en/files.md)）。
 - **站点发布到可通过 SSH 登录的 Linux 服务器。** 在 Studio 中点击“Publish”，即可将站点发布并更新到你自己的服务器（如 VPS）（[部署，英文](./docs/en/deployment.md#publishing-from-studio)）。没有面向特定托管服务的功能。只读站点也可以把静态构建产物放到静态托管。
 
 ## 文档

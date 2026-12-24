@@ -173,7 +173,7 @@ Bracify es un proyecto en fase temprana. Úsalo teniendo en cuenta lo siguiente.
 
 - **El modo local es de solo lectura.** Los formularios no se pueden guardar en `file://` ([#56](https://github.com/tri-comma/Bracify/issues/56)).
 - **La autenticación es solo el inicio de sesión del administrador.** En un sitio publicado (modo de producción), solo el administrador puede escribir datos, y los formularios que cualquiera puede enviar se abren con `data-t-access="public"` ([inicio de sesión del administrador, en inglés](./docs/en/auth.md)). Todavía no hay cuentas para usuarios normales ([#112](https://github.com/tri-comma/Bracify/issues/112)).
-- **No se admite la subida de archivos** ([#107](https://github.com/tri-comma/Bracify/issues/107)).
+- **La subida de archivos solo funciona en el modo servidor.** El modo local (`file://`) y las compilaciones estáticas no manejan los archivos subidos ([subida de archivos](./docs/en/files.md)).
 - **Los sitios se publican en un servidor Linux al que puedas entrar por SSH.** "Publish" en Studio publica y actualiza el sitio en tu propio servidor, como un VPS ([despliegue, en inglés](./docs/en/deployment.md#publishing-from-studio)). No hay soporte para servicios de hosting concretos. Un sitio de solo lectura también puede ir en un hosting estático como compilación estática.
 
 ## Documentación
