@@ -62,7 +62,9 @@ After changing the content, press "Export" on the same screen and upload again.
 
 ### What is exported
 
-The export uses the same process as the [CLI build](#cli-build). The data (the content edited in Studio's data manager), what is written out and what is not, and the handling of `data-t-source` are the same as for the CLI build.
+The export uses the same process as the [CLI build](#cli-build). The data (the content edited in Studio's data manager; the names in the project's `mock-data.json`, if there is one, come from that file), what is written out and what is not, and the handling of `data-t-source` are the same as for the CLI build.
+
+If a page cannot be built (a part that is not found, for example), the other pages are still exported and the pages that could not be built are listed. For such a page, the copy from the previous export, if any, is kept.
 
 ### What does not work on a static host
 
@@ -75,9 +77,13 @@ Before you press "Export", the screen checks the project's pages and lists what 
 ### The export folder
 
 - You cannot choose the project folder, a folder inside it, or a folder that contains the project.
+- Paths that differ only in upper and lower case count as the same folder (so the project cannot be chosen on macOS and Windows, which do not tell case apart).
 - The folder is created if it does not exist.
 - A folder you export to for the first time must be empty. If it is not, nothing is written and the reason is shown (so no other files are deleted or overwritten).
-- When you export to the same folder as last time, the files are replaced with the new content, and files written last time but not this time (a deleted page, for example) are deleted. Anything the previous export did not write (files you added yourself) is never deleted.
+- When you export to the same folder as last time, the files are replaced with the new content, and files written last time but not this time (a deleted page, for example) are deleted.
+- Only files exactly as the previous export wrote them are replaced or deleted. Studio remembers a fingerprint (hash) of each file it wrote and compares it at the next export. Files you added yourself, and exported files you changed afterwards, are never replaced or deleted. When a new page would have the same name as such a file, that page is not written and the reason is shown.
+- Symbolic links (links pointing somewhere else) inside the export folder are not followed. When a file would have to be written through one, that file is not written and the reason is shown (so files outside the folder are never changed or deleted).
+- If the export fails partway (a full disk, for example), the files written so far are still recorded. Fix the cause and export to the same folder again.
 - The export folder and the list of files written last time are stored in Studio's own data, not in the project, so they are never published.
 
 ## CLI build
@@ -95,7 +101,8 @@ Before you press "Export", the screen checks the project's pages and lists what 
 ### What is written out and what is not
 
 - Folders and files starting with `_` (`_parts`, `_sys`) and `mock-data.json` are not written out.
-- Pages only the administrator can see (pages with `<meta name="bracify-access" content="admin">`, also when it is in a layout or a part) are not written out, and a warning is shown. A static host has no login, so writing them out would let anyone read their data.
+- Symbolic links (links pointing somewhere else), to files or to folders, are not written out, and a warning is shown (so files outside the project are never published).
+- Pages only the administrator can see (pages with `<meta name="bracify-access" content="admin">`, also when it is in a layout, a part, or a part chosen by data, `data-t-include="{...}"`) are not written out, and a warning is shown. As on the server, this is also checked on the page after the data has been applied. A static host has no login, so writing them out would let anyone read their data.
 - `bracify.js` is placed at the top of the output folder (so the result also works over `file://`).
 - The data resolved by the build is embedded in each page in the same form as SSR. In the browser, `bracify.js` uses it and does not fetch it again (a static host has no Data API, so a fetch would be a 404).
 - A `data-t-source` whose href uses the URL query (`{?id}` and the like) has no query at build time, so data for that condition is not embedded. The browser tries to fetch it, which fails on a static host. Pages whose content depends on the query (detail pages and the like) do not suit static publishing.
