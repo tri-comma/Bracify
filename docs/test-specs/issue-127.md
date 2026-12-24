@@ -32,14 +32,14 @@ awk '/^```js t127.cjs$/{f=1;next} /^```$/{f=0} f' $MD > $W/t127.cjs; node --chec
 
 ```bash
 run() { for m in "$@"; do timeout 240 node $W/t127.cjs $m > $W/$m.log 2>&1 & done; wait; for m in "$@"; do grep -E '^NG|^ERR| (OK|NG)$' $W/$m.log || echo "ERR $m"; done; }
-run http table local          # A・C・D・E: 386 ／ B（サーバーと CLI）: 192 ／ B（ローカルモード）と H、L-01d〜L-01f: 107
+run http table local          # A・C・D・E、L-01g・L-01k: 404 ／ B（サーバーと CLI）: 192 ／ B（ローカルモード）と H、L-01d〜L-01f・L-01h〜L-01j: 115
 run nav                       # F-10〜F-13、L-01a〜L-01c: 578
-run web static studio compat  # F-01〜F-09: 15 ／ I: 25 ／ J: 9 ／ K-01〜K-03: 69
+run web static studio compat  # F-01〜F-09: 15 ／ I、L-01g・L-01k: 35 ／ J: 9 ／ K-01〜K-03: 69
 run old guard                 # G-06: 19 ／ G-07: 23
 rm -rf $W                   # すべて終わってから
 ```
 
-- 合格: 各モードの最後の行が `http: 386 / 386 OK` のように、上のコメントの数（確かめる回数）で終わり、`NG` と `ERR` の行が無い。数が少なければ、動いていない項目がある。`NG` の行には項目 ID・実際の結果が出る。すべての結果は `$W/モード.log` にある。
+- 合格: 各モードの最後の行が `http: 404 / 404 OK` のように、上のコメントの数（確かめる回数）で終わり、`NG` と `ERR` の行が無い。数が少なければ、動いていない項目がある。`NG` の行には項目 ID・実際の結果が出る。すべての結果は `$W/モード.log` にある。
 - 1 項目だけ動かすときは ID の先頭を付ける: `node $W/t127.cjs table B-03`。`old` と `guard` は、ID を付けずに動かす。
 - `nav` は単独で動かす。`npm test` などと同時に動かさない（負荷が高いと、待ち時間が足りずに NG になることがある）。
 - 手で確かめるときは `node $W/t127.cjs keep` を実行する。テストデータのサイトを `$W/keep` に作り、開発モードで起動して URL を表示する（Ctrl+C で止まる）。
@@ -121,7 +121,7 @@ function is(r, want, head) {
   const [, st, t = ''] = /^(\d{3}) ?(.*)$/.exec(want);
   return r.s === +st && (head ? r.b === '' : st[0] === '3' ? (r.h.location || '').startsWith(t) : r.b.includes(t));
 }
-const table = (letter) => fs.readFileSync(MD, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim())).filter((c) => new RegExp(`^${letter}-\\d+$`).test(c[1])).filter((c) => picked(c[1]));
+const table = (letter, all) => fs.readFileSync(MD, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim())).filter((c) => new RegExp(`^${letter}-\\d+$`).test(c[1])).filter((c) => all || picked(c[1]));
 const ticks = (c) => [...c.matchAll(/`([^`]*)`/g)].map((m) => m[1]), queries = (c) => c[4].split('<br>').map((x) => ticks(x)[0] || '');
 
 // ---- テストデータ
@@ -160,7 +160,7 @@ async function site(d, o = {}) {
   J('books', [{ id: '1', title: '本A', author_id: 'a1', kind: 'p' }, { id: '2', title: '本B', author_id: 'zz', kind: 'p' }, { id: '3', title: '本C', author_id: 'a1', kind: 'p' }]);
   J('authors', [{ id: 'a1', name: '作者甲' }]); J('site', { name: 'サイト名甲', part: 'p' }); J('empty', []); J('one', {}); J('msgs', []); J('bad', '{broken'); J('bad2', [{ id: '1', title: '前のデータ' }]); J('rt_data', [{ id: '1', book_id: '999' }]);
   for (const [f, s] of Object.entries(o.files || {})) w(f, s);
-  if (o.rows) for (const c of table('B')) {
+  if (o.rows) for (const c of table('B', true)) {
     const at = { head: '', body: '', part: '', dyn: '' };
     for (const s of ticks(c[3])) { if (s[0] === '<') { at.body += s; continue; } const x = src(s); at[x.where] += x.link; }
     let body = at.body + '<p>MARK</p>';
@@ -175,6 +175,12 @@ async function site(d, o = {}) {
   await m.projectDB.saveConfig('db', [lite('rt_ok', d + '-ok.db'), lite('rt_dir', d + '/_parts'), lite('rt_data', d + '/_parts'), { target_entity: 'rt_my', engine: 'mysql', option: { host: '127.0.0.1', port: 1 } }]);
   await m.close(); console.log = log; J('bad2', '[{"id":"1",'); return d;
 }
+// データソースを書く場所（C-11・C-12・I-14・I-15・L-01g・L-01k）。late: レイアウトの使う場所より後ろ、head: 自分の <head>、none: どこにも書かない
+const LINK = (n, h) => `<link data-t-source="${n}" href="_sys/data/${h}">`, shell = (t, part, head = '') => `<!DOCTYPE html><html><head><meta charset="UTF-8">${head}<title>${t}</title></head><body data-t-include="_parts/${part}.html"><div data-t-content="main"><h1>${t}</h1></div></body></html>`;
+const placed = (d, k) => { const h = k === 'head' ? LINK('site', 'site.json') : '', part = k === 'late' ? 'late' : 'use', use = '<p id="above">[{site.name}]</p><div data-t-content="main"></div>'; return site(d, { e404: shell('E404', part, h), e500: shell('E500', part, h + (k === 'none' ? '<meta name="robots" content="all">' : '')), files: { '_parts/use.html': use, '_parts/late.html': use + LINK('site', 'site.json') + '<p id="below">[{site.name}]</p>', 'late.html': shell('PAGE', 'late'),
+  'order-ng.html': `<!DOCTYPE html><html><head><title>{b.title}</title>${LINK('b', 'books.json?id=1&amp;_limit=1')}</head><body><ul><li data-t-list="rows">{rows.title}</li></ul><p id="if" data-t-if="x.name">IF</p>${LINK('rows', 'books.json') + LINK('x', 'site.json')}</body></html>`,
+  'order-ok.html': `<!DOCTYPE html><html><head>${LINK('b', 'books.json?id=1&amp;_limit=1') + LINK('rows', 'books.json') + LINK('x', 'site.json')}<title>{b.title}</title></head><body><ul><li data-t-list="rows">{rows.title}</li></ul><p id="if" data-t-if="x.name">IF</p></body></html>` } }); };
+const texts = (h) => ['#above', '#below'].map((q) => dom(h).querySelector(q)?.textContent).join(), LATE = '[{site.name}],[サイト名甲]', order = (h) => { const d = dom(h); return [d.title, d.querySelectorAll('li').length, !!d.querySelector('#if')].join(); }, robots = (h) => [...dom(h).querySelectorAll('[name=robots]')].map((m) => m.content).join();
 const cli = (d, out, e = R) => { const r = spawnSync('node', [e + '/cli/index.js', d, out], { encoding: 'utf8' }); return { code: r.status, log: r.stdout + r.stderr }; };
 
 // ---- A・C・D・E
@@ -264,6 +270,12 @@ async function httpMode(T) {
   ok('C-08', is(await req(thr, 'GET', '/throw.html'), 'ISE') && is(await req(thr, 'GET', '/'), '200 INDEX'), 'throw');
   let d = await deep('/a/b/c', own); ok('D-08', d.querySelectorAll('base').length === 1 && href(d, 'base') === '/top/' && href(d, '#jump') === '#menu' && [...d.querySelectorAll('[name=robots]')].map((m) => m.content).join() === 'all', d.head.innerHTML);
   d = await deep('/a/b/c', tgt); ok('D-08', href(d, 'base[data-t-base]') === '/' && !!d.querySelector('base[target="_top"]'), d.head.innerHTML);
+  const root = { late: await placed(T + '/late', 'late'), head: await placed(T + '/head', 'head'), none: await placed(T + '/none', 'none') }, [late, lateD, hd, no] = await Promise.all([{ root: root.late }, { root: root.late, dev: 1 }, { root: root.head }, { root: root.none }].map((o) => boot(o))), get = (s, p) => req(s, 'GET', p);
+  for (const [s, k] of [[late, '本番'], [lateD, '開発']]) for (const [p, st, t, w] of [['/throw.html', 500, 'E500', '[],[]'], ['/500.html', 200, 'E500', '[],[]'], ['/nope.html', 404, 'E404', LATE], ['/late.html', 200, 'PAGE', LATE]]) { const x = await get(s, p); ok('C-11', x.s === st && dom(x.b).title === t && texts(x.b) === w, `${k} ${p} ${x.s} ${texts(x.b)}`); }
+  let x = await get(hd, '/nope.html'); ok('C-12', is(x, 'P404') && texts(x.b) === '[サイト名甲],', texts(x.b)); x = await get(no, '/nope.html'); ok('C-12', x.s === 404 && texts(x.b) === '[{site.name}],', '書かないとき ' + texts(x.b));
+  for (const [s, k, w] of [[hd, '書いたとき', '[],'], [no, '書かないとき', '[{site.name}],']]) for (const [p, st] of [['/500.html', 200], ['/throw.html', 500]]) { x = await get(s, p); ok('C-12', x.s === st && dom(x.b).title === 'E500' && texts(x.b) === w, `${k} ${p} ${x.s} ${texts(x.b)}`); }
+  const [ng1, ok1] = [order((await get(late, '/order-ng.html')).b), order((await get(late, '/order-ok.html')).b)]; ok('L-01g', ng1 === '{b.title},0,false', ng1); ok('L-01g', ok1 === '本A,3,true', ok1);
+  for (const p of ['/500.html', '/throw.html']) { x = await get(no, p); ok('L-01k', robots(x.b) === 'all', p + robots(x.b)); }
   });
 }
 // ---- B（サーバー・CLI）
@@ -292,12 +304,11 @@ async function localMode(T) {
   for (const c of table('B')) if (c[7] !== '-') for (const q of queries(c)) await open(c[1], full, c[1] + '.html', q, async (p, t) => { if (c[7] === '404') await t('E404'); else await sleep(60); ok(c[1], p.doc.title === (c[7] === '404' ? 'E404' : 'PAGE') && p.doc.body.textContent.includes(c[7] === '404' ? 'E404' : 'MARK'), 'ローカル ' + p.doc.title); });
   const go = (p, id) => p.doc.getElementById(id).click(), H = (p) => p.win.history;
   await open('H-01', full, 'index.html', '', async (p, t) => {
-    await sleep(50); const len = H(p).length; go(p, 'nope'); await t('E404'); ok('H-01', H(p).length === len + 1 && H(p).state?.path === 'nope.html' && p.doc.querySelector('#site').textContent === 'サイト名甲', H(p).state);
-    await sleep(50); H(p).back(); await t('INDEX'); await sleep(50); H(p).forward(); await t('E404'); ok('H-02', true);
-    await sleep(50); H(p).back(); await t('INDEX'); await sleep(50); go(p, 'b1'); await t('BOOK'); await sleep(50); H(p).back(); await t('INDEX'); await sleep(50); go(p, 'b999'); await t('E404');
-    ok('H-03', H(p).state?.path === 'book.html?id=999' && p.win._sys.query.id === '999' && p.doc.querySelector('#q').textContent === '999', H(p).state);
-    await sleep(50); H(p).back(); await t('INDEX'); await sleep(50); H(p).forward(); await t('E404'); ok('H-04', p.win._sys.query.id === '999', p.win._sys.query);
-  });
+    await sleep(50); go(p, 'nope'); await t('E404'); ok('H-01', H(p).state?.path === 'nope.html' && p.doc.querySelector('#site').textContent === 'サイト名甲', H(p).state); });
+  await open('H-03', full, 'index.html', '', async (p, t) => { // 履歴の数は見ない。jsdom では増えるが、実際のブラウザの file:// では増えない
+    await sleep(50); go(p, 'b999'); await t('E404'); ok('H-03', H(p).state?.path === 'book.html?id=999' && p.win._sys.query.id === '999' && p.doc.querySelector('#q').textContent === '999', H(p).state); });
+  const chain = LINK('b', 'books.json?id=1&amp;_limit=1') + LINK('w', 'authors.json?id={b.author_id}&amp;_limit=1'), who = '<p id="who">[{w.name}]</p>'; write(full, 'c1.html', page('C1', chain, who)); write(full, 'c2.html', page('C2', '', chain + who));
+  for (const [f, w] of [['c1', '[]'], ['c2', '[作者甲]']]) await open('L-01h', full, f + '.html', '', async (p) => { await sleep(100); const g = p.doc.querySelector('#who').textContent; ok('L-01h', g === w, f + g); });
   await open('H-05', full, 'index.html', '', async (p, t) => { go(p, 'run'); await t('E404'); await sleep(50); ok('H-05', p.win.__ran === undefined, '空のページのスクリプトが動いた'); });
   await open('H-06', bare, 'index.html', '', async (p) => { await sleep(50); const len = H(p).length; go(p, 'nope'); await sleep(100); ok('H-06', p.doc.title === 'INDEX' && H(p).length === len, p.doc.title); });
   await open('H-07', bare, 'B-03.html', '', async (p) => { await until(() => p.doc.title === 'Not Found', 3000, 'Not Found'); ok('H-07', p.doc.body.textContent.includes('Not Found') && !p.doc.body.textContent.includes('MARK'), p.doc.body.textContent); });
@@ -329,8 +340,14 @@ async function localMode(T) {
   await tab('L-01d', full + '/e1.html', async (p, t) => { await p.click('#n'); await t('E2'); await sleep(300); const g = await p.evaluate(looks); ok('L-01d', !g.css && !g.img, g); });
   const failed = async (p, id, sel) => { await p.click(sel); await sleep(700); const u = await p.evaluate(() => location.href); ok(id, u.startsWith('chrome-error:'), `${u} ${await p.title()}`); };
   await tab('L-01e', full + '/e1.html', (p) => failed(p, 'L-01e', '#extnone'));
-  const e404 = read(full, '404.html'); write(full, '404.html', e404.replace('<a id="home"', '<a id="ext" rel="external" href="blog/e2.html">e</a><a id="home"')); write(full, 'blog/e5.html', plain('E5', '../', []).replace('</head>', '<link data-t-source="z" href="_sys/data/books.json?id=999" data-t-required></head>'));
-  await tab('L-01f', full + '/blog/e5.html', async (p, t) => { await t('E404'); await failed(p, 'L-01f', '#ext'); }); write(full, '404.html', e404);
+  const e404 = read(full, '404.html'); write(full, '404.html', e404.replace('<a id="home"', '<a id="ext" rel="external" href="blog/e2.html">e</a><img id="im" src="img/r.png"><a id="home"')); write(full, 'blog/e5.html', plain('E5', '../', []).replace('</head>', '<link data-t-source="z" href="_sys/data/books.json?id=999" data-t-required></head>'));
+  await tab('L-01f', full + '/blog/e5.html', async (p, t) => { await t('E404'); await sleep(300); const g = await p.evaluate(() => [getComputedStyle(document.body).color, document.querySelector('#im').naturalWidth]); ok('L-01f', g[0] !== 'rgb(1, 2, 3)' && g[1] === 0, g); await failed(p, 'L-01f', '#ext'); }); write(full, '404.html', e404);
+  for (const [id, link, path] of [['H-02', '#nope', 'nope.html'], ['H-04', '#b999', 'book.html?id=999']]) await tab(id, full + '/index.html', async (p, t, ready) => {
+    await p.click(link); await t('E404'); await ready(); await p.click('#home'); await t('INDEX'); await ready(); await p.goBack(); await t('E404'); await ready();
+    const g = await p.evaluate(() => ({ path: history.state?.path, id: window._sys.query.id, q: document.querySelector('#q').textContent })); ok(id, g.path === path && (id === 'H-02' || (g.id === '999' && g.q === '999')), g);
+    await p.goForward(); await t('INDEX'); ok(id, true); });
+  const FULL = pathToFileURL(full + '/index.html').href; await tab('L-01i', full + '/index.html', async (p, t, ready) => { await p.click('#srch'); await t('SEARCH'); await ready(); ok('L-01i', p.url() === FULL, p.url()); await p.reload(); await t('INDEX'); ok('L-01i', p.url() === FULL, p.url()); });
+  await tab('L-01j', full + '/index.html', async (p, t, ready) => { await p.click('#srch'); await t('SEARCH'); await ready(); await p.goBack(); await sleep(300); ok('L-01j', p.url() === 'about:blank', p.url()); });
   await tab('H-18', X, async (p) => { await p.click(a('%zz.html')); await sleep(250); ok('H-18', await p.title() === 'X', await p.title()); });
   await tab('H-15', lone + '/lone.html', async (p) => { await p.click(a('missing.html')); await sleep(250); ok('H-15', await p.title() === 'X', await p.title()); });
   const send = async (p, t, name) => { await p.fill('#f [name=q]', '犬'); await p.press('#f [name=q]', 'Enter'); await p.waitForFunction(() => document.querySelector('#q')?.textContent === '犬'); await sleep(150); ok('H-16', await p.title() === name, `${name} → ${await p.title()}`); };
@@ -433,6 +450,11 @@ async function staticMode(T) {
     ok('I-12', !fs.existsSync(T + '/g-out/NEWS.HTML') && gx.log.includes('Skipped (no data for data-t-required): NEWS.HTML') && read(T + '/g-out', 'OK.HTML').includes('<h1>OK') && !read(T + '/g-out', 'OK.HTML').includes('data-t-required'), gx.log);
     const q = await site(T + '/q', { e404: null, e500: null, files: { '404.HTML': mt(E404), '500.HTML': mt(E500) } }); cli(q, T + '/q-out'); ok('I-13', !fs.existsSync(T + '/q-out/404.HTML') && !fs.existsSync(T + '/q-out/500.HTML') && fs.existsSync(T + '/q-out/index.html'), '管理者専用の 404.HTML');
   }
+  const built = {}; for (const k of ['late', 'head', 'none']) { const x = cli(await placed(`${T}/${k}`, k), `${T}/${k}-out`); if (x.code) say(x.log); built[k] = (f) => read(`${T}/${k}-out`, f); }
+  for (const [f, w] of [['500.html', '[],[]'], ['404.html', LATE], ['late.html', LATE]]) ok('I-14', texts(built.late(f)) === w, f + texts(built.late(f)));
+  ok('I-15', texts(built.head('404.html')) === '[サイト名甲],', texts(built.head('404.html'))); ok('I-15', texts(built.none('404.html')) === '[{site.name}],', '書かないとき ' + texts(built.none('404.html')));
+  for (const [k, w] of [['head', '[],'], ['none', '[{site.name}],']]) ok('I-15', texts(built[k]('500.html')) === w, `500.html ${k} ${texts(built[k]('500.html'))}`);
+  ok('L-01g', order(built.late('order-ng.html')) === '{b.title},0,false', order(built.late('order-ng.html'))); ok('L-01g', order(built.late('order-ok.html')) === '本A,3,true', order(built.late('order-ok.html'))); ok('L-01k', robots(built.none('500.html')) === 'all', robots(built.none('500.html')));
   const hosts = await Promise.all(['', '/repo'].map((pre) => host(out, pre))), br = await chrome();
   await Promise.all(hosts.flatMap(({ url: base }) => ['/nope.html', '/a/b/c', '/blog/old.html'].map(async (x) => {
     const p = await (await br.newContext()).newPage(), errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.setDefaultTimeout(8000);
@@ -642,6 +664,10 @@ async function guardMode(T) { // 今の版の一時コピーで、守ってい�
 | C-08 | `500.html` の描画も例外になる | 例外のページは `ISE`。その後 `/` は 200 で、サーバーは動き続ける |
 | C-09 | ページの描画の外で例外になる URL に、`GET` の `.html`、`GET` の `.png`（`Accept` が `text/html` と `*/*`）、`POST` を送る | `.html` と `text/html` の要求は `P500`（`500.html` が無ければ `ISE`）、ほかは `ISE`。エラーの文は本文にもヘッダーにも無い |
 | C-10 | `node --test --test-name-pattern='back before the page is finished' engine/tests/server/error_pages.test.js`（振り分け先のデータベースが描画の途中で開けるようになった場合） | テストが 1 件動いて成功する（`pass 1`、`fail 0`）。読んだときに開けなかったのなら、404 ではなく 500 になる |
+| C-11 | レイアウトの、`{site.name}` より後ろに `<link data-t-source="site">` を書き、例外になるページ・`/500.html`・存在しない URL・普通のページを開く（本番・開発） | 前の 2 つは `E500`（500 と 200）で、`{site.name}` は `<link>` の前も後ろも空。後の 2 つは変わらない（前は文字のまま、後ろはサイト名） |
+| C-12 | レイアウトは `{site.name}` を使うだけで、`404.html`・`500.html` の `<head>` に `<link data-t-source="site">` を書く。書かないものも開く。`500.html` は `/500.html` と、例外になるページの 2 通り | 書けば、`404.html` はサイト名が出て、`500.html` は空。書かなければ、どちらも `{site.name}` が文字のまま残る（docs のとおり） |
+
+C-11・C-12・I-14・I-15・L-01g で見るのは、サーバーの応答と書き出したファイルの HTML。`bracify.js` を読むページでは、本文の文字だけが後からブラウザで入る（タイトル・`data-t-list`・`data-t-if` は直らない）ので、画面では判定しない。
 
 ### 3.4 D: 深い URL（`http`）
 
@@ -714,7 +740,7 @@ run old guard; grep -E '✔|^成功' $W/old.log      # 変更前の版で成功�
 | G-03 | `spa_same_origin` と `spa_redirect_refusal` のテスト名と中身を読む | ページの切り替えと部品の読み込みのすべての経路について、行き先を同じオリジンに限るテストがある |
 | G-04 | `error_pages`（サーバーの 404 ページ）と `error_pages_build`（書き出した `404.html`）を読む | 行き先を同じオリジンに限るテストが、それぞれにある |
 | G-05 | 3 行目 | `spa_back_to_initial` は変更されていない |
-| G-06 | 4 行目（`old`）。足した 4 ファイルを、変更前の版（ed3a68d）で動かす | 「成功 9・失敗 61」（合計 70。少なければ、動いていないテストがある）。成功するのは下の表の 9 件だけで、ほかのテストは失敗する（#127 で新しくできることか、変わる動きを確かめるテスト） |
+| G-06 | 4 行目（`old`）。足した 4 ファイルを、変更前の版（ed3a68d）で動かす | 「成功 9・失敗 63」（合計 72。少なければ、動いていないテストがある）。成功するのは下の表の 9 件だけで、ほかのテストは失敗する（#127 で新しくできることか、変わる動きを確かめるテスト） |
 | G-07 | 4 行目（`guard`）。今の版の一時コピーで、9 件が守っている処理を外す | 外す前は成功し、外すと失敗する |
 
 G-06 で成功してよい 9 件は、変わらない動きだけを確かめるテストなので、変更前でも成功する。ここに無いテストが成功したら、不合格とする（結果に合わせて表に足さない）。
@@ -733,14 +759,14 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 
 ### 3.8 H: ローカルモード（`local`）
 
-3.2 の「ローカル」列に加えて、次を確かめる。フォルダを選んだ状態の `file://` のページを、H-01〜H-10 は `examples/tests/local-helpers.cjs`、H-12〜H-20 は Chromium で動かす。
+3.2 の「ローカル」列に加えて、次を確かめる。フォルダを選んだ状態の `file://` のページを、H-02・H-04・H-12〜H-20 は Chromium、ほかの H-01〜H-10 は `examples/tests/local-helpers.cjs`（jsdom）で動かす。履歴は Chromium だけで判定する（`file://` では、リンクで移っても履歴が増えないことがあるが、jsdom では増える）。`index.html` から移った直後の「戻る」で、サイトを開く前の画面に出ることは不合格にしない（以前からの制限。L-01j）。
 
 | ID | 手順 | 期待結果 |
 |---|---|---|
-| H-01 | トップページで、存在しないページへのリンクを押す | `404.html` の内容（レイアウトとデータも）が出る。履歴が 1 つ増え、`history.state.path` は `nope.html` |
-| H-02 | 「戻る」「進む」 | トップページ、`E404` の順に出る |
+| H-01 | トップページで、存在しないページへのリンクを押す | `404.html` の内容（レイアウトとデータも）が出る。`history.state.path` は `nope.html` |
+| H-02 | トップページ → 存在しないページへのリンク → `404.html` の中の「トップ」（`index.html`）→「戻る」→「進む」 | 「戻る」で `E404`（`history.state.path` は `nope.html`）、「進む」でトップページ |
 | H-03 | データの無い `book.html?id=999` へのリンクを押す | `E404`。`history.state.path` は `book.html?id=999` のまま、`_sys.query.id` と `{?id}` は `999` |
-| H-04 | 「戻る」「進む」 | トップページ、`E404` の順。`_sys.query.id` は `999` |
+| H-04 | H-02 と同じ操作を、データの無い `book.html?id=999` へのリンクで行う | 「戻る」で `E404`。`history.state.path` は `book.html?id=999`、`_sys.query.id` と `{?id}` は `999`。「進む」でトップページ |
 | H-05 | データの無いページ（本文にスクリプトがある）へのリンクを押す | `E404`。元のページのスクリプトは動かない |
 | H-06 | `404.html` が無いプロジェクトで、存在しないページへのリンクを押す | 何も起きない（画面も履歴もそのまま） |
 | H-07 | `404.html` が無いプロジェクトで、データの無いページを開く | タイトルと本文が `Not Found` |
@@ -777,6 +803,8 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 | I-11 | （Linux）I-10 と同じ内容を `404.HTML`・`500.HTML` という名前で置いて書き出す | 小文字の名前と同じ扱い（仕様 1 節の、小文字にして比べる規則）。判定せずに書かれ、`noindex` が入り、`500.HTML` にデータが無い |
 | I-12 | （Linux）データの無い `NEWS.HTML` と、データのある `OK.HTML` を書き出す | `NEWS.HTML` は `Skipped (no data for data-t-required)` で書かれない。`OK.HTML` は組み立てて書かれ、`data-t-required` が残らない |
 | I-13 | （Linux）管理者専用の `404.HTML`・`500.HTML` を書き出す | どちらも書かれない。ほかは書かれる |
+| I-14 | C-11 と同じプロジェクトを書き出す | `500.html` の `{site.name}` は、`<link>` の前も後ろも空。`404.html` と普通のページは変わらない |
+| I-15 | C-12 と同じプロジェクトを書き出す | C-12 と同じ |
 
 ### 3.10 J: Studio の画面（`studio`）
 
@@ -805,12 +833,32 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 
 | ID | 確かめること | 期待結果 |
 |---|---|---|
-| L-01 | `docs/ja` の `README.md`（目次）・`project-structure.md`・`attributes.md`・`local-mode.md`・`deployment.md`・`auth.md`・`security.md`・`data-api.md`。`local-mode.md` は「見つからないページとデータ」と「サブフォルダのページ」の 2 つの節、`project-structure.md` は「エラーページ」（「画像や CSS」の項目も）と「ページ遷移とSPAルーティング」（「別のフォルダのページへのリンク」「エラーのとき」の項目も）の 2 つの節 | 仕様 11 節の内容があり、この仕様書の期待結果と食い違わない。`project-structure.md` の `404.html` の例には、`<head>`（文字コード・タイトル・`style.css`）と、文字コードを書く理由の説明がある。この例を、`_parts/layout.html`（`data-t-content="main-body"` を置く）のあるプロジェクトの直下に写し、サーバーで `/nope.html` と `/a/b/c` を、書き出したサイト（公開先は I-09 と同じ条件。ただし HTML の `Content-Type` は、文字コードを付けない `text/html`）でも同じ URL を開くと、日本語が化けず、`style.css` が効き、「トップページへ戻る」で直下の `index.html` が開く。フォルダをまたぐ移動とローカルモードのサブフォルダのページには以前からの制限があり、実際の動きが docs に書いてあるとおりなら合格（崩れること自体は不合格にしない）。1 文ずつの確かめ方は、この下の表 |
+| L-01 | `docs/ja` の `README.md`（目次）・`project-structure.md`・`attributes.md`・`local-mode.md`・`deployment.md`・`auth.md`・`security.md`・`data-api.md`。`local-mode.md` は「見つからないページとデータ」と「ページ遷移と SPA ルーティング」「サブフォルダのページ」の 3 つの節、`attributes.md` は `data-t-source`（「書く場所」）と `data-t-required`、`project-structure.md` は「エラーページ」と「ページ遷移とSPAルーティング」の 2 つの節 | 仕様 11 節の内容があり、この仕様書の期待結果と食い違わない。`project-structure.md` の `404.html` の例には、`<head>`（文字コード・タイトル・`style.css`）と、文字コードを書く理由の説明がある。この例を、`_parts/layout.html`（`data-t-content="main-body"` を置く）のあるプロジェクトの直下に写し、サーバーで `/nope.html` と `/a/b/c` を、書き出したサイト（公開先は I-09 と同じ条件。ただし HTML の `Content-Type` は、文字コードを付けない `text/html`）でも同じ URL を開くと、日本語が化けず、`style.css` が効き、「トップページへ戻る」で直下の `index.html` が開く。1 文ずつの確かめ方と判定の規則は、この下 |
 | L-02 | `docs/en` の `README.md`（目次）と同じ節 | 同じ内容がある（`404.html` の例の `<head>` と、文字コードの説明も）。`npm run test:examples` のリンクの確認が通る |
 | L-03 | `CHANGELOG.md` の Unreleased（日本語・英語） | 機能 2 つ、互換性のない変更（既存の `404.html`・`500.html`、`/404.html` のステータス、`Not Found` の文字）、修正がある |
 | L-04 | この PR のコミット・PR の文・docs・CHANGELOG・テスト名・コメント | 「ページの切り替えと部品の読み込み先を、同じオリジンに限る」程度の説明だけで、攻撃の手順や、悪用できる URL の例が無い（試験のコードの中の入力値は除く） |
 
-L-01 のうち、`project-structure.md` の「ページ遷移とSPAルーティング」「画像や CSS」と、`local-mode.md` の「サブフォルダのページ」は、次の表で動きと照らす。L-01a〜L-01c は `nav`、L-01d〜L-01f は `local` が確かめる。制限が起きない場合も、docs と違うので不合格（docs を直す）。
+**docs と動きの判定の規則**
+
+- #127 で足した・変えた文が動きと違えば不合格。制限を書いた文は、書いてあるとおりに崩れれば合格（崩れなければ、docs と違うので不合格にして docs を直す）。
+- #127 の文は `git -C $R diff --word-diff ed3a68d -- docs/ja docs/en` で分かる。
+- 下の D1〜D8 は #127 より前からある食い違いで、別の issue で扱う。不合格にしない。除くのは、表に書いた以前からの文だけ。同じ行や同じ節にあっても、#127 の文は 1 つ目の規則で判定する。
+- #127 と関係のない以前からの文に、D1〜D8 に無い食い違いが見つかったときは、合否を決めずに進行役へ報告する。
+
+| 番号 | 以前からの文 | 実際の動き |
+|---|---|---|
+| D1 | `project-structure.md`・`local-mode.md`: すべての遷移が SPA になり、Fetch で読む | SPA になるのは、`bracify.js` を読むページの、`.html` で終わるパスへのリンクと GET フォームだけ（`?page=2` だけのリンク、`http` で始まるリンク、フォルダを選んでいない `file://` は、ふつうの移動）。ローカルモードはフォルダから読む |
+| D2 | 同じ 2 つ: 再読み込みでフォルダの許可が失われる | `local-mode.md` の「次回以降は自動的に復元されます」と食い違う |
+| D3 | 同じ 2 つ: サーバーとブラウザで表示や条件の結果が全く同じ | `<head>` の連鎖と、データソースを使う場所より後ろに書いたときの結果が違う。ローカルモードでは、どこに書いても `<title>{book.title}</title>` が文字のまま残る |
+| D4 | `project-structure.md`: 起動時と保存時にページを組み立て、更新を検知する | 組み立てるのは最初に開かれたとき。検知は開発モードだけ |
+| D5 | `local-mode.md`: 遷移先の `<head>` のスクリプトの説明 | 遷移先の `<head>` のスクリプトは、サーバーでもローカルモードでも動かない |
+| D6 | `deployment.md`: 静的サイトでは、URL のクエリで変わるデータは表示されない | `{?id}` のときだけ正しい。ほかの条件は、条件が無いものとして表示される |
+| D7 | `deployment.md`: その条件のデータは埋め込まず、ブラウザが取得を試みる | `{?id}` の結果を使う連鎖には空のデータが入り、取得する URL の `id` も空のまま |
+| D8 | `deployment.md`: 静的サイトに出力しないもの | 説明の不足がある（別に扱う課題） |
+
+**1 文ずつの確かめ方**
+
+L-01a〜L-01c は `nav`、L-01d〜L-01f・L-01h〜L-01j は `local`、L-01g・L-01k は `http` と `static` が確かめる。
 
 | ID | docs の文 | 開くページと操作 | 見えるもの |
 |---|---|---|---|
@@ -819,7 +867,17 @@ L-01 のうち、`project-structure.md` の「ページ遷移とSPAルーティ�
 | L-01c | 検索フォーム（GET）でも同じで、`rel="external"` は効かない | `news/formx.html` で、`rel="external"` を付けた `../about.html` へのフォームを送る | 読み込み直さずに切り替わり、CSS が効かない |
 | L-01d | （ローカルモード）別のフォルダのページへ移ると、CSS と画像が読めないことがある | `e1.html` で `blog/e2.html` への普通のリンクを押す | ページは出るが、CSS と画像が読めない |
 | L-01e | （ローカルモード）`rel="external"` のリンク先が無いときは、ブラウザのエラーになる | `e1.html` で、無いファイルへの `rel="external"` のリンクを押す | ブラウザのエラー。`E404` は出ない |
-| L-01f | （ローカルモード）サブフォルダのページを開いて `404.html` の内容が出たときは、その中のリンクが正しく開かないことがある | データの無い `blog/e5.html` を開き、出た `E404` の `rel="external"` のリンク（`blog/e2.html`）を押す | ブラウザのエラー |
+| L-01f | （ローカルモード）サブフォルダのページを開いて `404.html` の内容が出たときは、その CSS と画像が読めないことがあり、その中のリンクが正しく開かないことがある | データの無い `blog/e5.html` を開く。出た `E404` の `rel="external"` のリンク（`blog/e2.html`）を押す | `E404` の CSS が効かず、画像も出ない。リンクはブラウザのエラー |
+| L-01g | データソースを使う場所より後ろに書くと、サーバーと静的サイトでは、タイトルが文字のまま残り、`data-t-list` の一覧や `data-t-if` の要素が消える | `order-ng.html`（後ろに書く）と `order-ok.html`（`<title>` より前に書く）の、サーバーの応答と書き出したファイル | 前者は `{b.title}`・一覧なし・要素なし。後者は「本A」・3 件・要素あり |
+| L-01h | （ローカルモード）ほかのデータを条件に使うデータソースは、`<head>` に書くと空になる。`<body>` の、使う場所より前に書く | `c1.html`（`<head>` に連鎖）と `c2.html`（`<body>` に連鎖） | 前者は空、後者は「作者甲」 |
+| L-01i | （ローカルモード）アドレス欄は最初に開いたファイルのまま。再読み込みすると、最初に開いたページが出る | `index.html` から `search.html` へ普通のリンクで移り、再読み込み | アドレスは `index.html` のまま。再読み込みでトップページ |
+| L-01j | （ローカルモード）移ったページが履歴に残らず、「戻る」でサイトを開く前の画面に出ることがある | `index.html` を開いて `search.html` へ普通のリンクで移り、「戻る」 | 開く前の空の画面（`about:blank`） |
+| L-01k | `robots` の `<meta>` を自分で書いたときは、それを使う | `robots` を `all` と書いた `500.html`（内部エラー、直接、書き出し）。`404.html` は D-08・I-07 | `all` の 1 つだけ。`noindex` は入らない |
+| C-11・I-14 | `500.html` のデータソースは空のデータとして扱う | | |
+| C-12・I-15 | レイアウトで使うデータソースを `404.html`・`500.html` の `<head>` に書く。書かないと文字のまま出ることがある | | |
+| F-02・F-10・F-11 | サーバーと静的サイトでは、アドレスが変わり、「戻る・進む」で前後のページに移れる | | |
+| H-20 | （ローカルモード）`rel="external"` のリンクは履歴に残り、アドレス欄も変わる | | |
+| H-01・H-07 | ローカルモードには、ステータスの 404 は無く、`404.html` の内容か `Not Found` が出る | | |
 | H-12 | （ローカルモード）`y.html`・`../index.html` のようなリンクは開かない | | |
 | F-10・H-20 | `rel="external"` を書くと、リンク・CSS・画像・「戻る・進む」が正しい | | |
 | F-13 | 無い画像や CSS は、ページの中では短い文字、アドレス欄では `404.html` の内容 | | |
@@ -832,11 +890,11 @@ L-01 のうち、`project-structure.md` の「ページ遷移とSPAルーティ�
 | 0・1 手順と書式 | A-01、A-16、A-18、A-22、A-27、A-28、I-11、B-01〜B-05、B-21、B-51、J-02 |
 | 2 `404.html` を返す範囲と応答 | A 全体、C-07、C-09、D-06、E 全体、J-01、K-01、K-04 |
 | 3 `data-t-required` の判定 | B 全体、C-05、C-10、I-05、I-08 |
-| 4 エラーページと 500 | A-16、A-17、A-24、C 全体、E-05、E-06、I-02、I-03、I-10 |
+| 4 エラーページと 500 | A-16、A-17、A-24、C 全体、E-05、E-06、I-02、I-03、I-10、I-14、I-15 |
 | 5.1〜5.3 深い URL | D 全体、F-03〜F-05、G-04、I-02、I-07、I-09 |
 | 5.4・6.1 SPA と、同じオリジンに限ること | F 全体、G 全体 |
 | 6.2 ローカルモードと、フォルダをまたぐ移動 | B の「ローカル」列、H 全体、F-10〜F-12、L-01 |
 | 7 静的書き出し | B の「静的」列、I 全体、J-03〜J-07 |
 | 8〜10 既存機能・互換性・コンセプト | J-02（HTML と Studio だけの手順）、K 全体、A-16、B-06、F-01、I-02 |
-| 11・12 docs と CHANGELOG | L-01〜L-04、A-25、A-26（削除のフォーム） |
+| 11・12 docs と CHANGELOG | L-01〜L-04、C-12、I-15、A-25、A-26（削除のフォーム） |
 | 13 テストの観点 | G-06、G-07（足したテストの確かめ方）、ほかは上の各項目 |
