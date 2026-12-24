@@ -76,6 +76,8 @@ Before you press "Export", the screen checks the project's pages and lists what 
 - **Pages that use today's date**: pages that use `{_sys.today}` or `{_sys.now}`. They stay at the time of the export: when the day changes, articles whose publish date has come do not appear and past events do not go away. To update them, export and upload again. For pages that change every day, [publish from Studio](#publishing-from-studio) instead.
 - **Pages only the administrator can see**: pages with `<meta name="bracify-access" content="admin">` ("Protecting pages" in [admin login](./auth.md)). A static host has no login, so these pages are **not exported** (so that data such as an inbox never becomes a file anyone can read).
 
+Forms, URL queries and today's date that are only inside a part chosen by the data (such as `data-t-include="_parts/{article.part}.html"`) are not in this list.
+
 ### The export folder
 
 - You cannot choose the project folder, a folder inside it, or a folder that contains the project.

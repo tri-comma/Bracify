@@ -73,6 +73,8 @@ Dates and times are shown in the [site's time zone](./settings.md#settings-the-u
 | Text that cannot be read as a date | Shown as it is | `TBD` → `TBD` |
 | Empty or missing | Empty | |
 
+An offset is read only at the **end** of the date and time. Write it as `Z`, `UTC` or `GMT`, or as `+09:00` or `+0900` after the time (for example `2026-12-11T09:00:00+09:00`). With an offset in the middle (`Fri Dec 11 09:00:00 UTC 2026`) or an offset of one digit (`+9`), what is shown may depend on the server or the visitor's device.
+
 ### `number`
 
 Outputs numbers in "3-digit comma separated" format.
