@@ -130,17 +130,30 @@ const factory = function () {
 
     // A copy of sent data without them at any depth. An object that only held them goes away with its key (left empty, it
     // would replace a stored value or hide a data source); an item of a list stays as {} to keep the positions.
+    // Not recursive: the data may be nested as deep as the sender likes.
     function stripRecordMeta(value) {
-        if (Array.isArray(value)) return value.map(stripRecordMeta);
-        if (!value || typeof value !== 'object') return value;
-        const out = [];
-        for (const [k, v] of Object.entries(value)) {
-            if (k === '__proto__' || isRecordMeta(k)) continue;
-            const copy = stripRecordMeta(v);
-            const emptied = copy && typeof copy === 'object' && !Array.isArray(copy) && !Object.keys(copy).length && Object.keys(v).length;
-            if (!emptied) out.push([k, copy]);
+        const pairs = []; // [original, copy] of every object and list, the outer ones first
+        const copyOf = (v) => {
+            if (!v || typeof v !== 'object') return v;
+            const copy = Array.isArray(v) ? [] : {};
+            pairs.push([v, copy]);
+            return copy;
+        };
+        const out = copyOf(value);
+        for (let i = 0; i < pairs.length; i++) {
+            const [v, copy] = pairs[i];
+            for (const k of Object.keys(v)) {
+                if (Array.isArray(v) || !(k === '__proto__' || isRecordMeta(k))) copy[k] = copyOf(v[k]);
+            }
         }
-        return Object.fromEntries(out);
+        for (const [v, copy] of pairs.reverse()) {
+            if (Array.isArray(copy)) continue;
+            for (const k of Object.keys(copy)) {
+                const c = copy[k];
+                if (c && typeof c === 'object' && !Array.isArray(c) && !Object.keys(c).length && Object.keys(v[k]).length) delete copy[k];
+            }
+        }
+        return out;
     }
 
     // Whether two records hold the same content: only the record's own id and RECORD_META are left out (a nested id counts),
@@ -222,7 +235,15 @@ const factory = function () {
     const YEAR_MONTH = /^(\d{4})(?:-(\d{2}))?$/;
     const DATE_TIME = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?)?$/;
     // A date text that ends with a time zone or an offset. An offset counts only after a time ("12-11-2026" has none).
-    const HAS_ZONE = /(?:(?:\d|\s|[AP]M)(?:Z|UTC?|GMT|[ECMP][SD]T)|(?:GMT|UTC?)\s*[+-]\d{1,2}(?::?\d{2})?|\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M)?\s*[+-]\d{2}(?::?\d{2})?)\s*(?:\([^)]*\))?$/i;
+    const ENDS_WITH_ZONE = /(?:(?:[\d ]|[AP]M)(?:Z|UTC?|GMT|[ECMP][SD]T)|(?:GMT|UTC?) ?[+-]\d{1,2}(?::?\d{2})?|\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)? ?(?:[AP]M)? ?[+-]\d{2}(?::?\d{2})?)$/i;
+    // Visitors send these texts, so the time must grow only with the length: the comment at the end ("(Japan Standard Time)")
+    // is cut off and runs of spaces become one before the pattern, which then has nothing to repeat over them.
+    function hasZone(text) {
+        // No real date is this long. It is shown as it is written, as every date was before the time zone (#122).
+        if (text.length > 100) return false;
+        const comment = text.endsWith(')') ? text.indexOf('(', text.lastIndexOf(')', text.length - 2) + 1) : -1;
+        return ENDS_WITH_ZONE.test((comment === -1 ? text : text.slice(0, comment)).replace(/\s+/g, ' ').trimEnd());
+    }
 
     // The wall time that the date pipe shows, or null when the value is not a date. A value with an offset (or a number) is
     // a moment, shown in the time zone; a value without one is shown as it is written.
@@ -236,7 +257,7 @@ const factory = function () {
         }
         const date = new Date(text === null ? value : text);
         if (isNaN(date.getTime())) return null;
-        if (timeZone && (text === null || HAS_ZONE.test(text))) return wallTime(date.getTime(), timeZone);
+        if (timeZone && (text === null || hasZone(text))) return wallTime(date.getTime(), timeZone);
         return utcTime(date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds());
     }
 
@@ -268,6 +289,18 @@ const factory = function () {
             return [[op, iso(m[8] || m[9] ? wall - offset : timeOfWall(wall, timeZone))], ...floor];
         }
         return [[op, value], ...floor];
+    }
+
+    // The same for the comma separated values of data-t-if: a list of dateCondition results, kept because the same condition
+    // is checked for every row (the values may be a long list from the URL)
+    const dateConditions = new Map();
+    function dateConditionsOf(op, values, timeZone) {
+        const key = JSON.stringify([op, values, timeZone]);
+        if (!dateConditions.has(key)) {
+            if (dateConditions.size >= 100) dateConditions.clear();
+            dateConditions.set(key, values.split(',').map(v => dateCondition(op, v, timeZone)));
+        }
+        return dateConditions.get(key);
     }
 
     // Data API filters with the comparisons of DATE_META fields replaced as above. Two conditions that become the same key
@@ -748,12 +781,12 @@ const factory = function () {
             }
             return true;
         } else {
-            const isDate = operator !== '=' && DATE_META.includes(key.split('.').pop());
+            // The created / updated time is compared with a date in the site's time zone (#122)
+            if (operator !== '=' && DATE_META.includes(key.split('.').pop())) {
+                return dateConditionsOf(operator.slice(1, -1), valueStr, timeZoneOf(data)).some(all => all.every(([op, v]) => compareValues(dataVal, v, `:${op}=`)));
+            }
             for (const target of targetValues) {
-                // The created / updated time is compared with a date in the site's time zone (#122)
-                if (isDate) {
-                    if (dateCondition(operator.slice(1, -1), target, timeZoneOf(data)).every(([op, v]) => compareValues(dataVal, v, `:${op}=`))) return true;
-                } else if (compareValues(dataVal, target, operator)) return true;
+                if (compareValues(dataVal, target, operator)) return true;
             }
             return false;
         }

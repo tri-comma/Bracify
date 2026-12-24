@@ -673,8 +673,7 @@ class SQLiteAdapter extends BaseAdapter {
 
     // One-record data (#149): the id of the only record is '__default__' (the id given to an object written without one; a
     // form or the legacy kv_store may have made it too) and the record has a field besides the id and the times Bracify
-    // adds (#122). Decided by the record,
-    // so a file that is {}, broken or gone does not matter; a file that is a list does.
+    // adds (#122). Decided by the record, so a file that is {}, broken or gone does not matter; a file that is a list does.
     async singleId(entity) {
         if (!this.seedsEnabled(entity)) return null;
         await this.syncSeed(entity);

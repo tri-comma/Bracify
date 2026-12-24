@@ -482,7 +482,8 @@ test('#122 Studio: registering and publishing save the time zone; the screens; e
             const s = await source('sync');
             assert.deepStrictEqual([s.dataChanged, s.conflict, s.replaced, s.removed], [false, false, 0, 0]);
             assert.deepStrictEqual((await source('schema')).fields.map(f => f.name), ['title', 'list']);
-            assert.deepStrictEqual((await source('records', '&_created_at:lte=2026-12-11')).map(r => r.title), ['NEW']);
+            assert.deepStrictEqual((await source('records', '&_created_at:gte=2026-12-11&_created_at:lte=2026-12-11')).map(r => r.title), ['NEW']);
+            assert.deepStrictEqual(await source('records', '&_created_at:lte=2026-12-10'), []);
             const doc = docOf(await get('/data/entity.html?project=p&entity=n'));
             const table = Array.from(doc.querySelectorAll('table')).pop();
             assert.deepStrictEqual(Array.from(table.querySelectorAll('thead th'), e => e.textContent), ['id', 'title', 'list', 'Created', 'Updated', '']);
@@ -517,4 +518,15 @@ test('#122 static build: one time for all pages, still shown on a later day, and
         }
     }
     assert.deepStrictEqual((await staticBuild.warnings(dir)).filter(w => w.kind === 'today').map(w => w.page), ['a.html', 'b.html']);
+});
+
+test('#122 static build: a condition on _created_at of the project data uses the time zone of the site, not of this computer', async () => {
+    const [timeZone, start] = MACHINE === 'Asia/Tokyo' ? ['America/New_York', Date.parse('2026-12-11T05:00:00.000Z')] : ['Asia/Tokyo', T0];
+    const dir = write(mkTmp(), {
+        '_sys/settings.json': { version: 1, timeZone }, '_sys/data/n.json': [{ id: 'before', _created_at: iso(start - 1) }, { id: 'first', _created_at: iso(start) }, { id: 'last', _created_at: iso(start + 86399999) }, { id: 'after', _created_at: iso(start + 86400000) }],
+        'index.html': html('<link data-t-source="n" href="_sys/data/n.json?_created_at:gte={_sys.today}&_created_at:lte=2026-12-11">', '<ul><li data-t-list="n">{n.id}</li></ul>')
+    });
+    const out = mkTmp();
+    await staticBuild.build({ inputDir: dir, outputDir: out, now: () => start });
+    assert.deepStrictEqual(Array.from(docOf(fs.readFileSync(path.join(out, 'index.html'), 'utf8')).querySelectorAll('li'), e => e.textContent).sort(), ['first', 'last']);
 });

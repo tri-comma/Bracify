@@ -37,6 +37,9 @@ test('#122 stripRecordMeta: every depth, emptied objects go, {} and list positio
     const out = strip(JSON.parse('{"a":{"__proto__":{"x":1},"y":2}}'));
     assert.strictEqual(out.a.x, undefined);
     assert.deepStrictEqual(Object.keys(out.a), ['y']);
+    let deep = 1;
+    for (let i = 0; i < 50000; i++) deep = i % 2 ? [deep] : { a: deep };
+    assert.ok(strip(deep), 'any depth');
     const input = { a: { _created_at: 1 } };
     strip(input);
     assert.deepStrictEqual(input, { a: { _created_at: 1 } }, 'the input is not changed');
@@ -106,6 +109,34 @@ test('#122 the date pipe without a site time zone uses the runtime; an unknown n
     assert.strictEqual(seen.length, 1);
     // a second argument of the pipe never picks the time zone
     assert.strictEqual(B.resolveValue("{v | date: 'dd HH', 'America/New_York'}", { v: '2026-12-11T12:00:00Z', _sys: { __timeZone: T } }), '11 21');
+});
+
+// The time must grow with the length, not with its square: these took seconds to minutes. The limit is wide, for a slow computer.
+const withinSeconds = (label, fn) => {
+    const from = process.cpuUsage();
+    fn();
+    const { user, system } = process.cpuUsage(from);
+    assert.ok(user + system < 5e6, `${label}: ${(user + system) / 1000} ms`);
+};
+test('#122 long texts and long lists of dates take no time', () => {
+    const n = 100000, pad = ' '.repeat(n);
+    const texts = [`2026-12-11 1:00${pad}(x`, `2026-12-11 1:00${pad}+0900`, `Dec 11 2026 (${'1Z('.repeat(n)}`, `Dec 11 2026 (${'1Z('.repeat(n)})`, `Dec 11 2026 09:00${'('.repeat(n)}`,
+        `2026-12-11 1:00:00.${'1'.repeat(n)}`, `2026-12-11 1:00:00.${'1'.repeat(n)}x`, `2026-12-11T09:00${pad}x`, '1:00 '.repeat(n), 'GMT'.repeat(n), '-'.repeat(n), '1'.repeat(n)];
+    for (const v of texts) {
+        withinSeconds('date ' + v.slice(0, 24), () => B.resolveValue('{v | date}', { v, _sys: { __timeZone: T } }));
+        withinSeconds('condition ' + v.slice(0, 24), () => ['gt', 'gte', 'lt', 'lte'].forEach(op => B.dateCondition(op, v, T)));
+        withinSeconds('local ' + v.slice(0, 24), () => B.filterLocalData([{ a: v }, { a: 1 }], '?a:gt=1&_created_at:lte=' + encodeURIComponent(v), false, { timeZone: T }));
+    }
+    const dates = Array.from({ length: 3000 }, (_, i) => `2027-01-01T00:${String(i % 60).padStart(2, '0')}:${String(i % 59).padStart(2, '0')}.${i}`).join(',');
+    withinSeconds('data-t-if with a list of dates', () => { for (let i = 0; i < 300; i++) assert.ok(!B.evaluateCondition(`r._created_at:gte=${dates}`, { r: WHEN[1], _sys: { __timeZone: T } })); });
+});
+
+test('#122 the date pipe: a text too long to be a real date is shown as it is written; a comment at the end is not part of the time', () => {
+    const show = (v) => B.resolveValue("{v | date: 'dd HH:MM'}", { v, _sys: { __timeZone: T } });
+    assert.strictEqual(show(`2026-12-11 09:00${' '.repeat(100)}+0000`), B.resolveValue("{v | date: 'dd HH:MM'}", { v: new Date('2026-12-11T09:00:00Z').getTime(), _sys: {} }));
+    assert.strictEqual(show('Dec 11 2026 09:00   GMT  +0900   (JST)'), '11 09:00');
+    assert.strictEqual(show('Dec 11 2026 09:00  -0500'), '11 23:00');
+    assert.strictEqual(show('Dec 11 2026 09:00 (1Z)'), '11 09:00', 'a zone in the comment does not count');
 });
 
 test('#122 sysTime: today in the time zone', () => {
