@@ -7,6 +7,7 @@ let sqlite3Driver = null;
 const setDriver = (driver) => {
     sqlite3Driver = driver;
 };
+const hasDriver = () => !!sqlite3Driver;
 
 /**
  * A DB manager bound to one project (project DB + routing config + routed adapters).
@@ -219,4 +220,4 @@ const remove = (entity, filters) => current.remove(entity, filters);
 const get = (name) => current.get(name);
 const put = (name, data) => current.put(name, data);
 
-module.exports = { setDriver, init, close, list, get, put, find, count, save, exists, remove, openProject };
+module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, remove, openProject };
