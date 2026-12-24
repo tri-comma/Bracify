@@ -45,6 +45,16 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   minutes and shows it on the confirmation page with `{_sys.form.x}` / `{_sys.formLabel.x}`; the `?_confirm=1` form
   saves exactly what was confirmed, once, then follows `data-t-redirect`. Nothing goes into URLs or logs.
 
+#### Fixes
+
+- The CLI build gives the same result as SSR (#145): `data-t-source` is resolved by the server's own code (conditions,
+  `_limit=1`, `_total`, the `_limit` cap, hidden fields of notifying entities) from the project's data (`data.db`, or the
+  seeds when there is none), so what was edited in Studio is built. The build never changes the project's data.
+  `mock-data.json` is optional: a name in it replaces the project data, filtered like local mode.
+- The CLI build output has nothing build-only in it (#146): `mock-data.json` is no longer copied, and the resolved data
+  is embedded in each page so `bracify.js` does not fetch it again (no more 404s on a static host). Sources that depend
+  on the URL query are not embedded.
+
 ### 日本語
 
 #### 互換性のない変更
@@ -80,6 +90,16 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 確認画面（#121）: 作成のフォームに `data-t-confirm` を付けると、送信を検証だけして入力内容をサーバーに 30 分置き、確認ページで
   `{_sys.form.x}`・`{_sys.formLabel.x}` で表示します。`?_confirm=1` のフォームで、確認した内容をそのまま 1 回だけ保存し、
   `data-t-redirect` へ移ります。入力内容は URL にもログにも残しません。
+
+#### 修正
+
+- CLI ビルドが SSR と同じ結果になります（#145）。`data-t-source` をサーバーと同じ処理（条件・`_limit=1`・`_total`・`_limit` の上限・
+  通知するエンティティの非公開の項目）で、プロジェクトのデータ（`data.db`。無ければ初期データ）から解決するので、Studio で編集した内容が
+  出力に入ります。ビルドはプロジェクトのデータを変えません。`mock-data.json` は任意で、書いた名前だけ、ローカルモードと同じ方法で
+  条件を当てて、プロジェクトのデータの代わりに使います。
+- CLI ビルドの出力に、ビルド用のものが入らなくなります（#146）。`mock-data.json` をコピーしません。解決したデータを各ページに埋め込む
+  ので、`bracify.js` が取り直さなくなります（静的なホスティングで 404 が出なくなります）。URL のクエリによって変わるデータは
+  埋め込みません。
 
 ## [0.2.0] - 2026-10-30
 

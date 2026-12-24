@@ -129,13 +129,15 @@ class DbManager {
         return this.adapters[key];
     }
 
-    // options.dataDir (BRACIFY_DATA_DIR): folder for data.db instead of <project>/_sys; seeds and settings stay in the project
+    // options.dataDir (BRACIFY_DATA_DIR): folder for data.db instead of <project>/_sys; seeds and settings stay in the project.
+    // options.storage: the database file itself (':memory:' for one that is never written to disk; the CLI build)
     async init(projectPath, options = {}) {
         await this.close();
 
         // Initialize Project DB (Permanent SQLite anchor)
         const adapterOpts = { sqlite3: sqlite3Driver, projectPath };
-        if (options && options.dataDir) adapterOpts.storage = path.join(path.resolve(options.dataDir), 'data.db');
+        if (options && options.storage) adapterOpts.storage = options.storage;
+        else if (options && options.dataDir) adapterOpts.storage = path.join(path.resolve(options.dataDir), 'data.db');
         this.projectDB = new SQLiteAdapter(adapterOpts);
         await this.projectDB.init();
 
@@ -195,14 +197,14 @@ class DbManager {
 
 const current = new DbManager();
 
-// Open a separate, independent DB for another project (does not touch the singleton).
+// Open a separate, independent DB for another project (does not touch the singleton). options as for init().
 // The caller must close() it after use.
-const openProject = async (projectPath) => {
+const openProject = async (projectPath, options = {}) => {
     if (!projectPath || !fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
         throw new Error(`Project path not found: ${projectPath}`);
     }
     const manager = new DbManager();
-    await manager.init(path.resolve(projectPath));
+    await manager.init(path.resolve(projectPath), options);
     return manager;
 };
 

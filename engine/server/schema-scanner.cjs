@@ -890,4 +890,81 @@ ${rows}
 `;
 };
 
-module.exports = { inboxFile, scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm };
+// The write forms of a whole project, per entity (the server's getWriteSchema, shared with the CLI build). Map(entity -> forms),
+// with `publicAccess` (Map(entity -> Set of kinds)) and `allForms` (every write form, DELETE ones included).
+// resolveInclude(path) returns a partial's HTML, '' when refused, null when missing.
+async function scanProjectWriteSchema(root, resolveInclude) {
+    const byEntity = new Map();
+    const publicAccess = new Map();
+    // Every write form, DELETE ones included, per entity: where a refusal finds its page, language and labels (#120)
+    const allForms = new Map();
+    // Includes are resolved only inside the forms and for layouts whose partial holds a <form> (each partial is
+    // read once per scan); other files are never parsed. This is far cheaper than a full include/layout
+    // render per page.
+    const partials = new Map();
+    const resolve = (includePath) => {
+        if (!partials.has(includePath)) partials.set(includePath, resolveInclude(includePath));
+        return partials.get(includePath);
+    };
+    // Whether a partial contains a <form>, directly or through its own includes (memoized per scan)
+    const FORM_RE = /<form[\s>]/i;
+    const INCLUDE_RE = /data-t-include\s*=\s*["']([^"'{]+)["']/gi;
+    const formFlags = new Map();
+    const leadsToForm = (includePath, stack = []) => {
+        if (stack.length === 0 && formFlags.has(includePath)) return formFlags.get(includePath);
+        let found = false;
+        const partial = stack.includes(includePath) || stack.length >= 10 ? null : resolve(includePath);
+        if (partial) {
+            if (FORM_RE.test(partial)) found = true;
+            else {
+                for (const m of partial.matchAll(INCLUDE_RE)) {
+                    if (leadsToForm(m[1], [...stack, includePath])) { found = true; break; }
+                }
+            }
+        }
+        if (stack.length === 0) formFlags.set(includePath, found);
+        return found;
+    };
+    // A file that some scanned page filled as a layout (static include path, partial with slots) is counted
+    // through those pages, not on its own; any other file (unused layout, dynamic include paths) is counted as is.
+    const rootDir = path.resolve(root);
+    const normKey = (p) => {
+        const k = path.posix.normalize(String(p).replace(/\\/g, '/').replace(/^(?:\.?\/)+/, ''));
+        return process.platform === 'win32' ? k.toLowerCase() : k;
+    };
+    const usedLayouts = new Set();
+    const scanned = []; // { key, forms } per scanned file
+    for (const file of walkHtml(rootDir)) {
+        let html;
+        try { html = fs.readFileSync(file, 'utf-8'); } catch (e) { continue; }
+        if (!FORM_RE.test(html)) {
+            // No <form> of its own: only a page including a form layout can contribute
+            const includes = Array.from(html.matchAll(INCLUDE_RE), m => m[1]);
+            if (!includes.some(p => leadsToForm(p))) continue;
+        }
+        const page = '/' + path.relative(rootDir, file).split(path.sep).join('/');
+        const forms = scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true, page });
+        if (forms.length) scanned.push({ key: normKey(path.relative(rootDir, file)), forms });
+        // Yield between files so a large project does not stall request handling
+        await new Promise(r => setImmediate(r));
+    }
+    for (const { key, forms } of scanned) {
+        if (usedLayouts.has(key)) continue;
+        for (const form of forms) {
+            if (!allForms.has(form.entity)) allForms.set(form.entity, []);
+            allForms.get(form.entity).push(form);
+            if (form.access === 'public') {
+                if (!publicAccess.has(form.entity)) publicAccess.set(form.entity, new Set());
+                publicAccess.get(form.entity).add(form.kind);
+            }
+            if (form.kind === 'DELETE') continue;
+            if (!byEntity.has(form.entity)) byEntity.set(form.entity, []);
+            byEntity.get(form.entity).push(form);
+        }
+    }
+    byEntity.publicAccess = publicAccess;
+    byEntity.allForms = allForms;
+    return byEntity;
+}
+
+module.exports = { scanProjectWriteSchema, inboxFile, scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm };
