@@ -29,14 +29,23 @@ Put a `404.html` at the top of the project, and its content is returned with sta
 
 ```html
 <!-- 404.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Page not found</title>
+  <link rel="stylesheet" href="style.css">
+</head>
 <body data-t-include="_parts/layout.html">
   <div data-t-content="main-body">
     <h1>Page not found</h1>
     <p><a href="index.html">Back to the top page</a></p>
   </div>
 </body>
+</html>
 ```
 
+- **`<head>`**: write it as in any other page. Without the character encoding (`<meta charset="UTF-8">`), the text may be garbled on a static site.
 - **When there is no data**: to answer 404 when a product or an article has no data either, write [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) on the data source.
 - **Where to put it**: only the `404.html` and `500.html` at the top are used. `blog/404.html` is an ordinary page.
 - **Writing links**: use the same relative paths as in a page at the top (`style.css`, `index.html`), even though the page may be shown for a URL in a subfolder such as `/blog/old.html` (local development mode has [limitations for pages in subfolders](./local-mode.md#pages-in-subfolders)).

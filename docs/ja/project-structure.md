@@ -29,14 +29,23 @@ project/
 
 ```html
 <!-- 404.html -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>ページが見つかりません</title>
+  <link rel="stylesheet" href="style.css">
+</head>
 <body data-t-include="_parts/layout.html">
   <div data-t-content="main-body">
     <h1>ページが見つかりません</h1>
     <p><a href="index.html">トップページへ戻る</a></p>
   </div>
 </body>
+</html>
 ```
 
+- **`<head>`**: 普通のページと同じように書きます。文字コード（`<meta charset="UTF-8">`）を書かないと、静的サイトで文字化けすることがあります。
 - **データが無いとき**: 商品や記事のデータが無いときも 404 にするには、データソースに [`data-t-required`](./attributes.md#データが無いときに-404-にするdata-t-required) を書きます。
 - **置く場所**: 使われるのは直下の `404.html`・`500.html` だけです。`blog/404.html` は普通のページです。
 - **リンクの書き方**: `/blog/old.html` のようなサブフォルダの URL で表示されるときも、直下のページと同じ相対パス（`style.css`・`index.html`）で書けます（ローカル開発モードでは、[サブフォルダのページの制限](./local-mode.md#サブフォルダのページ)があります）。
