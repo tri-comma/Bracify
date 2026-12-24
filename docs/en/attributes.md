@@ -124,7 +124,7 @@ Fetch data to display in HTML and give it a name.
 
 #### External feeds (RSS / Atom)
 
-Write the URL of an RSS 2.0 or Atom feed that another service publishes (a YouTube channel, note or a blog, a podcast, and so on) in `href`, and its items can be used as a list of records. No account or API key is needed.
+Write the URL of an RSS (2.0 or 1.0) or Atom feed that another service publishes (a YouTube channel, note or a blog, a podcast, and so on) in `href`, and its items can be used as a list of records. No account or API key is needed.
 
 ```html
 <link data-t-source="videos" href="https://www.youtube.com/feeds/videos.xml?channel_id=UCxxxx&_limit=6">
@@ -142,21 +142,21 @@ Write the URL of an RSS 2.0 or Atom feed that another service publishes (a YouTu
 - **Order**: without `_sort`, the order written in the feed (newest first for most feeds).
 - **Fields**: whatever the kind of feed, each record has the fields below. A missing field is empty.
 
-  | Field | Content | RSS 2.0 | Atom |
+  | Field | Content | RSS 2.0 and 1.0 | Atom |
   |---|---|---|---|
-  | `id` | The item's ID | `guid`, else `link` | `id`, else `link` |
-  | `title` | Title (text only) | `title` | `title` |
+  | `id` | The item's ID | `guid`, else `link`, else `item-<its position>` | `id`, else `link`, else `item-<its position>` |
+  | `title` | Title (text) | `title` | `title` (HTML tags are removed when `type="html"` or `"xhtml"`) |
   | `link` | URL of the item's page | `link` | `href` of the `link` with `rel="alternate"`, else of the first `link` |
   | `published` | Publication time (ISO 8601, UTC, e.g. `2026-01-05T09:00:00.000Z`) | `pubDate`, else `dc:date` | `published`, else `updated` |
   | `updated` | Update time (ISO 8601, UTC) | `dc:date`, else `pubDate` | `updated`, else `published` |
-  | `summary` | Summary (text with HTML tags removed, up to 1000 characters) | `description` | `summary`, else `content` (`media:description` for YouTube) |
+  | `summary` | Summary (text with HTML tags removed, up to 1000 characters) | `description`, else `content:encoded`, else `media:description` | `summary`, else `content`, else `media:description` (YouTube) |
   | `image` | Image URL | see below | see below |
   | `author` | Author's name | `dc:creator`, else `author` | `name` of `author` |
 
-  `image` is looked up in this order: `media:thumbnail` (also inside `media:group`), an image `media:content`, an image `enclosure`, `itunes:image`, then the first `<img>` of the summary or content. URL fields (`link`, `image`) take only `http://` and `https://` URLs.
+  `image` is looked up in this order: `media:thumbnail` (also inside `media:group`), an image `media:content`, an image `enclosure`, `itunes:image`, then the first `<img>` of the summary or content. URL fields (`link`, `image`) take only `http://` and `https://` URLs. `id` is kept as it is, since it may start with `tag:`, `urn:` and so on, but one starting with `javascript:`, `vbscript:` or `data:` is replaced with `item-<its position>` (so that `<a href="{source.id}">` never runs a script). Only the items directly under the feed (for RSS 2.0, directly under `channel`) are read; items nested inside an item are not.
 - **Where it is fetched**: the server (SSR) and static builds (the [CLI build](./deployment.md#cli-build) and the Studio export) fetch the feed and embed it in the page. The browser never fetches another site's feed directly (most services do not allow it). When the browser (CSR) fetches data again, after a page switch for example, it gets what the server fetched from the server's `/_sys/feeds.json?href=<the href value>`.
-- **Cache**: fetched content is reused without fetching again for "Feed cache (minutes)" in the [settings](./settings.md) (30 minutes by default). After that, a request gets the page with the content at hand, and the feed is fetched again in the background. Only when there is no content at hand does the request wait for the fetch (10 seconds at most). The cache is kept in a `feeds` folder in the same folder as `data.db`, and survives restarts. When it is kept in the project's `_sys`, a `feeds/` line is added to `_sys/.gitignore` so that it stays out of Git (the file is created if missing; other lines are left as they are).
-- **When it cannot be fetched**: the content fetched last time is used; if there is none, an empty list. The page never fails. The reason is logged.
+- **Cache**: fetched content is reused without fetching again for "Feed cache (minutes)" in the [settings](./settings.md) (30 minutes by default). After that, a request gets the page with the content at hand, and the feed is fetched again in the background. Only when there is no content at hand does the request wait for the fetch (10 seconds at most for the whole fetch, redirects included). The cache is kept in a `feeds` folder in the same folder as `data.db`, and survives restarts. When it is kept in the project's `_sys`, a `feeds/` line is added to `_sys/.gitignore` so that it stays out of Git (the file is created if missing; other lines are left as they are).
+- **When it cannot be fetched**: the content fetched last time is used; if there is none, an empty list. The page never fails. The reason is logged. A feed that has never been fetched is tried again by a request one minute later, without waiting for the cache time (every minute until it is fetched).
 - **Local mode** (`file://`): feeds cannot be fetched and become an empty list (with a warning in the browser console). Check the display in the server preview (Studio).
 - **Safety limits**: see "Fetching external feeds" in [Security](./security.md).
 

@@ -124,7 +124,7 @@ HTMLに出力するデータを取得し、そのデータに名前をつけま�
 
 #### 外部のフィード（RSS / Atom）
 
-YouTube のチャンネル、note・ブログ、ポッドキャストなど、ほかのサービスが公開している RSS 2.0 / Atom のフィードを、`href` に URL で書くと、その項目をレコードの一覧として使えます。アカウントや API キーは要りません。
+YouTube のチャンネル、note・ブログ、ポッドキャストなど、ほかのサービスが公開している RSS（2.0・1.0）/ Atom のフィードを、`href` に URL で書くと、その項目をレコードの一覧として使えます。アカウントや API キーは要りません。
 
 ```html
 <link data-t-source="videos" href="https://www.youtube.com/feeds/videos.xml?channel_id=UCxxxx&_limit=6">
@@ -142,21 +142,21 @@ YouTube のチャンネル、note・ブログ、ポッドキャストなど、�
 - **並び順**: `_sort` が無いときは、フィードに書かれた順（多くのフィードは新しい順）です。
 - **項目**: フィードの種類にかかわらず、次の名前の項目を持つレコードになります。無い項目は空です。
 
-  | 項目 | 内容 | RSS 2.0 | Atom |
+  | 項目 | 内容 | RSS 2.0・1.0 | Atom |
   |---|---|---|---|
-  | `id` | 項目の ID | `guid`、無ければ `link` | `id`、無ければ `link` |
-  | `title` | 題名（文字だけ） | `title` | `title` |
+  | `id` | 項目の ID | `guid`、無ければ `link`、無ければ `item-<何番目か>` | `id`、無ければ `link`、無ければ `item-<何番目か>` |
+  | `title` | 題名（文字） | `title` | `title`（`type="html"`・`"xhtml"` のときは HTML のタグを取り除きます） |
   | `link` | 項目のページの URL | `link` | `link`（`rel="alternate"`、無ければ最初の `link`）の `href` |
   | `published` | 公開日時（ISO 8601、UTC。例: `2026-01-05T09:00:00.000Z`） | `pubDate`、無ければ `dc:date` | `published`、無ければ `updated` |
   | `updated` | 更新日時（ISO 8601、UTC） | `dc:date`、無ければ `pubDate` | `updated`、無ければ `published` |
-  | `summary` | 概要（HTML のタグを取り除いた文字。1000 文字まで） | `description` | `summary`、無ければ `content`（YouTube は `media:description`） |
+  | `summary` | 概要（HTML のタグを取り除いた文字。1000 文字まで） | `description`、無ければ `content:encoded`、無ければ `media:description` | `summary`、無ければ `content`、無ければ `media:description`（YouTube） |
   | `image` | 画像の URL | 下記 | 下記 |
   | `author` | 作者の名前 | `dc:creator`、無ければ `author` | `author` の `name` |
 
-  `image` は、`media:thumbnail`（`media:group` の中も含む）→ 画像の `media:content` → 画像の `enclosure` → `itunes:image` → 概要・本文の最初の `<img>` の順に探します。URL の項目（`link`・`image`）は `http://` か `https://` のものだけを使います。
+  `image` は、`media:thumbnail`（`media:group` の中も含む）→ 画像の `media:content` → 画像の `enclosure` → `itunes:image` → 概要・本文の最初の `<img>` の順に探します。URL の項目（`link`・`image`）は `http://` か `https://` のものだけを使います。`id` は `tag:`・`urn:` などで始まることもあるのでそのまま使いますが、`javascript:`・`vbscript:`・`data:` で始まるものは `item-<何番目か>` に置き換えます（`<a href="{ソース名.id}">` と書いても、スクリプトが動かないため）。項目は、フィードの直下（RSS 2.0 は `channel` の直下）にあるものだけを読み、項目の中に入れ子になった項目は読みません。
 - **取得する場所**: サーバー（SSR）と静的なビルド（[CLI ビルド](./deployment.md#cli-ビルド)・Studio の書き出し）が取りに行き、ページに埋め込みます。ブラウザが他のサイトのフィードを直接取りに行くことはありません（ほとんどのサービスが許していないため）。ページの切り替えのあとなど、ブラウザ（CSR）がデータを取り直すときは、サーバーの `/_sys/feeds.json?href=<href の値>` から、サーバーが取得した内容を受け取ります。
-- **キャッシュ**: 取得した内容は、[設定一覧](./settings.md)の「Feed cache (minutes)」（既定 30 分）の間、取り直さずに使います。過ぎたあとのリクエストでは、手元の内容でページを返し、裏で取り直します。手元に内容が無いときだけ、取得を待ちます（最大 10 秒）。キャッシュは `data.db` と同じフォルダの `feeds` フォルダに保存し、サーバーを再起動しても残ります。プロジェクトの `_sys` に保存するときは、Git に入らないよう `_sys/.gitignore` へ `feeds/` の行を加えます（ファイルが無ければ作ります。ほかの行は変えません）。
-- **取得できないとき**: 前回取得できた内容を使います。それも無ければ空の一覧にします。ページはエラーになりません。ログに理由が出ます。
+- **キャッシュ**: 取得した内容は、[設定一覧](./settings.md)の「Feed cache (minutes)」（既定 30 分）の間、取り直さずに使います。過ぎたあとのリクエストでは、手元の内容でページを返し、裏で取り直します。手元に内容が無いときだけ、取得を待ちます（転送を含めて、取得全体で最大 10 秒）。キャッシュは `data.db` と同じフォルダの `feeds` フォルダに保存し、サーバーを再起動しても残ります。プロジェクトの `_sys` に保存するときは、Git に入らないよう `_sys/.gitignore` へ `feeds/` の行を加えます（ファイルが無ければ作ります。ほかの行は変えません）。
+- **取得できないとき**: 前回取得できた内容を使います。それも無ければ空の一覧にします。ページはエラーになりません。ログに理由が出ます。一度も取得できていないフィードは、キャッシュの時間を待たずに、1 分たってからのリクエストで取り直します（取得できるまで 1 分ごと）。
 - **ローカルモード**（`file://`）: フィードは取得できず、空の一覧になります（ブラウザのコンソールに警告が出ます）。表示はサーバーのプレビュー（Studio）で確かめてください。
 - **安全のための制限**: [セキュリティ](./security.md)の「外部のフィードの取得」を参照してください。
 
