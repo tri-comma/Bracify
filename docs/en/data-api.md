@@ -285,6 +285,8 @@ When data that should have one record has two, a placeholder such as `{site.titl
 6. Open the Studio screen again, and if there is a "Use the file" button, press it.
 7. If "Records" shows only one record and its `id` is `__default__`, the data is fixed. If not, look for an extra `,` or a `[ ]` left in the file and do it again from step 5 ("Kept in step" is shown even when the file is broken, so it does not tell you).
 
+If the entity has a password field (`type="password"`), step 3 writes the passwords to the file too. Before you share the file or put it in Git, also remove the password line in step 5. This removes it from the data as well, so enter it again with the form on your site after step 7. If "Save to the file" appears after that, do not press it (it writes the password to the file again).
+
 If there is no file, instead of steps 3 to 5 make one in the form of step 5 with the content you want, looking at "Records". If the file has no `[ ]` and no `id`, and you only want to go back to its content, steps 6 and 7 are enough.
 
 **A published site** (publishing again does not replace the data on the server, so you fix it on the site)
@@ -292,17 +294,17 @@ If there is no file, instead of steps 3 to 5 make one in the form of step 5 with
 1. Set the [admin password](./auth.md#setting-the-admin-password) (not needed if it is already set).
 2. If the file on your computer (`_sys/data/<entity>.json`) is wrapped in `[ ]`, fix it with the steps for a project on your computer above.
 3. In Studio's data manager, press "Scaffold" for the entity. This makes `<entity>/index.html` and `<entity>/edit.html` (not if pages with the same names exist: if Scaffold made them earlier, use them as they are; otherwise rename them first).
-4. Write `<meta name="bracify-access" content="admin">` in the `<head>` of both pages.
+4. Write `<meta name="bracify-access" content="admin">` in the `<head>` of both pages (without it, anyone can see the content).
 5. Write `<pre>{site | json}</pre>` just below `<body>` in `index.html` (`site` is the name of the entity).
 6. Publish.
-7. Open `/<entity>/index.html` on the site and log in. Every field of the two records is shown with its `id`.
+7. In a browser that is not logged in, open `/<entity>/index.html` on the site and log in (if you are not asked to log in, step 4 is missing: fix it and publish again at once). Every field of the two records is shown with its `id`. Password fields are shown too, so open it where nobody else can see.
 8. Note down the content you want to keep. The steps below cannot copy a list field (`[ ... ]`). If you need a list of the record whose `id` is not `__default__`, stop here and do not delete it (the page stays empty until then).
 9. If `edit.html` has no input for a field you noted, add one to the `?_method=PUT` form, such as `<label>Owner <input name="footer.owner"></label>`, and publish again (add `type="number"` for a number and `type="checkbox"` for on/off).
 10. Open `/<entity>/edit.html?id=__default__` on the site, enter the content you noted and press "Save" (do the same if the form is empty; choose files again).
 11. On `index.html`, check that the record with `"id": "__default__"` has everything you noted.
 12. Press "Delete" on each row whose "Edit" link does not go to `?id=__default__` (point at the link to see). It does not ask first, and the record cannot be brought back.
 13. If only the record with `"id": "__default__"` is left and the site shows its content again, the data is fixed.
-14. If you renamed pages in step 3, delete the Scaffold pages, restore the names and publish again.
+14. Remove the `<pre>` you added in step 5 (you can delete the Scaffold pages altogether), restore the names of any pages you renamed in step 3, and publish again.
 
 `__default__` is the `id` Bracify gives to one record written without an `id`.
 
