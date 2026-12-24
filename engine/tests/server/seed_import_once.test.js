@@ -7,7 +7,8 @@ import { createRequire } from 'module';
 
 // Regression tests for Issue #42: SQLiteAdapter.init() re-imported every _sys/data/*.json seed on every
 // start (INSERT OR IGNORE), so deleted seed records came back, and each record was its own autocommit.
-// Seeds must be imported once per entity, inside a single transaction.
+// Seeds must be imported once per entity, inside a single transaction. Since #148 a changed file replaces the data again
+// unless the data was written through the Data API (tests/server/seed_sync.test.js).
 
 const require = createRequire(import.meta.url);
 const SQLiteAdapter = require('../../server/db/drivers/sqlite.cjs');
@@ -185,12 +186,13 @@ test('seed import: a pre-existing DB without markers keeps its rows and is not r
         const a = await start();
         await a.remove('books', { id: '1' });
         // Simulate a DB written by the old code: rows present, no seed markers
-        await new Promise((res, rej) => a.db.run("DELETE FROM config WHERE name LIKE 'seed_imported:%'", (e) => e ? rej(e) : res()));
+        await new Promise((res, rej) => a.db.run("DELETE FROM config WHERE name LIKE 'seed%'", (e) => e ? rej(e) : res()));
         await a.close();
 
         const b = await start();
         assert.deepStrictEqual(ids(await b.find('books')), ['2'], 'deleted record must stay deleted after marker migration');
-        assert.strictEqual(await b.getConfig('seed_imported:books'), true, 'marker is written for the existing entity');
+        // The rows differ from the file: they disagree (#148), and Studio asks which to keep
+        assert.deepStrictEqual(await b.getConfig('seed:books'), { hash: null, changed: true });
     });
 });
 
@@ -200,7 +202,8 @@ test('seed import: a malformed seed file is skipped and its entity is not marked
         writeSeed(dataDir, 'books', [{ id: '1' }]);
         const a = await start();
         assert.deepStrictEqual(ids(await a.find('books')), ['1']);
-        assert.strictEqual(await a.getConfig('seed_imported:bad'), null);
-        assert.strictEqual(await a.getConfig('seed_imported:books'), true);
+        assert.strictEqual(await a.getConfig('seed:bad'), null);
+        assert.strictEqual((await a.getConfig('seed:books')).changed, false);
+        assert.match((await a.getConfig('seed:books')).hash, /^[0-9a-f]{64}$/);
     });
 });
