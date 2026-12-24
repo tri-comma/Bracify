@@ -11,6 +11,7 @@ const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
+const ssrData = require('./ssr-data.cjs');
 const auth = require('./auth.cjs');
 const protection = require('./protection.cjs');
 const messages = require('./messages.cjs');
@@ -189,79 +190,7 @@ class EngineServer {
         if (!this.currentProjectPath) return new Map();
         if (!this.writeSchemaCache) {
             const root = this.currentProjectPath;
-            const build = (async () => {
-                const byEntity = new Map();
-                const publicAccess = new Map();
-                // Every write form, DELETE ones included, per entity: where a refusal finds its page, language and labels (#120)
-                const allForms = new Map();
-                // Includes are resolved only inside the forms and for layouts whose partial holds a <form> (each partial is
-                // read once per scan); other files are never parsed. This is far cheaper than a full include/layout
-                // render per page.
-                const partials = new Map();
-                const resolve = (includePath) => {
-                    if (!partials.has(includePath)) partials.set(includePath, this.resolveInclude(includePath));
-                    return partials.get(includePath);
-                };
-                // Whether a partial contains a <form>, directly or through its own includes (memoized per scan)
-                const FORM_RE = /<form[\s>]/i;
-                const INCLUDE_RE = /data-t-include\s*=\s*["']([^"'{]+)["']/gi;
-                const formFlags = new Map();
-                const leadsToForm = (includePath, stack = []) => {
-                    if (stack.length === 0 && formFlags.has(includePath)) return formFlags.get(includePath);
-                    let found = false;
-                    const partial = stack.includes(includePath) || stack.length >= 10 ? null : resolve(includePath);
-                    if (partial) {
-                        if (FORM_RE.test(partial)) found = true;
-                        else {
-                            for (const m of partial.matchAll(INCLUDE_RE)) {
-                                if (leadsToForm(m[1], [...stack, includePath])) { found = true; break; }
-                            }
-                        }
-                    }
-                    if (stack.length === 0) formFlags.set(includePath, found);
-                    return found;
-                };
-                // A file that some scanned page filled as a layout (static include path, partial with slots) is counted
-                // through those pages, not on its own; any other file (unused layout, dynamic include paths) is counted as is.
-                const rootDir = path.resolve(root);
-                const normKey = (p) => {
-                    const k = path.posix.normalize(String(p).replace(/\\/g, '/').replace(/^(?:\.?\/)+/, ''));
-                    return process.platform === 'win32' ? k.toLowerCase() : k;
-                };
-                const usedLayouts = new Set();
-                const scanned = []; // { key, forms } per scanned file
-                for (const file of schemaScanner.walkHtml(rootDir)) {
-                    let html;
-                    try { html = fs.readFileSync(file, 'utf-8'); } catch (e) { continue; }
-                    if (!FORM_RE.test(html)) {
-                        // No <form> of its own: only a page including a form layout can contribute
-                        const includes = Array.from(html.matchAll(INCLUDE_RE), m => m[1]);
-                        if (!includes.some(p => leadsToForm(p))) continue;
-                    }
-                    const page = '/' + path.relative(rootDir, file).split(path.sep).join('/');
-                    const forms = schemaScanner.scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true, page });
-                    if (forms.length) scanned.push({ key: normKey(path.relative(rootDir, file)), forms });
-                    // Yield between files so a large project does not stall request handling
-                    await new Promise(r => setImmediate(r));
-                }
-                for (const { key, forms } of scanned) {
-                    if (usedLayouts.has(key)) continue;
-                    for (const form of forms) {
-                        if (!allForms.has(form.entity)) allForms.set(form.entity, []);
-                        allForms.get(form.entity).push(form);
-                        if (form.access === 'public') {
-                            if (!publicAccess.has(form.entity)) publicAccess.set(form.entity, new Set());
-                            publicAccess.get(form.entity).add(form.kind);
-                        }
-                        if (form.kind === 'DELETE') continue;
-                        if (!byEntity.has(form.entity)) byEntity.set(form.entity, []);
-                        byEntity.get(form.entity).push(form);
-                    }
-                }
-                byEntity.publicAccess = publicAccess;
-                byEntity.allForms = allForms;
-                return byEntity;
-            })();
+            const build = schemaScanner.scanProjectWriteSchema(root, (includePath) => this.resolveInclude(includePath));
             this.writeSchemaCache = build;
             build.catch(() => { if (this.writeSchemaCache === build) this.writeSchemaCache = null; });
         }
@@ -1066,65 +995,14 @@ class EngineServer {
                             if (studioResult !== undefined) return studioResult;
                         }
 
-                        // Security Validation
-                        const validHrefPattern = /^(\/|\\)?_sys(\/|\\)data(\/|\\)([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
-                        const match = href.match(validHrefPattern);
-                        if (!match || match[4].startsWith('_')) {
-                            this.logger(`[Security] SSR blocked invalid or system href: ${href}`);
-                            return null;
-                        }
-
-                        if (href.includes('_sys/data/')) {
-                            try {
-                                const urlStr = href.startsWith('http') ? href : `http://localhost/${href.replace(/^\//, '')}`;
-                                const url = new URL(urlStr);
-                                let entity = url.pathname.split('/').pop().replace('.json', '');
-                                const filters = Object.fromEntries(url.searchParams);
-
-                                // Handle cases where entity might be projects.json in URL
-                                if (entity.endsWith('.json')) entity = entity.replace('.json', '');
-
-                                // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118).
-                                // Clamped before the _limit=1 check below.
-                                const maxLimit = settings.effective(this.currentProjectPath).maxLimit;
-                                // A present _limit that is negative or not a number (-1 = unlimited in SQLite, "abc") is clamped too;
-                                // an empty / unresolved-placeholder _limit is ignored by the DB layer and stays uncapped.
-                                if (maxLimit > 0 && filters._limit !== undefined && filters._limit !== '' && !/[{}]/.test(filters._limit)) {
-                                    const asked = parseInt(filters._limit, 10);
-                                    if (!(asked >= 0 && asked <= maxLimit)) filters._limit = String(maxLimit);
-                                }
-
-                                const results = await db.find(entity, filters);
-                                // Records of an entity that notifies (#108, the inbox): a password / file value that a form sent is never
-                                // handed to a page (it would travel in the page state, even when the page does not show it)
-                                const hidden = await this.hiddenFields(entity, { showFiles: !!user || this.dev });
-                                if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
-                                    for (const r of results) {
-                                        for (const name of hidden.hide) schemaScanner.deletePath(r, name);
-                                        // A file field's value is handed over only as the file this server stored (never any other value)
-                                        for (const name of hidden.files) if (!uploads.idOfValue(schemaScanner.getPath(r, name))) schemaScanner.deletePath(r, name);
-                                    }
-                                }
-                                // _total: matches before _limit/_offset (a meta property like _length, not a record field)
-                                if (Array.isArray(results)) {
-                                    const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
-                                    const total = paged ? await db.count(entity, filters) : results.length;
-                                    Object.defineProperty(results, '_total', { value: total, writable: true, configurable: true });
-                                }
-                                this.logger(`[Bracify] SSR Fetch: ${href} -> ${results ? (Array.isArray(results) ? results.length : 1) : 0} items`);
-
-                                // Unwrap single item if limit=1
-                                if (filters._limit === '1' && results && Array.isArray(results) && results.length === 1) {
-                                    Object.defineProperty(results[0], '_total', { value: results._total, writable: true, configurable: true });
-                                    return results[0];
-                                }
-
-                                return results;
-                            } catch (e) {
-                                this.logger(`[Bracify] SSR Fetch Error: ${e.message}`);
-                            }
-                        }
-                        return null;
+                        // Project data, resolved exactly like the CLI build does (#145)
+                        return ssrData.fetchSource(href, {
+                            db,
+                            // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
+                            maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
+                            hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!user || this.dev }),
+                            logger: this.logger
+                        });
                     }, this.logger, { beforeSerialize });
 
                     // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
@@ -1137,29 +1015,13 @@ class EngineServer {
                         }
                     }
 
-                    // Inject Client State Script
-                    // window._sys provides context (query/params)
-                    // window.__BRACIFY_DATA__ provides pre-fetched sources to avoid double-fetching
-                    // Security: Escape < to \u003c to prevent XSS (script breakout like </script>)
-                    // (U+2028 / U+2029 are escaped too: they are legal in JSON but line terminators for some JS tooling)
-                    // _total is a non-enumerable meta property (JSON drops it), so it travels in a side map and is re-attached
-                    const totals = {};
-                    for (const [k, v] of Object.entries(data)) {
-                        if (v && typeof v === 'object' && typeof v._total === 'number') totals[k] = v._total;
-                    }
-                    // The state is one JSON element (read by the engine with JSON.parse, also from a fetched page on SPA navigation);
-                    // the small script below publishes it as window._sys / window.__BRACIFY_DATA__ for page scripts.
+                    // Inject Client State Script: the state element (window._sys context and the pre-fetched sources, so the
+                    // client does not fetch them again; read with JSON.parse, also from a fetched page on SPA navigation) and
+                    // a small script that publishes it as window._sys / window.__BRACIFY_DATA__ for page scripts.
                     const { _sys: _omitSys, ...stateData } = data; // _sys travels once, as `sys`
-                    const stateJson = JSON.stringify({ sys: _sysData, data: stateData, totals })
-                        .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-                    const stateScript = `<script type="application/json" id="__bracify_state__">${stateJson}</script>` +
+                    const stateScript = ssrData.stateElement(stateData, _sysData) +
                         `<script>(function () { var s = JSON.parse(document.getElementById('__bracify_state__').textContent); window._sys = s.sys; window.__BRACIFY_SSR__ = true; var d = window.__BRACIFY_DATA__ = s.data, t = s.totals; for (var k in t) if (d[k] && typeof d[k] === 'object') Object.defineProperty(d[k], '_total', { value: t[k], writable: true, configurable: true }); })();</script>`;
-
-                    if (processed.includes('</head>')) {
-                        processed = processed.replace('</head>', `${stateScript}</head>`);
-                    } else {
-                        processed = stateScript + processed;
-                    }
+                    processed = ssrData.injectIntoHead(processed, stateScript);
 
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
@@ -1565,20 +1427,10 @@ class EngineServer {
     // File fields (#107) are handed over only when `showFiles` (the logged-in administrator, or dev mode).
     // Returns { hide: names to delete, files: file field names handed over (checked per record by the caller) }.
     async hiddenFields(entity, { showFiles = false } = {}) {
-        const none = { hide: [], files: [] };
-        if (this.manageProjects || !this.currentProjectPath) return none;
+        if (this.manageProjects || !this.currentProjectPath) return { hide: [], files: [] };
         try {
-            const schema = await this.getWriteSchema();
-            if (!(schema.get(entity) || []).some(f => f.notify)) return none;
-            const hide = new Set(), files = new Set();
-            for (const f of (schema.allForms && schema.allForms.get(entity)) || []) {
-                for (const n of f.secret || []) {
-                    if (showFiles && f.types && f.types[n] === 'file') files.add(n); else hide.add(n);
-                }
-            }
-            for (const n of hide) files.delete(n);
-            return { hide: Array.from(hide), files: Array.from(files) };
-        } catch (e) { return none; }
+            return ssrData.hiddenFieldsOf(await this.getWriteSchema(), entity, { showFiles });
+        } catch (e) { return { hide: [], files: [] }; }
     }
 
     // Hands a saved record to the notifier. Never throws, never logs a value.
