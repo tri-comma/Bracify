@@ -33,6 +33,12 @@ class BaseAdapter {
         return (await this.find(entity, { id: String(id) })).some(r => String(r.id) === String(id));
     }
 
+    // '__default__' (the id given to an object written without one) when it is the id of the entity's only record and the
+    // entity is one-record data (#149), else null. Only the built-in SQLite has such data.
+    async singleId(entity) {
+        return null;
+    }
+
     async remove(entity, filters = {}) {
         throw new Error('Method not implemented: remove');
     }

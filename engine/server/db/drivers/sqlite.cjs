@@ -290,7 +290,8 @@ class SQLiteAdapter extends BaseAdapter {
     // number in the file stays a number; else an array of records with ids, indented by 2.
     _fileContent(file, rows, strict) {
         const data = file ? file.data : undefined;
-        const single = !!(data && typeof data === 'object' && !Array.isArray(data));
+        // An unreadable file and only the record '__default__' (an object without an id): written as one object again (#149)
+        const single = isRecord(data) || (data === undefined && rows.length === 1 && String(rows[0].id) === '__default__');
         if (strict && Array.isArray(data)) {
             if (!data.every(isRecord)) return { unwritable: 'notRecords' };
             const ids = new Set();
@@ -300,7 +301,7 @@ class SQLiteAdapter extends BaseAdapter {
                 ids.add(String(item.id));
             }
         }
-        const items = Array.isArray(data) ? data.filter(isRecord) : (single ? [data] : []);
+        const items = (Array.isArray(data) ? data : [data]).filter(isRecord);
         const numeric = new Set(items.filter(i => typeof i.id === 'number' && Number.isFinite(i.id)).map(i => String(i.id)));
         const idOf = (id) => (numeric.has(id) && String(Number(id)) === id ? Number(id) : id);
         const records = rows.map(r => {
@@ -663,6 +664,21 @@ class SQLiteAdapter extends BaseAdapter {
                 else resolve(!!row);
             });
         });
+    }
+
+    // One-record data (#149): the id of the only record is '__default__' (the id given to an object written without one; a
+    // form or the legacy kv_store may have made it too) and the record has a field besides the id. Decided by the record,
+    // so a file that is {}, broken or gone does not matter; a file that is a list does.
+    async singleId(entity) {
+        if (!this.seedsEnabled(entity)) return null;
+        await this.syncSeed(entity);
+        const rows = await this._all("SELECT id, value FROM data_records WHERE entity = ? LIMIT 2", [entity]);
+        if (rows.length !== 1 || String(rows[0].id) !== '__default__') return null;
+        const file = this._readFile(entity);
+        if (file && Array.isArray(file.data)) return null;
+        let value;
+        try { value = JSON.parse(rows[0].value); } catch (e) { return null; }
+        return isRecord(value) && Object.keys(value).some(k => k !== 'id') ? '__default__' : null;
     }
 
     // A Data API delete: marks the data as changed only when records were deleted

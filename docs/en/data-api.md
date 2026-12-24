@@ -20,7 +20,7 @@ Data operations are performed via HTTP requests, but the response is always a "r
 | Method | Action | Description |
 | :--- | :--- | :--- |
 | `POST` | Create | Creates new data. An `id` that already exists is refused, not overwritten (overwriting is `PUT` only). |
-| `PUT` | Update | Rewrites **only the submitted fields** of the record identified by `id` (a partial update: fields that are not submitted are kept; a record is created if the `id` does not exist). |
+| `PUT` | Update | Rewrites **only the submitted fields** of the record identified by `id` (a partial update: fields that are not submitted are kept; a record is created if the `id` does not exist; [one-record data](#one-record-data-site-settings-and-the-like) is rewritten whatever the `id`). |
 | `DELETE`| Delete | Deletes specified data. |
 
 Standard `<form>` elements can only send `GET` / `POST`, so a `POST` with `_method=PUT` or `_method=DELETE` in the query string is handled as that method (e.g. `<form method="POST" action="/_sys/data/article.json?id=1&_method=DELETE">`).
@@ -33,7 +33,7 @@ The reserved read parameters (`_limit` / `_offset` / `_sort` / `_order` / `_fiel
 
 ### Partial update (`PUT`)
 
-`PUT` requires the target `id` (`?id=` in the query or an `id` field in the form). `PUT` is a **partial update**: it rewrites only the submitted fields and keeps the stored value of every field that is not submitted. An edit form only needs the fields you want to change.
+`PUT` requires the target `id` (`?id=` in the query or an `id` field in the form), except for [one-record data](#one-record-data-site-settings-and-the-like). `PUT` is a **partial update**: it rewrites only the submitted fields and keeps the stored value of every field that is not submitted. An edit form only needs the fields you want to change.
 
 ```html
 <!-- A button that unpublishes an article. The title and body are not lost -->
@@ -131,8 +131,8 @@ The summary message joins the messages as they are in Japanese, and with a space
 | A write by someone not logged in as the administrator (production mode) | 保存するには管理者としてログインしてください。 | Log in as the administrator to save this. |
 | The same, with no admin password set | 保存できるのは管理者だけですが、管理者パスワードが設定されていません。 | Saving is limited to the administrator, and no admin password is set. |
 | `POST` with an `id` that already exists | 同じ ID のデータがすでにあります。 | A record with this id already exists. |
-| An `id` that is neither a string nor a number | ID の値が正しくありません。 | The id is not valid. |
-| `PUT` without an `id` | 更新するデータの ID がありません。 | The id of the record to update is missing. |
+| An `id` that is neither a string nor a number; or a send from a form anyone can send to the `id` `__default__` when it holds no data | ID の値が正しくありません。 | The id is not valid. |
+| `PUT` without an `id` (except for one-record data) | 更新するデータの ID がありません。 | The id of the record to update is missing. |
 | `DELETE` without a condition | 削除するデータの条件がありません。 | The record to delete is not specified. |
 | Rate limit | 送信が多すぎます。しばらくしてから送ってください。 | Too many submissions. Please wait a while and try again. |
 | Time before sending (under 2 seconds) | もう一度送ってください。 | Please send the form again. |
@@ -217,7 +217,7 @@ The data written in `_sys/data/<entity>.json` (an array of records, or a single 
 - **When you create the file later**: if the entity has no data yet, the file's content is imported. If it already has data, you choose in Studio which to use, as when they disagree.
 - **When you delete the file**: the data in `data.db` stays. Editing in Studio does not create the file again. If you later create a file with the same name, it is handled as in "When you create the file later" above.
 - **What is not written to the file**: for an entity that has a password field (`type="password"`), Studio does not write the file when you edit (it saves to `data.db` only).
-- **The file Studio writes**: a file written as a single object stays a single object. Anything else is written as an array with an `id` on each record (indented by 2 spaces). An `id` that is a number in the file stays a number.
+- **The file Studio writes**: a file written as a single object stays a single object. Anything else is written as an array with an `id` on each record (indented by 2 spaces). An `id` that is a number in the file stays a number. If you press "Save to the file" while the file is broken and cannot be read, a single record that was written without an `id` is written as a single object, and anything else as an array.
 - **Files Studio cannot write**: writing these files from Studio would change their content, so editing in Studio does not write them (it saves to `data.db` only and the screen says why). An edit that was not written is a change in the data that the file does not have, so if you then fix the file, the data is not replaced automatically (so the edit is not lost). After fixing the file, choose "Use the file" or "Save to the file" once on Studio's screen; from then on Studio writes the file again. "Save to the file" is the user's own choice, so it rewrites even these files with the current data (as an array with an `id` on each record).
   - A file with two or more records with the same `id` (the import keeps only one)
   - An array with items that are not objects (strings, numbers and so on; they are not imported)
@@ -228,6 +228,86 @@ The data written in `_sys/data/<entity>.json` (an array of records, or a single 
 - **Scope**: only entities stored in the project's built-in SQLite (`_sys/data.db`). Entities routed to an [external database](./database.md) never import the file.
 - **A `data.db` made by an earlier version**: for an entity imported before this mechanism, the first read compares the file with `data.db`. If they match, nothing changes; if not, you choose in Studio which to use, as when they disagree.
 
+### One-record data (site settings and the like)
+
+Write data that can have many records, such as products, articles or votes, as an array `[ { "id": "...", ... } ]`, even when there is only one record. Write data that only ever has one record, such as the site name or contact details, without `[ ]` and without an `id`. This is called "one-record data": you show and update it without thinking about an `id`.
+
+```json
+{ "title": "My site", "tel": "03-0000-0000" }
+```
+
+```html
+<link data-t-source="site" href="_sys/data/site.json">
+...
+<h1>{site.title}</h1>
+
+<!-- Edit form (put it on an administrator page). No id field is needed -->
+<form data-t-scope="site" method="POST" action="/_sys/data/site.json?_method=PUT" data-t-redirect="/index.html">
+  <p data-t-if="_sys.query.error">{_sys.query.error}</p>
+  <input name="title" required>
+  <input name="tel">
+  <button>Save</button>
+</form>
+```
+
+On a published site, only someone logged in as the administrator can save. Protect the page that holds the form with `<meta name="bracify-access" content="admin">` ([admin login and write protection](./auth.md)).
+
+- **Update**: `PUT` rewrites that one record, whether you send no `id` or any `id`. "Edit" in Studio's data manager and editing the file work too.
+  - If the data has nested fields (`{ "footer": { ... } }`) or list fields (`[ ... ]`), edit the file instead of using "Edit" (saving with "Edit" turns those fields into text).
+  - If "Save to the file" is shown in Studio, press it before you edit the file (this puts what was changed by forms and the like into the file). If you have already edited the file, note down your edit, press the button, then edit the file again.
+  - Data updated on a published site does not change when you edit the file and publish, so correct it with the edit form on the site.
+- **Read**: a `?id=...` condition in `data-t-source` is not used; the source is that one record for any `id`. Other conditions (such as `?title=...` or `?id:ne=...`) are used.
+- **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting ("Delete" in Studio does not ask first; if you press it while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
+- **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data. With a form anyone can send (`data-t-access="public"`), the first save may also be refused with "The id is not valid."
+- **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
+- **Scope**: only entities stored in the project's built-in SQLite (with an [external database](./database.md), `PUT` needs an `id`).
+
+If you do not write data with many records as an array, this happens:
+
+- **Pages for an `id` that does not exist**: one-record data shows its content for any `?id=...`, so the page cannot show "not found".
+- **Collecting many records with `PUT`**: if the file holds one sample record written as `{ ... }`, each send overwrites the one before it, and fields that are not sent keep the previous sender's values. If you do not need the sample, write the file as `[]`.
+
+### Fixing data that split into two records
+
+When data that should have one record has two, a placeholder such as `{site.title}` is empty. This happens in the following cases. It is not fixed automatically.
+
+- In an earlier version, a `PUT` with a different `id` was sent
+- A record was added (a `POST` form, or "Create" in Studio)
+- A `PUT` with a different `id` was sent to `{}` or to one record with an `id`
+
+**A project on your computer**
+
+1. Open the entity in Studio's data manager.
+2. If it says "The file and the data disagree.", note down what the file (`_sys/data/<entity>.json`) has now (the next step overwrites it).
+3. If there is a "Save to the file" button, press it. Every field of the two records goes into the file.
+4. Open the file and gather the content you want in the record you keep (copy over what only the other one has).
+5. Remove the other record, the `[ ]` and `"id": "...",`, and save the file in the form `{ "title": "..." }`.
+6. Open the Studio screen again, and if there is a "Use the file" button, press it.
+7. If "Records" shows only one record and its `id` is `__default__`, the data is fixed. If not, look for an extra `,` or a `[ ]` left in the file and do it again from step 5 ("Kept in step" is shown even when the file is broken, so it does not tell you).
+
+If the entity has a password field (`type="password"`), step 3 writes the passwords to the file too. Before you share the file or put it in Git, also remove the password line in step 5. This removes it from the data as well, so enter it again with the form on your site after step 7. If "Save to the file" or "Use the file" appears after that, do not press either (the first writes the password to the file again, and the second removes it from the data).
+
+If there is no file, instead of steps 3 to 5 make one in the form of step 5 with the content you want, looking at "Records". If the file has no `[ ]` and no `id`, and you only want to go back to its content, steps 6 and 7 are enough.
+
+**A published site** (publishing again does not replace the data on the server, so you fix it on the site)
+
+1. Set the [admin password](./auth.md#setting-the-admin-password) (not needed if it is already set).
+2. If the file on your computer (`_sys/data/<entity>.json`) is wrapped in `[ ]`, fix it with the steps for a project on your computer above.
+3. In Studio's data manager, press "Scaffold" for the entity. This makes `<entity>/index.html` and `<entity>/edit.html` (not if pages with the same names exist: if Scaffold made them earlier, use them as they are; otherwise rename them first).
+4. Write `<meta name="bracify-access" content="admin">` in the `<head>` of both pages (without it, anyone can see the content).
+5. Write `<pre>{site | json}</pre>` just below `<body>` in `index.html` (`site` is the name of the entity).
+6. Publish.
+7. In a browser that is not logged in, open `/<entity>/index.html` on the site and log in (if you are not asked to log in, step 4 is missing: fix it and publish again at once). Every field of the two records is shown with its `id`. Password fields are shown too, so open it where nobody else can see.
+8. Note down the content you want to keep. The steps below cannot copy a list field (`[ ... ]`). If you need a list of the record whose `id` is not `__default__`, stop here and do not delete it (the page stays empty until then).
+9. If `edit.html` has no input for a field you noted, add one to the `?_method=PUT` form, such as `<label>Owner <input name="footer.owner"></label>`, and publish again (add `type="number"` for a number, shown in step 7 without `"`, and `type="checkbox"` for `true` or `false`). For text shown with line breaks (`\n`) in step 7, change its input to `<textarea name="..."></textarea>` and publish again, even if `edit.html` already has an `<input>` for it (an `<input>` removes the line breaks).
+10. Open `/<entity>/edit.html?id=__default__` on the site, enter the content you noted and press "Save" (do the same if the form is empty; choose files again). Passwords of a form with notifications (`data-t-notify`) are not shown in step 7. Saving with the field empty erases them, so always enter them again.
+11. On `index.html`, check that the record with `"id": "__default__"` has everything you noted.
+12. Press "Delete" on each row whose "Edit" link does not go to `?id=__default__` (point at the link to see). It does not ask first, and the record cannot be brought back.
+13. If only the record with `"id": "__default__"` is left and the site shows its content again, the data is fixed.
+14. Remove the `<pre>` you added in step 5 (you can delete the Scaffold pages altogether), restore the names of any pages you renamed in step 3, and publish again.
+
+`__default__` is the `id` Bracify gives to one record written without an `id`.
+
 ## Filtering Data
 
 Query parameters attached to the `href` of `data-t-source` narrow down the data to fetch (the same notation is used for `DELETE` filter conditions).
@@ -237,6 +317,8 @@ Query parameters attached to the `href` of `data-t-source` narrow down the data 
 - **`{entity}`**: The type of data (formal name: entity). e.g., `article`, `user`
 - **`{prop}`**: The item name of the data used for filtering (formal name: property)
 - **`{val}`**: The value specified for the condition
+
+For [one-record data](#one-record-data-site-settings-and-the-like), a `?id=...` condition in `data-t-source` is not used.
 
 ### Operators
 

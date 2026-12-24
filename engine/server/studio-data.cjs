@@ -31,7 +31,7 @@ const NO_DATA_FILE = { file: false, conflict: false, dataChanged: false, invalid
 const UNWRITABLE = {
     duplicateIds: 'Edits here are saved to the data only, because some records in the file have the same id. Give each record its own id in the file, and edits are saved to the file again.',
     notRecords: 'Edits here are saved to the data only, because the file has items that are not records (text or numbers, for example). Remove them from the file, and edits are saved to the file again.',
-    singleObject: 'Edits here are saved to the data only, because the file holds one record and the data now has more than one. Write the file as a list of records ([ ... ]), and edits are saved to the file again.',
+    singleObject: 'Edits here are saved to the data only, because the file holds one record and the data now has more than one. "Save to the file" writes them all as a list, and edits are saved to the file again. If there should be only one record (site settings, for example), then open the file and leave only the record you need, without [ ] and without its id. If you already did, press "Use the file".',
     password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file.'
 };
 // What the screen says after an edit that could not be written to the file (the record itself is saved)
@@ -247,7 +247,8 @@ class StudioData {
                     const st = await dbm.seedState(q.entity);
                     if (!st) return { ...NO_DATA_FILE };
                     let reason = st.unwritable;
-                    if (st.file && !reason && hasPassword(await this.schemaFor(dbm, projectPath, q.entity))) reason = 'password';
+                    // Before singleObject too: its text suggests "Save to the file", which would write the passwords (#149)
+                    if (st.file && (!reason || reason === 'singleObject') && hasPassword(await this.schemaFor(dbm, projectPath, q.entity))) reason = 'password';
                     return { ...st, unwritable: reason ? UNWRITABLE[reason] : '' };
                 }
                 const schema = await this.schemaFor(dbm, projectPath, q.entity);

@@ -188,6 +188,12 @@ class DbManager {
         return adapter.exists(entity, id);
     }
 
+    // One-record data (#149): only for entities stored in the built-in SQLite; null for routed ones
+    async singleId(entity) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return adapter === this.projectDB ? adapter.singleId(entity) : null;
+    }
+
     async remove(entity, filters) {
         const adapter = await this.getAdapterForEntity(entity);
         return adapter.remove(entity, filters);
@@ -254,8 +260,9 @@ const find = (entity, filters) => current.find(entity, filters);
 const count = (entity, filters) => current.count(entity, filters);
 const save = (entity, id, data) => current.save(entity, id, data);
 const exists = (entity, id) => current.exists(entity, id);
+const singleId = (entity) => current.singleId(entity);
 const remove = (entity, filters) => current.remove(entity, filters);
 const get = (name) => current.get(name);
 const put = (name, data) => current.put(name, data);
 
-module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, remove, openProject };
+module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, singleId, remove, openProject };
