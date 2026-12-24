@@ -61,7 +61,8 @@ describe('CSR data-t-source: fetch & parse', () => {
         const links = hrefs.map((h, i) => `<link data-t-source="x${i}" href="${h}">`).join('');
         const r = await csr(`<html><head>${links}</head><body><p id="p">{x0.a}</p></body></html>`, { files: { 'secret.json': { a: 1 } } });
         try {
-            assert.strictEqual(r.fetched.length, 0, 'no network request may be made for rejected URLs');
+            // An https:// href is an external feed (#150): only this site's /_sys/feeds.json is asked, never the other host
+            assert.deepStrictEqual(r.fetched, ['/_sys/feeds.json?href=' + encodeURIComponent(hrefs[4])], 'no network request may be made for rejected URLs');
             assert.strictEqual(r.document.querySelector('#p').textContent, '{x0.a}');
         } finally { r.cleanup(); }
     });

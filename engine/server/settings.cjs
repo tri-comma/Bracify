@@ -72,6 +72,8 @@ const REGISTRY = [
     publicSetting('publicMaxRecords', 10000, 10000000, 'public record cap'),
     // Largest size of one uploaded file, in MB (#107). No environment variable.
     { key: 'uploadMaxMB', env: '', default: 5, ...rangedInt(1, 100), message: 'uploadMaxMB must be a whole number from 1 to 100 (largest upload in MB)' },
+    // How long a fetched external feed is used before it is fetched again, in minutes (#150). No environment variable.
+    { key: 'feedCacheMinutes', env: '', default: 30, ...rangedInt(1, 1440), message: 'feedCacheMinutes must be a whole number from 1 to 1440 (minutes before a feed is fetched again)' },
     // Mail account, notification addresses and the auto-reply (#108). The password is not here: see secrets.json below.
     stringSetting('mailService', { check: oneOf('gmail', 'icloud', 'other'), message: 'Mail service must be Gmail, iCloud Mail or Other' }),
     stringSetting('smtpHost', { check: (v) => /^[A-Za-z0-9.-]{1,253}$/.test(v), message: 'SMTP server must be a host name of up to 253 letters, digits, dots and hyphens' }),

@@ -78,6 +78,16 @@
                 </div>
 
                 <div class="form-group">
+                    <label>Feed cache (minutes) <span style="color: var(--text-muted); font-weight: normal;">(feedCacheMinutes)</span></label>
+                    <input type="number" name="feedCacheMinutes" min="1" max="1440" step="1">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">
+                        How long an external RSS / Atom feed in <code>data-t-source</code> is used before it is fetched again (1 to 1440).
+                        Currently in effect: {settings.effective.feedCacheMinutes}. Default: {settings.defaults.feedCacheMinutes}.
+                        Leave empty to use the default.
+                    </p>
+                </div>
+
+                <div class="form-group">
                     <label>Admin password</label>
                     <p style="font-size: 0.85rem;">
                         Status:

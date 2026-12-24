@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Feed | Bracify Studio</title>
+    <link data-t-source="feed" href="_sys/studio/feed.json?project={?project}&url={?url}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="../bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <a href="/data/index.html?project={?project}"
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
+            Entities</a>
+
+        <span class="section-label">Feed</span>
+        <h1 data-t-if="feed">{feed.name}</h1>
+
+        <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
+        <p data-t-if="!feed" style="color: var(--text-muted);">This is not a feed of the project.</p>
+
+        <div class="card" data-t-if="feed" style="margin-bottom: 2rem;">
+            <p style="overflow-wrap: anywhere;"><a href="{feed.url}" target="_blank" rel="noopener">{feed.url}</a></p>
+            <p data-t-if="feed.fetched" style="font-size: 0.9rem; color: var(--text-muted);">Last fetched: {feed.fetchedAt} ({feed.count} items)</p>
+            <p data-t-if="!feed.fetched" style="font-size: 0.9rem; color: var(--text-muted);">Not fetched yet.</p>
+            <p data-t-if="feed.hasError" style="color: #ef4444; overflow-wrap: anywhere;">The last fetch failed: {feed.error}</p>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">Read-only: the items come from the feed. Pages show them with the
+                fields title, link, published, updated, summary, image and author.</p>
+            <form method="POST" action="/_sys/studio/feeds/refresh?project={?project}&url={feed.urlParam}">
+                <input type="hidden" name="data-t-redirect" value="/data/feed.html?project={?project}&url={feed.urlParam}">
+                <button type="submit" class="btn-secondary">Refresh now</button>
+            </form>
+        </div>
+
+        <div class="card" data-t-if="feed.count">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Title</th>
+                        <th>Published</th>
+                        <th>Image</th>
+                        <th>Summary</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr data-t-list="feed.items">
+                        <td><a href="{feed.items.link}" target="_blank" rel="noopener">{feed.items.title}</a></td>
+                        <td>{feed.items.published}</td>
+                        <td><img data-t-if="feed.items.image" src="{feed.items.image}" alt="" style="max-width: 96px;"></td>
+                        <td style="font-size: 0.85rem;">{feed.items.summary}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</body>
+
+</html>

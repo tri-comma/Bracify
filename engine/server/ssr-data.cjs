@@ -3,6 +3,7 @@
 
 const schemaScanner = require('./schema-scanner.cjs');
 const uploads = require('./uploads.cjs');
+const { isFeedHref } = require('./feeds.cjs');
 
 const VALID_HREF = /^(\/|\\)?_sys(\/|\\)data(\/|\\)([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
 
@@ -26,8 +27,13 @@ function hiddenFieldsOf(schema, entity, { showFiles = false } = {}) {
 //   db: { find(entity, filters), count(entity, filters) }
 //   maxLimit: the effective cap (0 = none), or a function returning it (read only for a valid href)
 //   hiddenFields: async (entity) => { hide, files }
+//   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
 // Returns null for an href that is not a project data source.
-async function fetchSource(href, { db, maxLimit = 0, hiddenFields, logger = () => {} }) {
+async function fetchSource(href, { db, maxLimit = 0, hiddenFields, feeds = null, logger = () => {} }) {
+    if (isFeedHref(href)) {
+        if (!feeds) return null;
+        try { return await feeds.source(href, { maxLimit }); } catch (e) { logger(`[Feed] Error: ${e.message}`); return []; }
+    }
     const match = String(href).match(VALID_HREF);
     if (!match || match[4].startsWith('_')) {
         logger(`[Security] SSR blocked invalid or system href: ${href}`);

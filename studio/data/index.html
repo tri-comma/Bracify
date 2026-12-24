@@ -38,13 +38,18 @@
                 </thead>
                 <tbody>
                     <tr data-t-list="entities">
-                        <td><a href="/data/entity.html?project={?project}&entity={entities.entity}"
-                                style="color: var(--accent); font-weight: 500;">{entities.entity}</a></td>
+                        <td>
+                            <a data-t-if="!entities.isFeed" href="/data/entity.html?project={?project}&entity={entities.entity}"
+                                style="color: var(--accent); font-weight: 500;">{entities.entity}</a>
+                            <a data-t-if="entities.isFeed" href="/data/feed.html?project={?project}&url={entities.urlParam}"
+                                style="color: var(--accent); font-weight: 500;">{entities.entity}</a>
+                            <span data-t-if="entities.isFeed" style="font-size: 0.8rem; color: var(--text-muted);">Feed</span>
+                        </td>
                         <td>{entities.fieldCount}</td>
                         <td>{entities.count}</td>
-                        <td>{entities.fileCount} file(s)</td>
+                        <td><span data-t-if="!entities.isFeed">{entities.fileCount} file(s)</span><span data-t-if="entities.isFeed" style="overflow-wrap: anywhere;">{entities.url}</span></td>
                         <td>
-                            <form method="POST" action="/_sys/studio/scaffold?project={?project}&entity={entities.entity}">
+                            <form data-t-if="!entities.isFeed" method="POST" action="/_sys/studio/scaffold?project={?project}&entity={entities.entity}">
                                 <input type="hidden" name="data-t-redirect"
                                     value="/data/index.html?project={?project}&scaffolded={entities.entity}">
                                 <button type="submit" class="btn-secondary">Scaffold</button>

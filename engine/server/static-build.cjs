@@ -8,6 +8,7 @@ const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 const ssrData = require('./ssr-data.cjs');
 const { hasAccessMeta } = require('./access-meta.cjs');
+const { Feeds } = require('./feeds.cjs');
 
 // The static build (docs/ja/deployment.md "CLI ビルド"), shared by the CLI and the Studio export (#147):
 // every page is written as the HTML the server (SSR) returns for it, with the project's data.
@@ -181,6 +182,15 @@ async function build(options) {
     };
 
     const { dbm, cleanup } = await openProjectData(inputDir, options.dataDir);
+    // External feeds (#150): fetched again for every build; the project's cache (what the preview fetched) is only the
+    // fallback, and the build never writes it
+    const feeds = options.feeds || new Feeds({
+        projectDir: inputDir,
+        cacheDir: path.join(options.dataDir || path.join(inputDir, '_sys'), 'feeds'),
+        build: true,
+        logger: warn,
+        ...(options.feedOptions || {})
+    });
     try {
         const maxLimit = settings.effective(inputDir).maxLimit;
         const renderPage = async (html, composed) => {
@@ -189,7 +199,7 @@ async function build(options) {
             const fetcher = async (href, name) => {
                 let value;
                 if (name && Object.prototype.hasOwnProperty.call(mockData, name)) value = Bracify.filterLocalData(structuredClone(mockData[name]), href);
-                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields });
+                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, feeds });
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
                 return value;
             };

@@ -53,6 +53,13 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   keeps its last copy, a file that cannot be written fails alone, and an export that stops partway is still recorded,
   so the same folder can be chosen again. The project's `mock-data.json` is used like in the CLI, folder paths that
   differ only in case count as the same, a pasted path may be in quotes, and file-system errors are told in plain words.
+- External RSS / Atom feeds in `data-t-source` (#150): an `https://` feed URL gives a list of records with the same
+  fields for every feed (`title`, `link`, `published`, `updated`, `summary`, `image`, `author`; YouTube and note
+  included), with `_sort` / `_limit` and the other `_` conditions. The server and static builds fetch it (only URLs
+  written in the project's HTML, never internal addresses, 10 s for the whole fetch / 5 MB / 3 redirects; only the
+  items directly under the feed), cache it for "Feed cache (minutes)" (30 by default) and fall back to the last
+  content (a feed never fetched is tried again every minute); the browser gets it from `/_sys/feeds.json`, local
+  mode shows an empty list. Studio lists feeds read-only, one row per feed URL, with "Refresh now".
 
 #### Fixes
 
@@ -125,6 +132,12 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   ページは前回のものを残し、書けなかったファイルはそのファイルだけが失敗し、途中で止まった書き出しも記録するので、同じフォルダに
   もう一度書き出せます。プロジェクトの `mock-data.json` を CLI と同じく使い、大文字・小文字だけが違うフォルダのパスは同じとみなし、
   引用符で囲んで貼り付けたパスも受け付け、ファイルシステムのエラーをわかりやすい言葉で表示します。
+- `data-t-source` で外部の RSS / Atom フィードを読めます（#150）。`https://` のフィードの URL を書くと、どのフィードでも同じ項目
+  （`title`・`link`・`published`・`updated`・`summary`・`image`・`author`。YouTube・note を含む）のレコードの一覧になり、`_sort`・`_limit`
+  などの `_` の条件も使えます。サーバーと静的なビルドが取得し（プロジェクトの HTML に書かれた URL だけ。内部のアドレスは取得しない。
+  転送を含めて全体で 10 秒・5 MB・転送 3 回まで。フィードの直下の項目だけを読む）、「Feed cache (minutes)」（既定 30 分）の間キャッシュして、
+  取得できないときは前回の内容を使います（一度も取得できていないフィードは 1 分ごとに取り直します）。ブラウザは `/_sys/feeds.json` から
+  受け取り、ローカルモードでは空の一覧です。Studio ではフィードの URL ごとに 1 行で読み取り専用で表示し、「Refresh now」で取り直せます。
 
 #### 修正
 
