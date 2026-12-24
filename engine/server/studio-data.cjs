@@ -25,6 +25,23 @@ const PROTECTION_LABELS = [
     ['size', 'Form too large']
 ];
 
+// The data file of an entity (#148): sync.json without a file, and why Studio does not write a file (plain words, for the screen)
+const NO_DATA_FILE = { file: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
+const UNWRITABLE = {
+    duplicateIds: 'Edits here are saved to the data only, because some records in the file have the same id. Give each record its own id in the file, and edits are saved to the file again.',
+    notRecords: 'Edits here are saved to the data only, because the file has items that are not records (text or numbers, for example). Remove them from the file, and edits are saved to the file again.',
+    singleObject: 'Edits here are saved to the data only, because the file holds one record and the data now has more than one. Write the file as a list of records ([ ... ]), and edits are saved to the file again.',
+    password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file.'
+};
+// What the screen says after an edit that could not be written to the file (the record itself is saved)
+const fileNotice = (entity, r) => {
+    if (!r || r.written) return null;
+    if (r.error) return `Saved to the data, but _sys/data/${entity}.json could not be written (another program may have it open). Press "Save to the file" to write it later.`;
+    if (r.raced) return `Saved to the data only: _sys/data/${entity}.json was changed at the same moment. Choose below which to keep.`;
+    return null;
+};
+const hasPassword = (schema) => !!schema && schema.fields.some(f => f.type === 'password');
+
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o && typeof o === 'object') ? o[k] : undefined, obj);
 
 // Derived properties so Studio pages can render generic forms with plain data-t-if
@@ -189,8 +206,14 @@ class StudioData {
                     }));
                 }
                 this.checkEntity(q.entity);
-                // The data file of the entity (#148): { file, conflict, invalid, fileCount, dataCount, removed }
-                if (kind === 'sync') return (await dbm.seedState(q.entity)) || { file: false, conflict: false, fileCount: 0, dataCount: 0, removed: 0 };
+                // The data file of the entity (#148): see adapter seedState(); unwritable is the reason in plain words
+                if (kind === 'sync') {
+                    const st = await dbm.seedState(q.entity);
+                    if (!st) return { ...NO_DATA_FILE };
+                    let reason = st.unwritable;
+                    if (st.file && !reason && hasPassword(await this.schemaFor(dbm, projectPath, q.entity))) reason = 'password';
+                    return { ...st, unwritable: reason ? UNWRITABLE[reason] : '' };
+                }
                 const schema = await this.schemaFor(dbm, projectPath, q.entity);
                 const fields = schema ? schema.fields : [];
                 if (kind === 'schema') {
@@ -225,7 +248,7 @@ class StudioData {
             };
             try {
                 this.checkEntity(q.entity);
-                await this.withProjectDb(q.project, async (dbm, projectPath) => {
+                const result = await this.withProjectDb(q.project, async (dbm, projectPath) => {
                     const schema = await this.schemaFor(dbm, projectPath, q.entity);
                     if (!schema) throw new UserError(`Unknown entity: ${q.entity}`);
 
@@ -245,14 +268,9 @@ class StudioData {
                         return;
                     }
 
-                    // The data file (#148): Studio's edits are written to _sys/data/<entity>.json too, unless the file and the data
-                    // disagree (the edited file is kept), the file is broken, or the entity has a password field
-                    const before = await dbm.seedState(q.entity);
-                    const writeBack = async () => {
-                        if (!before || !before.file || before.conflict || before.invalid) return;
-                        if (schema.fields.some(f => f.type === 'password')) return;
-                        await dbm.writeSeedFile(q.entity);
-                    };
+                    // The data file (#148): Studio's edits are written to _sys/data/<entity>.json too, in the same transaction, when
+                    // the file and the data are in step and the file can be written as it is; never for an entity with a password field
+                    const fileOptions = { toFile: !hasPassword(schema) };
 
                     if (action === 'delete') {
                         if (!q.id) throw new UserError('Record id is required');
@@ -260,10 +278,9 @@ class StudioData {
                         const names = schema.fields.filter(f => f.type === 'file').map(f => f.name);
                         const doomed = [];
                         for (const r of await dbm.find(q.entity, { id: q.id })) doomed.push(...uploads.candidatesOf(r, names));
-                        await dbm.remove(q.entity, { id: q.id });
+                        const result = await dbm.studioRemove(q.entity, { id: q.id }, fileOptions);
                         await uploads.releaseUnreferenced(path.join(projectPath, '_sys', 'uploads'), q.entity, doomed, () => dbm.find(q.entity, {}), names);
-                        await writeBack();
-                        return;
+                        return result;
                     }
 
                     const data = this.server.unflatten(body);
@@ -284,7 +301,7 @@ class StudioData {
                     scanner.coerceRecord(plan, data);
 
                     if (action === 'create') {
-                        await dbm.save(q.entity, null, data);
+                        return dbm.studioSave(q.entity, null, data, fileOptions);
                     } else {
                         if (!q.id) throw new UserError('Record id is required');
                         const existing = (await dbm.find(q.entity, { id: q.id }))[0];
@@ -293,11 +310,11 @@ class StudioData {
                         delete next.id;
                         // A submitted empty number / multi value clears the field
                         for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);
-                        await dbm.save(q.entity, q.id, next);
+                        return dbm.studioSave(q.entity, q.id, next, fileOptions);
                     }
-                    await writeBack();
                 });
-                this.server.redirectBack(req, res, null);
+                if (result && result.error) this.logger(`[Studio] could not write _sys/data/${q.entity}.json: ${result.error.message}`);
+                this.server.redirectBack(req, res, fileNotice(q.entity, result));
             } catch (e) {
                 fail(e);
             }
@@ -357,26 +374,35 @@ class StudioData {
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));
         app.post('/_sys/studio/scaffold', handler('scaffold'));
-        // Resolving a disagreement between the data file and the data (#148): use=file replaces the data with the file,
-        // use=data rewrites the file with the data
+        // Resolving a disagreement between the data file and the data (#148): use=file replaces the data with the file
+        // (only when the data is still as shown: expect = sync.dataHash), use=data rewrites the file with the data
         app.post('/_sys/studio/records/sync', async (req, res) => {
             if (!this.server.checkOrigin(req, res)) return;
             const q = req.query || {};
-            const use = (req.body || {}).use;
+            const body = req.body || {};
+            const use = body.use;
             try {
                 this.checkEntity(q.entity);
                 if (use !== 'file' && use !== 'data') throw new UserError('Choose "Use the file" or "Save to the file".');
-                await this.withProjectDb(q.project, async (dbm) => {
+                const notice = await this.withProjectDb(q.project, async (dbm) => {
                     const state = await dbm.seedState(q.entity);
                     if (!state || !state.file) throw new UserError(`There is no data file for ${q.entity}.`);
                     if (use === 'file') {
                         if (state.invalid) throw new UserError(`_sys/data/${q.entity}.json is not valid JSON. Fix the file first.`);
-                        await dbm.importSeedFile(q.entity);
-                    } else {
-                        await dbm.writeSeedFile(q.entity);
+                        // The data changed since the screen was shown (a form, for example): nothing is changed, the screen shows it anew
+                        if (!(await dbm.importSeedFile(q.entity, String(body.expect || '')))) {
+                            return 'The data changed after this screen was shown, so nothing was changed. Check the numbers again and choose.';
+                        }
+                        return null;
                     }
+                    const r = await dbm.writeSeedFile(q.entity);
+                    if (r && r.error) {
+                        this.logger(`[Studio] could not write _sys/data/${q.entity}.json: ${r.error.message}`);
+                        throw new UserError(`_sys/data/${q.entity}.json could not be written (another program may have it open). Close it and try again.`);
+                    }
+                    return null;
                 });
-                this.server.redirectBack(req, res, null);
+                this.server.redirectBack(req, res, notice);
             } catch (e) {
                 this.logger(`[Studio] sync error: ${e.message}`);
                 this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');

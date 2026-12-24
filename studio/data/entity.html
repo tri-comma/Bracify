@@ -34,9 +34,11 @@
                 Until you choose, the preview uses the data, and edits here are saved to the data only.
                 The file has {sync.fileCount} records; the data has {sync.dataCount}.
             </p>
+            <p data-t-if="sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">{sync.unwritable}</p>
             <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
                 <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
                     <input type="hidden" name="use" value="file">
+                    <input type="hidden" name="expect" value="{sync.dataHash}">
                     <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
                     <button type="submit" class="btn-secondary">Use the file</button>
                 </form>
@@ -47,16 +49,57 @@
                 </form>
             </div>
             <p style="font-size: 0.85rem; color: var(--text-muted);">
-                "Use the file" replaces the data with the file and deletes {sync.removed} records that are not in the file.
-                "Save to the file" rewrites the file with the current data.
+                "Use the file" replaces the data with the file: {sync.removed} records that are not in the file are deleted, and
+                {sync.replaced} records change to what the file says.
+            </p>
+            <p style="font-size: 0.85rem; color: #f59e0b;">
+                "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
+                If you put the file in Git or publish it, check first that it holds no personal information.
             </p>
         </div>
 
-        <div class="card" data-t-if="sync.file !sync.conflict" style="margin-bottom: 2rem;">
+        <div class="card" data-t-if="sync.dataChanged" style="margin-bottom: 2rem; border-color: #f59e0b;">
             <span class="section-label">Data file</span>
+            <p style="color: #f59e0b;">The data has changes that are not in the file.</p>
             <p style="font-size: 0.9rem; color: var(--text-muted);">
+                The data was written here (by forms, for example) and <code>_sys/data/{?entity}.json</code> does not have those changes.
+                Edits here are saved to the data only, so that data received from forms does not go into the file, and a later
+                change to the file does not replace the data. The preview uses the data.
+                The file has {sync.fileCount} records; the data has {sync.dataCount}.
+            </p>
+            <p data-t-if="sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">{sync.unwritable}</p>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">To keep the file and the data in step again, choose one:</p>
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
+                    <input type="hidden" name="use" value="file">
+                    <input type="hidden" name="expect" value="{sync.dataHash}">
+                    <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
+                    <button type="submit" class="btn-secondary">Use the file</button>
+                </form>
+                <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
+                    <input type="hidden" name="use" value="data">
+                    <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
+                    <button type="submit" class="btn-secondary">Save to the file</button>
+                </form>
+            </div>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">
+                "Use the file" replaces the data with the file: {sync.removed} records that are not in the file are deleted, and
+                {sync.replaced} records change to what the file says.
+            </p>
+            <p style="font-size: 0.85rem; color: #f59e0b;">
+                "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
+                If you put the file in Git or publish it, check first that it holds no personal information.
+            </p>
+        </div>
+
+        <div class="card" data-t-if="sync.file !sync.conflict !sync.dataChanged" style="margin-bottom: 2rem;">
+            <span class="section-label">Data file</span>
+            <p data-t-if="!sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">
                 Kept in step with <code>_sys/data/{?entity}.json</code>: edits here are saved to the file too, and edits to the
                 file show here. Data sent by forms is saved to the data only.
+            </p>
+            <p data-t-if="sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">
+                <code>_sys/data/{?entity}.json</code>: {sync.unwritable}
             </p>
         </div>
 

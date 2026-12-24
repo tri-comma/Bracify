@@ -62,9 +62,17 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   also through a layout or a part), so data such as an inbox never becomes a public file (#147).
 - Data files (`_sys/data/*.json`) and `data.db` stay in step, so the server and local mode show the same data (#148):
   an edited file replaces the entity's data on the next read (no restart, production included); edits in Studio's data
-  manager are written to the file too; data written through the Data API (forms) stays in `data.db` only and is never
-  overwritten by a later file edit; when both changed, Studio's entity screen shows the disagreement with "Use the
-  file" and "Save to the file". A `data.db` from an earlier version is compared with the files once.
+  manager are written to the file too while the two are in step; data written through the Data API (forms) stays in
+  `data.db` only and is never overwritten by a later file edit, and after that Studio's edits are not written to the
+  file either, so received data never goes into it (the entity screen says "The data has changes that are not in the
+  file"); when both changed, Studio's entity screen shows the disagreement. Either way you choose "Use the file" (the
+  screen shows how many records it deletes and changes, and nothing is done if the data changed meanwhile) or "Save to
+  the file" (the screen says that data received from forms goes into the file). Studio does not write a file with
+  repeated ids or items that are not records, nor a one-object file when a record is added, and says why; ids that are
+  numbers in the file stay numbers. A file changed just before Studio writes it, or one that cannot be written (open in
+  another program), is left as it is and treated as a disagreement; the record is still saved. A deleted file made
+  again is handled like a file created later. Entities routed to an external database never import their file. A
+  `data.db` from an earlier version is compared with the files once.
 
 ### 日本語
 
@@ -118,9 +126,15 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   出力しなくなります。受信一覧などのデータが、誰でも見られるファイルになりません（#147）。
 - データのファイル（`_sys/data/*.json`）と `data.db` をそろえ、サーバーとローカルモードで同じデータが表示されるようになります（#148）。
   ファイルを書き換えると、次に読むときにそのエンティティのデータを置き換えます（再起動不要。本番モードでも同じ）。Studio のデータ管理での
-  編集はファイルにも書きます。Data API（フォーム）で書き込んだデータは `data.db` にだけ保存し、あとからファイルを書き換えても上書き
-  しません。両方が変わったときは、Studio のエンティティの画面に食い違いを表示し、「Use the file」か「Save to the file」を選びます。
-  以前の版の `data.db` は、一度だけファイルと比べます。
+  編集は、そろっている間はファイルにも書きます。Data API（フォーム）で書き込んだデータは `data.db` にだけ保存し、あとからファイルを
+  書き換えても上書きしません。その後の Studio での編集もファイルには書かないので、受け付けたデータがファイルに入りません（エンティティの
+  画面に「データにはファイルに無い変更があります」と表示します）。両方が変わったときは、Studio のエンティティの画面に食い違いを表示します。
+  どちらの場合も「Use the file」（消えるレコードと内容が変わるレコードの数を表示し、その間にデータが変わっていれば何もしません）か
+  「Save to the file」（フォームで受け付けたデータもファイルに入ることを表示します）を選びます。同じ `id` のレコードがあるファイル、
+  オブジェクトでない項目があるファイル、1 件のオブジェクトのファイルにレコードを追加したときは、Studio はファイルを書かず、理由を表示します。
+  ファイルで数値だった `id` は数値のまま書きます。Studio が書く直前に書き換わったファイルや、ほかのプログラムが開いていて書けないファイルは
+  そのままにして、食い違ったときとして扱います（レコードは保存します）。消したあとで作り直したファイルは、あとから作ったファイルと同じに
+  扱います。外部データベースに振り分けたエンティティは、ファイルを取り込みません。以前の版の `data.db` は、一度だけファイルと比べます。
 
 ## [0.2.0] - 2026-10-30
 
