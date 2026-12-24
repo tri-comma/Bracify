@@ -28,18 +28,20 @@ awk '/^```js t127.cjs$/{f=1;next} /^```$/{f=0} f' $MD > $W/t127.cjs; node --chec
 
 ### 2.2 確認用スクリプト
 
-2.4 の `t127.cjs` は、3 章の表を読んで実行する。モードは独立しているので並行に動かせる。1 本は 1 分以内（`old` だけは、変更前の版で表示を待ち切るテストがあるので 1〜2 分）に終わり、起動したサーバーとブラウザは自分で止める。
+2.4 の `t127.cjs` は、3 章の表を読んで実行する。モードは独立しているので、`nav` のほかは並行に動かせる。1 本は 1 分以内（`old` だけは、変更前の版で表示を待ち切るテストがあるので 1〜2 分）に終わり、起動したサーバーとブラウザは自分で止める。
 
 ```bash
 run() { for m in "$@"; do timeout 240 node $W/t127.cjs $m > $W/$m.log 2>&1 & done; wait; for m in "$@"; do grep -E '^NG|^ERR| (OK|NG)$' $W/$m.log || echo "ERR $m"; done; }
-run http table local          # A・C・D・E: 386 ／ B（サーバーと CLI）: 192 ／ B（ローカルモード）と H: 93
-run web static studio compat  # F: 15 ／ I: 25 ／ J: 9 ／ K-01〜K-03: 69
+run http table local          # A・C・D・E: 386 ／ B（サーバーと CLI）: 192 ／ B（ローカルモード）と H、L-01d〜L-01f: 107
+run nav                       # F-10〜F-13、L-01a〜L-01c: 578
+run web static studio compat  # F-01〜F-09: 15 ／ I: 25 ／ J: 9 ／ K-01〜K-03: 69
 run old guard                 # G-06: 19 ／ G-07: 23
 rm -rf $W                   # すべて終わってから
 ```
 
 - 合格: 各モードの最後の行が `http: 386 / 386 OK` のように、上のコメントの数（確かめる回数）で終わり、`NG` と `ERR` の行が無い。数が少なければ、動いていない項目がある。`NG` の行には項目 ID・実際の結果が出る。すべての結果は `$W/モード.log` にある。
-- 1 項目だけ動かすときは ID の先頭を付ける: `node $W/t127.cjs table B-03`。
+- 1 項目だけ動かすときは ID の先頭を付ける: `node $W/t127.cjs table B-03`。`old` と `guard` は、ID を付けずに動かす。
+- `nav` は単独で動かす。`npm test` などと同時に動かさない（負荷が高いと、待ち時間が足りずに NG になることがある）。
 - 手で確かめるときは `node $W/t127.cjs keep` を実行する。テストデータのサイトを `$W/keep` に作り、開発モードで起動して URL を表示する（Ctrl+C で止まる）。
 
 ### 2.3 表の記号
@@ -317,6 +319,18 @@ async function localMode(T) {
     ...['missing.html', '../none.html'].map((h) => tab('H-13', file, async (p, t, ready) => { await go(p, t, ready); await p.click(a(h)); await t('E404'); ok('H-13', true); await ready(); await p.click('#home'); await t('INDEX').then(() => ok('H-14', true), async () => ok('H-14', false, `${w} ${h} → ${await p.title()}`)); })),
   ]);
   write(full, 'nocss.html', read(full, 'index.html').replace('<link rel="stylesheet" href="style.css">', '')); for (const f of ['index.html', 'nocss.html']) await tab('H-19', `${full}/${f}`, async (p, t, ready) => { await p.click('#nope'); await t('E404'); await ready(); const c = await p.evaluate(() => getComputedStyle(document.body).color); ok('H-19', c === 'rgb(1, 2, 3)', `${f} ${c}`); });
+  write(full, 'img/r.png', PNG); write(full, 'e1.html', plain('E1', '', [['ext', 'blog/e2.html'], ['s', 'style.html'], ['n', 'blog/e2.html'], ['extnone', 'nofile.html']])); write(full, 'style.html', plain('E4', '', [])); // rel="external" で直下とサブフォルダを行き来する
+  write(full, 'blog/e2.html', plain('E2', '../', [['ext', 'e3.html']])); write(full, 'blog/e3.html', plain('E3', '../', [['ext', '../e1.html']]));
+  await tab('H-20', full + '/e1.html', async (p, t, ready) => { const see = async (x, f) => { await t(x); await ready(); const g = await p.evaluate(looks); ok('H-20', g.t === x && g.css && g.img && g.p.endsWith('/full/' + f), g); };
+    await see('E1', 'e1.html'); for (const [x, f] of [['E2', 'blog/e2.html'], ['E3', 'blog/e3.html'], ['E1', 'e1.html']]) { await p.click('#ext'); await see(x, f); }
+    for (const [x, f] of [['E3', 'blog/e3.html'], ['E2', 'blog/e2.html'], ['E1', 'e1.html']]) { await p.goBack(); await see(x, f); } for (const [x, f] of [['E2', 'blog/e2.html'], ['E3', 'blog/e3.html'], ['E1', 'e1.html']]) { await p.goForward(); await see(x, f); }
+    await p.click('#s'); await see('E4', 'e1.html'); });
+  // docs に書いた制限が、書いたとおりに起きるか
+  await tab('L-01d', full + '/e1.html', async (p, t) => { await p.click('#n'); await t('E2'); await sleep(300); const g = await p.evaluate(looks); ok('L-01d', !g.css && !g.img, g); });
+  const failed = async (p, id, sel) => { await p.click(sel); await sleep(700); const u = await p.evaluate(() => location.href); ok(id, u.startsWith('chrome-error:'), `${u} ${await p.title()}`); };
+  await tab('L-01e', full + '/e1.html', (p) => failed(p, 'L-01e', '#extnone'));
+  const e404 = read(full, '404.html'); write(full, '404.html', e404.replace('<a id="home"', '<a id="ext" rel="external" href="blog/e2.html">e</a><a id="home"')); write(full, 'blog/e5.html', plain('E5', '../', []).replace('</head>', '<link data-t-source="z" href="_sys/data/books.json?id=999" data-t-required></head>'));
+  await tab('L-01f', full + '/blog/e5.html', async (p, t) => { await t('E404'); await failed(p, 'L-01f', '#ext'); }); write(full, '404.html', e404);
   await tab('H-18', X, async (p) => { await p.click(a('%zz.html')); await sleep(250); ok('H-18', await p.title() === 'X', await p.title()); });
   await tab('H-15', lone + '/lone.html', async (p) => { await p.click(a('missing.html')); await sleep(250); ok('H-15', await p.title() === 'X', await p.title()); });
   const send = async (p, t, name) => { await p.fill('#f [name=q]', '犬'); await p.press('#f [name=q]', 'Enter'); await p.waitForFunction(() => document.querySelector('#q')?.textContent === '犬'); await sleep(150); ok('H-16', await p.title() === name, `${name} → ${await p.title()}`); };
@@ -345,6 +359,60 @@ async function webMode(T) {
     tab('F-09', async (p) => { fs.copyFileSync(T + '/full/s2.html', T + '/full/gone.html'); await p.goto(u + '/gone.html'); await p.evaluate(() => Bracify.navigate('/index.html')); await p.waitForFunction(() => document.title === 'INDEX'); fs.rmSync(T + '/full/gone.html'); await p.goBack(); await t(p, 'E404'); ok('F-09', p.url() === u + '/gone.html', p.url()); await p.goForward(); await t(p, 'INDEX'); ok('F-09', p.url() === u + '/index.html', p.url()); }),
   ]); await br.close();
 }
+// 静的ホスト。pre は公開するサブフォルダ（その外は 404）。無いファイルは 404.html を 404 で返す
+const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+const host = (out, pre) => new Promise((done) => {
+  const s = http.createServer((q, r) => {
+    const p = decodeURIComponent(q.url.split('?')[0]), f = path.join(out, p === pre + '/' ? 'index.html' : p.slice(pre.length)), hit = p.startsWith(pre + '/') && f.startsWith(out) && fs.existsSync(f) && fs.statSync(f).isFile();
+    r.writeHead(hit ? 200 : 404, { 'Content-Type': type[path.extname(hit ? f : '.html')] || type['.html'] }); r.end(q.method === 'HEAD' ? '' : fs.readFileSync(hit ? f : out + '/404.html'));
+  }); s.listen(0, () => done({ url: `http://localhost:${s.address().port}${pre}`, stop: () => { s.close(); s.closeAllConnections(); } }));
+});
+// ---- F-10〜F-13（フォルダをまたぐ移動。変更前とも比べる）
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const plain = (title, up, links, css = up + 'style.css', color = 'rgb(1, 2, 3)', more = '') => `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title><link rel="stylesheet" href="${css}"><script src="${up}bracify.js"></script></head><body data-color="${color}"><h1>${title}</h1><img id="im" src="${up}img/r.png">${links.map(([id, href]) => `<a id="${id}" href="${href}"${id.startsWith('ext') ? ' rel="external"' : ''}>${id}</a>`).join(' ')}${more}</body></html>`;
+const looks = () => { const b = document.body, i = document.querySelector('#im'); return { t: document.title, p: location.pathname, css: !!b && getComputedStyle(b).color === b.dataset.color, img: !!i && i.naturalWidth > 0 }; };
+const OWN = 'rgb(0, 0, 255)', NAV = { // ファイル: [タイトル, リンク, CSS, 色]
+  'index.html': ['HOME', [['news', 'news/index.html'], ['about', 'about.html'], ['own', 'news/own.html'], ['gone', 'gone.html'], ['deep', 'news/gone.html'], ['extnews', 'news/index.html'], ['extown', 'news/own.html']]],
+  'about.html': ['ABOUT', [['home', 'index.html']]], 'same.html': ['SAME1', [['same', 'news/same.html'], ['extsame', 'news/same.html']], 'same.css', 'rgb(0, 128, 0)'],
+  'news/index.html': ['NEWS', [['home', '../index.html'], ['b', 'b.html'], ['shop', '../shop/c.html'], ['gone', 'gone.html'], ['exthome', '../index.html']]],
+  'news/b.html': ['B', [['news', 'index.html'], ['extshop', '../shop/c.html']]], 'shop/c.html': ['SHOP', [['news', '../news/index.html'], ['home', '../index.html']]],
+  'news/own.html': ['OWN', [['home', '../index.html'], ['exthome', '../index.html']], 'own.css', OWN], 'news/same.html': ['SAME2', [['same', '../same.html'], ['extsame', '../same.html']], 'same.css', OWN],
+  'news/form.html': ['FORM', [], , , '<form id="send" action="../about.html"><input name="q" value="1"></form>'], 'news/formx.html': ['FORMX', [], , , '<form id="send" rel="external" action="../about.html"><input name="q" value="1"></form>'], '404.html': ['E404', [['home', 'index.html'], ['news', 'news/index.html'], ['about', 'about.html'], ['extnews', 'news/index.html']]],
+};
+const STEPS = { // 最初のページと操作（リンクの id、< は「戻る」、> は「進む」、R は再読み込み）
+  'F-10': ['index.html extnews exthome < < > >', 'index.html about home extnews b extshop < < < < < > > > > >', 'index.html extown exthome < < > >', 'same.html extsame extsame < < > >'],
+  'F-11': ['index.html news home < < > > R', 'index.html about < >', 'news/index.html home R < >', 'news/index.html b < >', 'news/index.html shop news < < >', 'index.html own < >', 'same.html same same < <', 'news/index.html shop news home < <', 'news/form.html send < >', 'index.html gone news < < > >', 'index.html deep about < < > >', 'index.html gone home < <'],
+  'F-12': ['news/gone.html news < >', 'news/gone.html home about < < > >', 'news/gone.html about < >', 'news/index.html gone home < < > >', 'index.html extnews gone < < > >', 'index.html deep about < < > >'],
+};
+async function navMode(T) {
+  const br = await chrome(), make = (d) => { for (const [f, [t, links, css, color, more]] of Object.entries(NAV)) write(d, f, plain(t, f.includes('/') ? '../' : '', links, css, color, more)); write(d, 'img/r.png', PNG); write(d, 'style.css', 'body{color:rgb(1,2,3)}'); write(d, 'same.css', 'body{color:rgb(0,128,0)}'); for (const f of ['own', 'same']) write(d, `news/${f}.css`, 'body{color:rgb(0,0,255)}');
+    write(d, 'miss.html', '<!DOCTYPE html><html><head><title>MISS</title><link rel="stylesheet" href="nope.css"><script src="nope.js"></script></head><body><img src="nope.png"></body></html>'); return d; };
+  // 操作のたびに、そのページのファイルに書いたとおりのタイトル・アドレス・CSS・画像になるかを見る
+  const walk = async (base, pre, list) => { const p = await (await br.newContext()).newPage(), out = [], [start, ...steps] = list.split(' '); let stack = ['/' + start], at = 0;
+    const see = async (what) => { const f = stack[at], want = { t: (NAV[f.slice(1)] || ['E404'])[0], p: pre + f, css: true, img: true }; let got, good = false;
+      for (const end = Date.now() + 2500; ;) { got = await p.evaluate(looks).catch(() => null); if (JSON.stringify(got) === JSON.stringify(want)) { if (good) break; good = true; } else { good = false; if (Date.now() > end) break; } await sleep(80); } out.push({ good, what: `${list} の ${what}`, got }); };
+    await p.goto(`${base}/${start}`); await see('最初');
+    for (const [i, s] of steps.entries()) { if (s === '<') at--; else if (s === '>') at++; else if (s !== 'R') { const f = stack[at].slice(1), href = s === 'send' ? '../about.html' : NAV[NAV[f] ? f : '404.html'][1].find((l) => l[0] === s)[1]; stack = [...stack.slice(0, at + 1), new URL(href, 'http://x' + (NAV[f] ? stack[at] : '/')).pathname]; at++; }
+      await (s === 'R' ? p.reload() : p.evaluate((x) => { if (x === '<') history.back(); else if (x === '>') history.forward(); else { const e = document.getElementById(x); if (e.requestSubmit) e.requestSubmit(); else e.click(); } }, s)).catch(() => { }); await see(`${i + 1} 番目 ${s}`); }
+    await p.context().close(); return out; };
+  const env = async (k, open, pre = '') => {
+    const [n, o] = await Promise.all([open(R, 'new'), open(BASE, 'old')]), run = (s, id) => Promise.all(STEPS[id].map((l) => picked(id) ? walk(s.url, pre, l) : [])).then((x) => x.flat());
+    for (const id of ['F-10', 'F-12']) for (const x of await run(n, id)) ok(id, x.good, { k, ...x });
+    const [a, b] = await Promise.all([run(n, 'F-11'), run(o, 'F-11')]); a.forEach((x, i) => ok('F-11', x.good || !b[i].good, { k, ...x })); // 変更前に正しかった動きだけを見る
+    if (picked('F-11')) { const c = `${k} ${b.filter((x) => x.good).length}/${b.length}`; ok('F-11', table('F').some((r) => r[1] === 'F-11' && r[3].includes(c)), '変更前に正しかった数が違う: ' + c); }
+    // docs に書いた制限が、書いたとおりに起きるか。[ID, 最初のページ, 操作, 見えるもの]
+    for (const [id, start, steps, want] of [['L-01a', 'news/index.html', ['home'], { t: 'HOME', css: false, img: true, spa: true }], ['L-01b', 'index.html', ['news', 'home', '<'], { t: 'E404' }], ['L-01c', 'news/formx.html', ['send'], { t: 'ABOUT', css: false, img: true, spa: true }]]) { if (!picked(id)) continue; const p = await (await br.newContext()).newPage(); let got;
+      await p.goto(`${n.url}/${start}`); await p.evaluate(() => { window.spa = true; });
+      for (const s of steps) { await (s === '<' ? p.goBack() : p.evaluate((x) => { const e = document.getElementById(x); if (e.requestSubmit) e.requestSubmit(); else e.click(); }, s)); await sleep(500); }
+      for (const end = Date.now() + 2500; Date.now() < end; await sleep(80)) { got = await p.evaluate(looks).catch(() => null); if (got) got.spa = await p.evaluate(() => !!window.spa).catch(() => null); if (got && Object.keys(want).every((x) => got[x] === want[x])) break; }
+      ok(id, !!got && Object.keys(want).every((x) => got[x] === want[x]), { k, ...got }); await p.context().close(); }
+    if (!pre && n.log !== undefined && picked('F-13')) { const p = await (await br.newContext()).newPage(), seen = {}; p.on('response', (r) => { seen[new URL(r.url()).pathname] = r; }); await p.goto(n.url + '/miss.html');
+      for (const f of ['/nope.css', '/nope.js', '/nope.png']) { const r = seen[f]; ok('F-13', r?.status() === 404 && r.headers()['content-length'] === '9', `${k} ページの中 ${f}`); }
+      for (const f of ['/nope.css', '/nope.png']) { const r = await p.goto(n.url + f); ok('F-13', r.status() === 404 && await p.title() === 'E404', `${k} アドレス欄 ${f}: ${await p.title()}`); } await p.context().close(); }
+    await Promise.all([n.stop(), o.stop()]); };
+  const server = (k, dev) => env(k, (e, v) => boot({ root: make(`${T}/${k}-${v}`), dev }, e)), still = (k, pre) => env(k, async (e, v) => { const d = make(`${T}/${k}-${v}`), x = cli(d, d + '-out', e); if (x.code) throw new Error(x.log); return host(d + '-out', pre); }, pre);
+  await Promise.all([server('本番', 0), server('開発', 1), still('直下', ''), still('サブパス', '/repo')]); await br.close();
+}
 async function staticMode(T) {
   const files = { 'news.html': page('NEWS', '<link data-t-source="b" href="_sys/data/books.json?id=999" data-t-required>', ''), 'n.txt': 'x' };
   const d = await site(T + '/s', { files }), out = T + '/out'; write(out, 'news.html', 'STALE'); let { code, log } = cli(d, out);
@@ -365,17 +433,13 @@ async function staticMode(T) {
     ok('I-12', !fs.existsSync(T + '/g-out/NEWS.HTML') && gx.log.includes('Skipped (no data for data-t-required): NEWS.HTML') && read(T + '/g-out', 'OK.HTML').includes('<h1>OK') && !read(T + '/g-out', 'OK.HTML').includes('data-t-required'), gx.log);
     const q = await site(T + '/q', { e404: null, e500: null, files: { '404.HTML': mt(E404), '500.HTML': mt(E500) } }); cli(q, T + '/q-out'); ok('I-13', !fs.existsSync(T + '/q-out/404.HTML') && !fs.existsSync(T + '/q-out/500.HTML') && fs.existsSync(T + '/q-out/index.html'), '管理者専用の 404.HTML');
   }
-  // 静的ホスト: 直下（/）とサブフォルダ（/repo/）。無いファイルは 404.html を 404 で返す
-  const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' }, host = http.createServer((q, r) => {
-    const p = decodeURIComponent(q.url.split('?')[0]).replace(/^\/repo\//, '/'), f = path.join(out, p === '/' ? 'index.html' : p), hit = f.startsWith(out) && fs.existsSync(f) && fs.statSync(f).isFile();
-    r.writeHead(hit ? 200 : 404, { 'Content-Type': type[path.extname(hit ? f : '.html')] || type['.html'] }); r.end(q.method === 'HEAD' ? '' : fs.readFileSync(hit ? f : out + '/404.html'));
-  }); await new Promise((r) => host.listen(0, r)); const br = await chrome();
-  await Promise.all(['', '/repo'].flatMap((pre) => ['/nope.html', '/a/b/c', '/blog/old.html'].map(async (x) => {
-    const p = await (await br.newContext()).newPage(), base = `http://localhost:${host.address().port}${pre}`, errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.setDefaultTimeout(8000);
+  const hosts = await Promise.all(['', '/repo'].map((pre) => host(out, pre))), br = await chrome();
+  await Promise.all(hosts.flatMap(({ url: base }) => ['/nope.html', '/a/b/c', '/blog/old.html'].map(async (x) => {
+    const p = await (await br.newContext()).newPage(), errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.setDefaultTimeout(8000);
     try { const r = await p.goto(base + x), g = await p.evaluate(() => ({ c: getComputedStyle(document.body).color, h: document.querySelector('#home').href, j: document.querySelector('#jump').href, e: !!window.Bracify }));
-      ok('I-09', r.status() === 404 && g.c === 'rgb(1, 2, 3)' && g.h === base + '/index.html' && g.j === base + x + '#menu' && g.e && !errs.length, { x: pre + x, ...g, errs }); await p.click('#home'); await p.waitForFunction(() => document.title === 'INDEX'); ok('I-09', p.url() === base + '/index.html', p.url());
-    } catch (e) { ok('I-09', false, pre + x + e.message); }
-  }))); await br.close(); host.close(); host.closeAllConnections();
+      ok('I-09', r.status() === 404 && g.c === 'rgb(1, 2, 3)' && g.h === base + '/index.html' && g.j === base + x + '#menu' && g.e && !errs.length, { x: base + x, ...g, errs }); await p.click('#home'); await p.waitForFunction(() => document.title === 'INDEX'); ok('I-09', p.url() === base + '/index.html', p.url());
+    } catch (e) { ok('I-09', false, base + x + e.message); }
+  }))); await br.close(); hosts.forEach((h) => h.stop());
 }
 // ---- J（Studio の画面）
 async function studioMode(T) {
@@ -453,7 +517,7 @@ async function guardMode(T) { // 今の版の一時コピーで、守ってい�
   if (MODE === 'serve') return serve(JSON.parse(only[0]));
   if (MODE === 'keep') { const s = await boot({ root: await site(W + '/keep', { rows: 1 }), dev: 1 }); say(s.url); return void process.on('SIGINT', () => process.exit()); }
   process.on('SIGTERM', () => process.exit(1)); const T = path.join(W, MODE); fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T);
-  await { http: httpMode, table: tableMode, local: localMode, web: webMode, static: staticMode, studio: studioMode, compat: compatMode, old: oldMode, guard: guardMode }[MODE](T);
+  await { http: httpMode, table: tableMode, local: localMode, web: webMode, static: staticMode, studio: studioMode, nav: navMode, compat: compatMode, old: oldMode, guard: guardMode }[MODE](T);
   await Promise.all([...kids].map((k) => new Promise((r) => { k.on('exit', r); k.kill('SIGTERM'); })));
   say(`${MODE}: ${n - ng} / ${n} ${ng || !n ? 'NG' : 'OK'}`); process.exit(ng || !n ? 1 : 0);
 })().catch((e) => { say('ERR ' + e.stack); process.exit(1); });
@@ -609,7 +673,7 @@ async function guardMode(T) { // 今の版の一時コピーで、守ってい�
 
 `/_sys/files/` の管理者専用のファイルと存在しない ID の応答が同じことは、K-04 の `uploads_flow` のテストで確かめる。
 
-### 3.6 F: ブラウザ（サーバーあり、`web`）
+### 3.6 F: ブラウザ（`web`・`nav`）
 
 | ID | 手順 | 期待結果 |
 |---|---|---|
@@ -622,6 +686,15 @@ async function guardMode(T) { // 今の版の一時コピーで、守ってい�
 | F-07 | 同じサイトのリンクを押す | 読み込み直さずに切り替わる |
 | F-08 | 未ログインで管理者専用ページへのリンクを押し、「戻る」「進む」 | 読み込み直さずに `login.html` が出る。`history.state.path` は `http://` から始まる URL。「戻る」「進む」で正しいページが出る |
 | F-09 | `/gone.html` からトップページへ移った後に `gone.html` を消し、「戻る」「進む」 | 「戻る」で `/gone.html` の `E404`、「進む」でトップページ |
+
+次は `nav`。本番・開発・静的（直下とサブフォルダ `/repo/`）の 4 つの環境で、`style.css` と画像のあるページの間を移り、操作のたびにタイトル・アドレス・CSS・画像を見る。操作の並びはスクリプトの `STEPS`。
+
+| ID | 手順 | 期待結果 |
+|---|---|---|
+| F-10 | `rel="external"` のリンクで、直下とサブフォルダ、サブフォルダどうしを移り、「戻る」「進む」。同じフォルダの中の普通のリンクも混ぜる | どの操作でも、正しいページが出て、CSS と画像が読める |
+| F-11 | `rel="external"` の無いリンクと GET のフォームで、フォルダの中と外へ移り、「戻る」「進む」と再読み込み。直下の URL の 404 ページからの移動も。同じ操作を変更前の版（`$BASE`）でも行う | 変更前に正しく表示できた操作は、今も正しい（変更前に正しかった数: 操作 65 のうち 本番 35/65・開発 35/65・直下 45/65・サブパス 41/65）。変更前から崩れる操作は不合格にしない（docs に制限として書いてある。L-01） |
+| F-12 | サブフォルダの URL の 404 ページ（直接開く、リンクで開く）から、直下とサブフォルダのページへ移り、「戻る」「進む」 | どの操作でも、正しいページか `E404` が出て、CSS と画像が読める |
+| F-13 | （本番・開発）無い画像・CSS・スクリプトを、ページの中から読む。無い画像・CSS の URL をアドレス欄で開く | ページの中からは 404 で `Not Found`（9 バイト）。アドレス欄では 404 で `E404` |
 
 ### 3.7 G: 自動テスト（行き先を同じオリジンに限ることと、足したテストの確かめ）
 
@@ -660,7 +733,7 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 
 ### 3.8 H: ローカルモード（`local`）
 
-3.2 の「ローカル」列に加えて、次を確かめる。フォルダを選んだ状態の `file://` のページを、H-01〜H-10 は `examples/tests/local-helpers.cjs`、H-12〜H-19 は Chromium で動かす。
+3.2 の「ローカル」列に加えて、次を確かめる。フォルダを選んだ状態の `file://` のページを、H-01〜H-10 は `examples/tests/local-helpers.cjs`、H-12〜H-20 は Chromium で動かす。
 
 | ID | 手順 | 期待結果 |
 |---|---|---|
@@ -683,6 +756,7 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 | H-17 | 同じフォームを、フォルダの読み取りを遅くして、開いた直後（表示中のページの場所が決まる前）に送る | H-16 と同じ |
 | H-18 | `blog/x.html` で、文字として読み取れない `%` を含むリンク `%zz.html` を押す | `404.html` に切り替わらず、`blog/x.html` のまま |
 | H-19 | `index.html` と、CSS を読み込まない直下のページのそれぞれから、存在しないページへのリンクを押す | `E404` に切り替わり、`404.html` の `style.css` が効いている |
+| H-20 | `rel="external"` のリンクで、直下 → サブフォルダ → 同じサブフォルダ → 直下と移り、「戻る」「進む」を 3 回ずつ。最後に、普通のリンクで直下の別のページへ移る | どのページも、リンクに書いた場所のファイルが開き、CSS と画像が読める |
 
 ### 3.9 I: 静的書き出し（CLI、`static`）
 
@@ -731,10 +805,25 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 
 | ID | 確かめること | 期待結果 |
 |---|---|---|
-| L-01 | `docs/ja` の `README.md`（目次）・`project-structure.md`・`attributes.md`・`local-mode.md`・`deployment.md`・`auth.md`・`security.md`・`data-api.md`。`local-mode.md` は「見つからないページとデータ」と「サブフォルダのページ」の 2 つの節 | 仕様 11 節の内容があり、この仕様書の期待結果と食い違わない。`project-structure.md` の `404.html` の例には、`<head>`（文字コード・タイトル・`style.css`）と、文字コードを書く理由の説明がある。この例を、`_parts/layout.html`（`data-t-content="main-body"` を置く）のあるプロジェクトの直下に写し、サーバーで `/nope.html` と `/a/b/c` を、書き出したサイト（公開先は I-09 と同じ条件。ただし HTML の `Content-Type` は、文字コードを付けない `text/html`）でも同じ URL を開くと、日本語が化けず、`style.css` が効き、「トップページへ戻る」で直下の `index.html` が開く |
+| L-01 | `docs/ja` の `README.md`（目次）・`project-structure.md`・`attributes.md`・`local-mode.md`・`deployment.md`・`auth.md`・`security.md`・`data-api.md`。`local-mode.md` は「見つからないページとデータ」と「サブフォルダのページ」の 2 つの節、`project-structure.md` は「エラーページ」（「画像や CSS」の項目も）と「ページ遷移とSPAルーティング」（「別のフォルダのページへのリンク」「エラーのとき」の項目も）の 2 つの節 | 仕様 11 節の内容があり、この仕様書の期待結果と食い違わない。`project-structure.md` の `404.html` の例には、`<head>`（文字コード・タイトル・`style.css`）と、文字コードを書く理由の説明がある。この例を、`_parts/layout.html`（`data-t-content="main-body"` を置く）のあるプロジェクトの直下に写し、サーバーで `/nope.html` と `/a/b/c` を、書き出したサイト（公開先は I-09 と同じ条件。ただし HTML の `Content-Type` は、文字コードを付けない `text/html`）でも同じ URL を開くと、日本語が化けず、`style.css` が効き、「トップページへ戻る」で直下の `index.html` が開く。フォルダをまたぐ移動とローカルモードのサブフォルダのページには以前からの制限があり、実際の動きが docs に書いてあるとおりなら合格（崩れること自体は不合格にしない）。1 文ずつの確かめ方は、この下の表 |
 | L-02 | `docs/en` の `README.md`（目次）と同じ節 | 同じ内容がある（`404.html` の例の `<head>` と、文字コードの説明も）。`npm run test:examples` のリンクの確認が通る |
 | L-03 | `CHANGELOG.md` の Unreleased（日本語・英語） | 機能 2 つ、互換性のない変更（既存の `404.html`・`500.html`、`/404.html` のステータス、`Not Found` の文字）、修正がある |
 | L-04 | この PR のコミット・PR の文・docs・CHANGELOG・テスト名・コメント | 「ページの切り替えと部品の読み込み先を、同じオリジンに限る」程度の説明だけで、攻撃の手順や、悪用できる URL の例が無い（試験のコードの中の入力値は除く） |
+
+L-01 のうち、`project-structure.md` の「ページ遷移とSPAルーティング」「画像や CSS」と、`local-mode.md` の「サブフォルダのページ」は、次の表で動きと照らす。L-01a〜L-01c は `nav`、L-01d〜L-01f は `local` が確かめる。制限が起きない場合も、docs と違うので不合格（docs を直す）。
+
+| ID | docs の文 | 開くページと操作 | 見えるもの |
+|---|---|---|---|
+| L-01a | 別のフォルダのページへ移ると、CSS が読めないことがある | `news/index.html` で `../index.html` のリンクを押す | トップページが出るが、CSS が効かない |
+| L-01b | その後の「戻る・進む」で、見つからないページになることがある | `index.html` → `news/index.html` → `../index.html` と移り、「戻る」 | `E404` |
+| L-01c | 検索フォーム（GET）でも同じで、`rel="external"` は効かない | `news/formx.html` で、`rel="external"` を付けた `../about.html` へのフォームを送る | 読み込み直さずに切り替わり、CSS が効かない |
+| L-01d | （ローカルモード）別のフォルダのページへ移ると、CSS と画像が読めないことがある | `e1.html` で `blog/e2.html` への普通のリンクを押す | ページは出るが、CSS と画像が読めない |
+| L-01e | （ローカルモード）`rel="external"` のリンク先が無いときは、ブラウザのエラーになる | `e1.html` で、無いファイルへの `rel="external"` のリンクを押す | ブラウザのエラー。`E404` は出ない |
+| L-01f | （ローカルモード）サブフォルダのページを開いて `404.html` の内容が出たときは、その中のリンクが正しく開かないことがある | データの無い `blog/e5.html` を開き、出た `E404` の `rel="external"` のリンク（`blog/e2.html`）を押す | ブラウザのエラー |
+| H-12 | （ローカルモード）`y.html`・`../index.html` のようなリンクは開かない | | |
+| F-10・H-20 | `rel="external"` を書くと、リンク・CSS・画像・「戻る・進む」が正しい | | |
+| F-13 | 無い画像や CSS は、ページの中では短い文字、アドレス欄では `404.html` の内容 | | |
+| - | フォルダを選ぶ画面が、もう一度出ることがある | 読むだけでよい（ブラウザの許可の状態で変わる） | |
 
 ## 4. 仕様との対応
 
@@ -746,7 +835,7 @@ G-06 で成功してよい 9 件は、変わらない動きだけを確かめる
 | 4 エラーページと 500 | A-16、A-17、A-24、C 全体、E-05、E-06、I-02、I-03、I-10 |
 | 5.1〜5.3 深い URL | D 全体、F-03〜F-05、G-04、I-02、I-07、I-09 |
 | 5.4・6.1 SPA と、同じオリジンに限ること | F 全体、G 全体 |
-| 6.2 ローカルモード | B の「ローカル」列、H 全体 |
+| 6.2 ローカルモードと、フォルダをまたぐ移動 | B の「ローカル」列、H 全体、F-10〜F-12、L-01 |
 | 7 静的書き出し | B の「静的」列、I 全体、J-03〜J-07 |
 | 8〜10 既存機能・互換性・コンセプト | J-02（HTML と Studio だけの手順）、K 全体、A-16、B-06、F-01、I-02 |
 | 11・12 docs と CHANGELOG | L-01〜L-04、A-25、A-26（削除のフォーム） |
