@@ -292,12 +292,18 @@ const factory = function () {
     }
 
     // The same for the comma separated values of data-t-if: a list of dateCondition results, kept because the same condition
-    // is checked for every row (the values may be a long list from the URL)
+    // is checked for every row (the values may be a long list from the URL). All are dropped when their texts pass 100000
+    // characters together, so what stays in memory is limited; one that is longer by itself is still kept, alone.
     const dateConditions = new Map();
+    let dateConditionsLength = 0;
     function dateConditionsOf(op, values, timeZone) {
         const key = JSON.stringify([op, values, timeZone]);
         if (!dateConditions.has(key)) {
-            if (dateConditions.size >= 100) dateConditions.clear();
+            if (dateConditionsLength + key.length > 100000) {
+                dateConditions.clear();
+                dateConditionsLength = 0;
+            }
+            dateConditionsLength += key.length;
             dateConditions.set(key, values.split(',').map(v => dateCondition(op, v, timeZone)));
         }
         return dateConditions.get(key);

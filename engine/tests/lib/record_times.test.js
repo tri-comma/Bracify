@@ -215,6 +215,12 @@ test('#122 date conditions: data-t-source in local mode and data-t-if agree', ()
     assert.ok(B.evaluateCondition('r._created_at:gte=2027,2026-12-11', { r: WHEN[1], _sys }), 'a list of values: any of them');
 });
 
+test('#122 data-t-if: the same condition in two time zones, one after the other', () => {
+    const first = (timeZone) => B.evaluateCondition('r._created_at:gte=2026-12-11', { r: WHEN[1], _sys: { __timeZone: timeZone } });
+    // midnight in Tokyo is still December 10 in New York
+    assert.deepStrictEqual([T, N, T, N].map(first), [true, false, true, false]);
+});
+
 test('#122 publish dates: only past and today, in local mode and data-t-if', () => {
     const rows = [['empty', ''], ['null', null], ['none'], ['past', '2026-12-01'], ['today', '2026-12-11'], ['future', '2026-12-12']].map(([id, d]) => d === undefined ? { id } : { id, publish_on: d });
     assert.deepStrictEqual(B.filterLocalData(rows, '?publish_on:gte=1900-01-01&publish_on:lte=2026-12-11').map(r => r.id), ['past', 'today']);
