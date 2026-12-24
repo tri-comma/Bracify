@@ -185,11 +185,12 @@ describe('Bracify Books: server mode (SSR + SQLite over HTTP)', () => {
             assert.deepStrictEqual(texts(last, '.pager a'), ['← Previous']);
         });
 
-        test('filters: category (numeric field), status, author, exact title; combinable', async () => {
+        test('filters: category (numeric field), status, author, keyword (#125); combinable', async () => {
             assert.deepStrictEqual(titles(await page('books.html?category=1')).sort(), ["The Lighthouse Keeper's Atlas", 'Tides and Letters']);
             assert.deepStrictEqual(titles(await page('books.html?status=draft')), ['Unfinished Manuscript']);
             assert.deepStrictEqual(titles(await page('books.html?author=4&_sort=year')).length, 2);
             assert.deepStrictEqual(titles(await page('books.html?q=Salt%20Roads')), ['Salt Roads']);
+            assert.deepStrictEqual(titles(await page('books.html?q=' + encodeURIComponent('ｔｏｗｎ lighthouse'))), ["The Lighthouse Keeper's Atlas"], 'part of the title and of the summary');
             assert.deepStrictEqual(titles(await page('books.html?category=4&status=published&sort=year&order=asc')), ['Plain HTML', 'Small Software']);
             const none = await page('books.html?q=Nope');
             assert.deepStrictEqual(titles(none), []);

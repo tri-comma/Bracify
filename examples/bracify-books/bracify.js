@@ -835,34 +835,155 @@ const factory = function () {
         return result;
     }
 
-    // One `key:op=value` condition of filterLocalData, with the rules of the SQLite driver (buildFilter in sqlite.cjs):
-    // numbers when the value is a number, else text; a missing or null field matches only :ne
-    function matchOperator(item, key, op, val) {
-        const has = item && typeof item === 'object' && Object.prototype.hasOwnProperty.call(item, key);
-        const field = has ? item[key] : undefined;
-        if (field === undefined || field === null) return op === 'ne';
-        const text = typeof field === 'object' ? JSON.stringify(field) : String(field);
+    // --- Data API conditions in JavaScript: the rules of the SQLite driver (sqlite.cjs) ---
+    const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+    // A field by its name; `meta.isbn` is `isbn` inside `meta` (never inside a list)
+    function fieldOf(record, name) {
+        return name.split('.').reduce((v, key) => isRecord(v) && hasOwn(v, key) ? v[key] : undefined, record);
+    }
+
+    // The text a condition compares: JSON for lists and objects, null for a missing value
+    function textOf(value) {
+        if (value === undefined || value === null) return null;
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    }
+
+    // Texts in code point order (SQLite's), which differs from that of `<` for characters such as emoji
+    function compareText(a, b) {
+        const order = (c) => c >= 0xE000 ? c - 0x800 : c >= 0xD800 ? c + 0x2000 : c;
+        for (let i = 0; i < a.length && i < b.length; i++) {
+            const x = a.charCodeAt(i), y = b.charCodeAt(i);
+            if (x !== y) return order(x) - order(y);
+        }
+        return a.length - b.length;
+    }
+
+    // LIKE with `*` for `%`: `%` is any text, `_` one character, only A-Z ignore case. Not a regular expression: a
+    // visitor's pattern must not be able to hang the page.
+    function matchLike(text, pattern) {
+        const chars = (s) => Array.from(s.replace(/[A-Z]/g, c => c.toLowerCase()));
+        const t = chars(text), p = chars(pattern.replace(/\*/g, '%'));
+        let i = 0, j = 0, star = -1, from = 0;
+        while (i < t.length) {
+            if (p[j] === '%') { star = j++; from = i; }
+            else if (j < p.length && (p[j] === '_' || p[j] === t[i])) { i++; j++; }
+            else if (star >= 0) { j = star + 1; i = ++from; }
+            else return false;
+        }
+        while (p[j] === '%') j++;
+        return j === p.length;
+    }
+
+    // One `key=value` (op undefined) or `key:op=value` condition (buildFilter in sqlite.cjs): numbers when the value is a
+    // number, else text; a missing or null field matches only :ne
+    function matchCondition(record, key, op, val) {
+        if (!isRecord(record)) return false;
+        const field = fieldOf(record, key);
+        const text = textOf(field);
         if (op === 'ne') return text !== val;
-        let a = text, b = val;
+        if (text === null) return false;
+        if (!op) return key !== 'id' && val.includes('*') ? matchLike(text, val) : text === val;
+        let c;
         if (val.trim() !== '' && isFinite(Number(val))) {
             // Every id is compared as a number (one that does not start with a number is 0); other fields only when they look like one
             if (key !== 'id' && typeof field !== 'number' && !(typeof field === 'string' && /^ *[-0-9.]/.test(field))) return false;
             const m = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i.exec(text);
-            a = m ? Number(m[0]) : 0;
-            b = Number(val);
+            c = (m ? Number(m[0]) : 0) - Number(val);
+        } else c = compareText(text, val);
+        return op === 'gt' ? c > 0 : op === 'gte' ? c >= 0 : op === 'lt' ? c < 0 : c <= 0;
+    }
+
+    // _sort: no value, then numbers and booleans, then texts (ids are texts). Equal values keep their order in both directions.
+    function sortRecords(records, name, descending) {
+        const keyed = records.map(record => {
+            const value = fieldOf(record, name);
+            if (value === undefined || value === null) return { record, rank: 0 };
+            if (name !== 'id' && (typeof value === 'number' || typeof value === 'boolean')) return { record, rank: 1, value: Number(value) };
+            return { record, rank: 2, value: textOf(value) };
+        });
+        const compare = (a, b) => a.rank - b.rank || (a.rank === 1 ? a.value - b.value : a.rank === 2 ? compareText(a.value, b.value) : 0);
+        return keyed.sort((a, b) => descending ? compare(b, a) : compare(a, b)).map(k => k.record);
+    }
+
+    // --- Keyword search `_q` / `_q_in` (#125, docs/ja/data-api.md "キーワード検索"), the same code on the server ---
+    const SEARCH_KEYS = ['_q', '_q_in'];
+    const SEARCH_MAX_LENGTH = 200;
+    const SEARCH_MAX_FIELDS = 50;
+    const SEARCH_MAX_DEPTH = 8; // the record is 0, `title` 1, `meta.isbn` 2
+
+    const namesOf = (list) => Array.from(new Set(String(list).split(',').map(n => n.trim()).filter(Boolean)));
+    // Characters that count as the same: full and half width, upper and lower case
+    const fold = (text) => text.normalize('NFKC').toUpperCase();
+    // A stored file (idOfValue in uploads.cjs)
+    const isFileValue = (v) => isRecord(v) && typeof v.url === 'string' && /^\/_sys\/files\/[A-Za-z0-9_-]{22}$/.test(v.url);
+
+    // The conditions of a data source: its query string, not decoded yet. Only there an unresolved `{?q}` differs from
+    // braces a visitor typed (%7B %7D, see resolveSourceHref): an unresolved _q / _q_in is left out.
+    function sourceFilters(search, timeZone) {
+        const pairs = [];
+        for (const part of String(search).replace(/^\?/, '').split('&')) {
+            const unresolved = part.includes('{') && part.includes('}');
+            for (const [key, value] of new URLSearchParams('&' + part)) pairs.push([key, unresolved && SEARCH_KEYS.includes(key) ? undefined : value]);
         }
-        return op === 'gt' ? a > b : op === 'gte' ? a >= b : op === 'lt' ? a < b : a <= b;
+        const filters = Object.fromEntries(pairs);
+        for (const key of SEARCH_KEYS) if (filters[key] === undefined) delete filters[key];
+        return expandDateFilters(filters, timeZone);
+    }
+
+    // What _q asks for: null (no search), { none: true } (over a limit: nothing matches), or { terms, fields, only }.
+    // fields: the names in _q_in, or null. only: without _q_in, the fields _fields hands to the page (null: every field).
+    function searchOf(filters) {
+        const text = (key) => filters[key] === undefined || filters[key] === null ? '' : String(filters[key]);
+        const words = text('_q').trim();
+        if (!words) return null;
+        const fields = namesOf(text('_q_in'));
+        if (words.length > SEARCH_MAX_LENGTH || fields.length > SEARCH_MAX_FIELDS) return { none: true };
+        const listed = text('_fields');
+        const only = fields.length || !listed || (listed.includes('{') && listed.includes('}')) ? null : namesOf(listed);
+        return { terms: Array.from(new Set(words.split(/\s+/).map(fold))), fields: fields.length ? fields : null, only };
+    }
+
+    // Whether a record holds every word, each in any one of the values looked at
+    function matchSearch(record, search) {
+        if (search.none || !isRecord(record)) return false;
+        const texts = [];
+        const add = (value, depth) => {
+            if (typeof value === 'string' || (search.fields && typeof value === 'number')) texts.push(fold(String(value)));
+            else if (value && typeof value === 'object' && depth < SEARCH_MAX_DEPTH && !isFileValue(value)) {
+                for (const key of Object.keys(value)) if (Array.isArray(value) || !RECORD_META.includes(key)) add(value[key], depth + 1);
+            }
+        };
+        if (search.fields) {
+            for (const name of search.fields) {
+                const path = name.split('.');
+                // Nothing inside a file, by its own name either
+                const inFile = path.some((key, i) => i > 0 && isFileValue(fieldOf(record, path.slice(0, i).join('.'))));
+                if (path.length <= SEARCH_MAX_DEPTH && !inFile && !path.some(key => RECORD_META.includes(key))) add(fieldOf(record, name), path.length);
+            }
+        } else {
+            for (const key of Object.keys(record)) {
+                if (key !== 'id' && !RECORD_META.includes(key) && (!search.only || search.only.includes(key))) add(record[key], 1);
+            }
+        }
+        return search.terms.every(term => texts.some(text => text.includes(term)));
+    }
+
+    // Whether the conditions name _q / _q_in in any form (`_q[]`, `_q:ne` ...): a DELETE is refused then
+    function hasSearchKey(filters) {
+        return Object.keys(filters || {}).some(key => /^_q(_in)?(:|\[|$)/.test(key));
     }
 
     // hydrated: `data` is the current page's server-rendered embed (true while the current page came with a server-rendered embed): rows that are already
     // filtered, sliced and projected and carry their _total are returned as is, otherwise an `_offset` would be applied twice.
     // options.timeZone: the site's time zone, for the date conditions of _created_at / _updated_at (#122)
+    // options.feed: an external feed (feeds.cjs), whose _sort, _order and _limit keep the rules they had before #125
     function filterLocalData(data, href, hydrated, options = {}) {
         if (hydrated && data && typeof data === 'object' && typeof data._total === 'number') return data;
         if (!Array.isArray(data) || !href || !href.includes('?')) return data;
         try {
             const url = new URL(href, 'http://localhost');
-            const params = expandDateFilters(Object.fromEntries(url.searchParams), options.timeZone);
+            const params = sourceFilters(url.search, options.timeZone);
             let result = [...data];
             let limit = null;
             let offset = 0;
@@ -873,7 +994,8 @@ const factory = function () {
             // Filter
             for (const [key, val] of Object.entries(params)) {
                 // An empty/unresolved `id` filter matches nothing (never "ignored", which would return the first record).
-                if (key === 'id' && isBlankIdFilter(val)) return [];
+                if (key === 'id' && isBlankIdFilter(val)) return withTotal([], 0);
+                if (SEARCH_KEYS.includes(key)) continue;
                 if (val === undefined || val === null || val === '' || val === '{?}') continue;
                 // Ignore unresolved placeholders to avoid filtering out everything (e.g. content="{_sys.query.q}" -> val="{_sys.query.q}")
                 if (typeof val === 'string' && val.indexOf('{') !== -1 && val.indexOf('}') !== -1) continue;
@@ -885,12 +1007,12 @@ const factory = function () {
                 else if (key === '_fields') fields = val.split(',').map(f => f.trim()).filter(Boolean);
                 else {
                     const m = /^(.+):(ne|gt|gte|lt|lte)$/.exec(key);
-                    const name = m ? m[1] : key;
-                    if (name.startsWith('_') && !RECORD_META.includes(name)) continue;
-                    if (m) result = result.filter(item => matchOperator(item, name, m[2], String(val)));
-                    else result = result.filter(item => String(item[key]) === String(val));
+                    result = result.filter(item => m ? matchCondition(item, m[1], m[2], String(val)) : matchCondition(item, key, undefined, String(val)));
                 }
             }
+
+            const search = searchOf(params);
+            if (search) result = result.filter(item => matchSearch(item, search));
 
             // Sort
             if (RECORD_META.includes(sort)) {
@@ -899,6 +1021,8 @@ const factory = function () {
                 const keyed = result.map((item, i) => ({ item, i, text: item[sort] === undefined || item[sort] === null ? '' : String(item[sort]) }));
                 keyed.sort((a, b) => ((a.text === '') - (b.text === '')) || dir * (a.text < b.text ? -1 : a.text > b.text ? 1 : a.i - b.i));
                 result = keyed.map(k => k.item);
+            } else if (sort && !options.feed) {
+                result = sortRecords(result, sort, order === 'desc');
             } else if (sort) {
                 result.sort((a, b) => {
                     let va = a[sort];
@@ -916,7 +1040,7 @@ const factory = function () {
 
             // Offset & Limit
             if (offset > 0) result = result.slice(offset);
-            if (limit !== null && !isNaN(limit)) result = result.slice(0, limit);
+            if (limit !== null && !isNaN(limit) && (limit >= 0 || options.feed)) result = result.slice(0, limit);
 
             // _fields: keep the listed fields (id always); unknown names are ignored
             if (fields) {
@@ -932,10 +1056,10 @@ const factory = function () {
             }
 
             // If limit=1 and we have exactly 1 result, return the object instead of array
-            if (limit === 1 && result.length === 1) return withTotal({ ...result[0] }, total);
+            if ((options.feed ? limit === 1 : params._limit === '1') && result.length === 1) return withTotal({ ...result[0] }, total);
 
             return withTotal(result, total);
-        } catch (e) { return data; }
+        } catch (e) { return withTotal([], 0); }
     }
 
     const pendingLoads = {};
@@ -1560,6 +1684,7 @@ const factory = function () {
     return {
         Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
         RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
+        sourceFilters, searchOf, matchSearch, hasSearchKey,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })

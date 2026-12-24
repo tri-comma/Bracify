@@ -18,7 +18,13 @@ class BaseAdapter {
         throw new Error('Method not implemented: list');
     }
 
-    async find(entity, filters = {}) {
+    // Whether find / count answer a keyword search (`_q`, #125). DbManager gives such filters only to a driver that does.
+    // options.view(record): the record without the fields a search must not look at.
+    get supportsSearch() {
+        return false;
+    }
+
+    async find(entity, filters = {}, options = {}) {
         throw new Error('Method not implemented: find');
     }
 
@@ -45,9 +51,9 @@ class BaseAdapter {
 
     // Number of records matching the filters before _limit / _offset (Issue #54).
     // Generic fallback: drivers should override it with a real count query (as SQLite does).
-    async count(entity, filters = {}) {
+    async count(entity, filters = {}, options = {}) {
         const { _limit, _offset, ...rest } = filters;
-        return (await this.find(entity, rest)).length;
+        return (await this.find(entity, rest, options)).length;
     }
 
     // Helper for legacy get/put

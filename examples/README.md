@@ -31,7 +31,7 @@ Local mode (`file://`, CSR) reads the seed JSON directly and has no persistent D
    reset the folder access as well.
 
 Local mode is read-only: the browser engine has no write path, so the forms (create / edit / delete / review) only
-work in server mode. Local mode has no wildcard (`*`) searches either, see [Local Development Mode](../docs/en/local-mode.md).
+work in server mode, see [Local Development Mode](../docs/en/local-mode.md).
 A browser without the File System Access API gets the read-only mock mode (layout includes may be missing there).
 
 The pages are all in the app root and use relative links (`book.html?id=1`) so they behave the same in both modes.
@@ -64,7 +64,7 @@ so there is nothing to build for this app.
 | `data-t-include` snippet mode | `_parts/header.html`, `_parts/footer.html` (via `_parts/layout.html`), `about.html` (`_parts/about-text.html`), `_parts/book-fields.html` and `_parts/author-fields.html` (form fields) |
 | `data-t-include` layout mode + `data-t-content` | every page (`<body data-t-include="_parts/layout.html">`, slots `page-title` / `main-body`) |
 | `data-t-source` (relative `_sys/data/x.json`) | all pages, `<link>` in `<head>` |
-| Source filters with `{?param}` / `{_sys.query.x}` shortcuts | `books.html` (`status`, `category_id`, `author_id`, `title`), `authors.html` (`country`), `book.html` / `author.html` (`id`) |
+| Source filters with `{?param}` / `{_sys.query.x}` shortcuts | `books.html` (`status`, `category_id`, `author_id`, keyword search with `_q` / `_q_in`), `authors.html` (`country`), `book.html` / `author.html` (`id`) |
 | `_limit=1` single record | `book.html`, `book-edit.html`, `author.html`, `author-edit.html`, `pipes.html` |
 | `_sort` / `_order` / `_limit` / `_offset` | `books.html` (sort links, form, pager), `index.html` (latest books), `book.html` (reviews newest first) |
 | Exact-match filters on numbers / booleans | `index.html` (`featured=true`, `rating=5`), `books.html` (`category_id`), `author.html` |

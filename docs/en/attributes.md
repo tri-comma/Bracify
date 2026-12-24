@@ -138,8 +138,8 @@ Write the URL of an RSS (2.0 or 1.0) or Atom feed that another service publishes
 ```
 
 - **How to write it**: write the feed's URL, starting with `https://` (or `http://`), in `href`. Write the URL as it is: `{ }` placeholders cannot be used (if used, the source becomes an empty list and a warning is logged).
-- **Conditions**: parameters starting with `_` (`_sort`, `_order`, `_limit`, `_offset`, `_fields`) are Bracify's conditions and are removed from the URL the feed is fetched from. Any other parameter (such as `channel_id` above) is sent as part of the feed's URL. Filtering by field values is not available. `{source._total}`, and `_limit=1` giving a single record, work as for other data.
-- **Order**: without `_sort`, the order written in the feed (newest first for most feeds).
+- **Conditions**: parameters starting with `_` (`_sort`, `_order`, `_limit`, `_offset`, `_fields`, `_q`, `_q_in`) are Bracify's conditions and are removed from the URL the feed is fetched from. Any other parameter (such as `channel_id` above) is sent as part of the feed's URL. Filtering by field values is not available, but you can show only the items that contain fixed words, as in `_q=News&_q_in=title` ([keyword search](./data-api.md#keyword-search-_q-_q_in); words typed by visitors cannot be used). `{source._total}`, and `_limit=1` giving a single record, work as for other data.
+- **Order**: without `_sort`, the order written in the feed (newest first for most feeds). `_sort` does not tell upper and lower case letters apart.
 - **Fields**: whatever the kind of feed, each record has the fields below. A missing field is empty.
 
   | Field | Content | RSS 2.0 and 1.0 | Atom |
@@ -252,7 +252,7 @@ You can display data by writing `{datasource_name.item_name}` in the HTML text o
 - **When a value does not exist**:
   When the data itself exists (a `data-t-source`, a `data-t-scope`, or the current `data-t-list` item) but the field or related record is missing (e.g. `{book.author.name}` for a deleted author), the placeholder renders as an **empty string**, in both text and attributes (`class="s-{book.status}"` becomes `class="s-"`). Use `data-t-if` to control what is displayed. `{...}` is left as-is only when the data itself is not available (an unloaded or undefined source/scope).
   - `{?x}` / `{_sys.query.x}` with an absent URL parameter also render empty (`_sys` is always available). A `data-t-scope` on a missing related record (e.g. `data-t-scope="book.author"`) is a valid empty scope, so its inner placeholders render empty.
-  - **Filter value limitation**: in a `data-t-source` `href`, a filter value that contains both `{` and `}` (e.g. searching for a book titled `{foo}` with `?title={foo}`) is treated as an unresolved placeholder and the filter is ignored (SSR and CSR).
+  - **Filter value limitation**: in a `data-t-source` `href`, a filter value that contains both `{` and `}` (e.g. searching for a book titled `{foo}` with `?title={foo}`) is treated as an unresolved placeholder and the filter is ignored (SSR and CSR). In a [keyword search](./data-api.md#keyword-search-_q-_q_in) (`_q={?q}`), a `{` and a `}` typed by a visitor are searched for as characters.
 
 ## List Display (`data-t-list`)
 
