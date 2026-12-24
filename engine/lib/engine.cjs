@@ -876,14 +876,14 @@ const factory = function () {
     }
 
     // One `key=value` (op undefined) or `key:op=value` condition (buildFilter in sqlite.cjs): numbers when the value is a
-    // number, else text; a missing or null field matches only :ne
-    function matchCondition(record, key, op, val) {
+    // number, else text; a missing or null field matches only :ne. wildcard false: `*` is an ordinary character (DELETE)
+    function matchCondition(record, key, op, val, wildcard = true) {
         if (!isRecord(record)) return false;
         const field = fieldOf(record, key);
         const text = textOf(field);
         if (op === 'ne') return text !== val;
         if (text === null) return false;
-        if (!op) return key !== 'id' && val.includes('*') ? matchLike(text, val) : text === val;
+        if (!op) return wildcard && key !== 'id' && val.includes('*') ? matchLike(text, val) : text === val;
         let c;
         if (val.trim() !== '' && isFinite(Number(val))) {
             // Every id is compared as a number (one that does not start with a number is 0); other fields only when they look like one
@@ -1402,6 +1402,8 @@ const factory = function () {
         if (!name || !['INPUT', 'SELECT', 'TEXTAREA'].includes(tagName)) return;
         // The data-t-fields marker is engine-generated: never bind it from data or the URL (a crafted ?data-t-fields=... would make a save delete fields)
         if (name === 'data-t-fields' || name === 'data-t-confirm') return;
+        // Written by the server (which passwords the form showed): never bound, and never made here
+        if (name === 'data-t-shown') return;
         // The spam protection fields (#124) are written by the server: never bound from data or the URL either
         if (name === 'data-t-hp' || name === 'data-t-ts') return;
         // A file control can never be given a value (the browser only allows the empty string): the current file is shown by the page (#107)
@@ -1428,8 +1430,11 @@ const factory = function () {
         const hydratingSsr = strictOutOfScope && typeof window !== 'undefined' && window.__BRACIFY_SSR__ === true;
         // data-t-bound: set by the CLI build via the markBound option on controls bound from data; like SSR output, they skip the query fallback.
         const builtBound = el.hasAttribute('data-t-bound');
+        // A password never comes from the URL: a link could set it unnoticed. notFromUrl (SSR): the same for the password fields
+        // of the form's entity whatever the type of the control is.
+        const notFromUrl = () => (tagName === 'INPUT' && String(el.getAttribute('type') || '').toLowerCase() === 'password') || !!(config && config.notFromUrl && config.notFromUrl(el, name));
         if (val === undefined && !flashed && !hydratingSsr && !builtBound && data._sys && data._sys.query) {
-            if (Object.prototype.hasOwnProperty.call(data._sys.query, name)) { val = data._sys.query[name]; fromQuery = true; }
+            if (Object.prototype.hasOwnProperty.call(data._sys.query, name) && !notFromUrl()) { val = data._sys.query[name]; fromQuery = true; }
             if (engine && engine.logger) engine.logger(`[Engine] Query Fallback: name="${name}"`);
         }
         // Mark data-bound controls (null included, as SSR hydration keeps them). fromQuery only guards a build that carries a query.
@@ -1525,7 +1530,7 @@ const factory = function () {
                     localConfig.includeBudget.count++;
                 } else {
                     localConfig.includeBudget.count++;
-                    templateHtml = await this.includeResolver(includePath);
+                    templateHtml = await this.includeResolver(includePath, literalFolder(rawPath));
                     // New array per subtree so siblings never share include state
                     localConfig = { ...localConfig, includeStack: [...includeStack, includeKey] };
                 }
@@ -1618,7 +1623,7 @@ const factory = function () {
                     if (!exists) {
                         const names = [];
                         const seen = new Set();
-                        const skip = new Set(['id', 'data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-hp', 'data-t-ts', '_method']);
+                        const skip = new Set(['id', 'data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', 'data-t-hp', 'data-t-ts', '_method']);
                         const consider = (c) => {
                             const n = c.getAttribute('name');
                             if (!n || skip.has(n) || isRecordMeta(n) || seen.has(n) || c.hasAttribute('disabled')) return;
@@ -1711,6 +1716,39 @@ const factory = function () {
         return !rel.split(/[\/\\]/).some(seg => seg === '..' || seg.toLowerCase() === '_sys');
     }
 
+    // --- Names that are not public (docs/ja/project-structure.md "公開されないファイル"), shared by the server, the build and
+    // publishing (engine/server/public-path.cjs) ---
+    // segments: a path split into its parts, from the top of the project. The position of the first part that starts with "."
+    // (inside the .well-known folder at the top, which is public, "_" too), or -1.
+    function dotNameAt(segments) {
+        const wellKnown = segments[0] === '.well-known' && segments.length > 1;
+        return segments.findIndex((s, i) => !(wellKnown && i === 0) && (s.startsWith('.') || (wellKnown && s.startsWith('_'))));
+    }
+    const isMockData = (segments) => segments.length === 1 && segments[0].toLowerCase() === 'mock-data.json';
+    const isPublicPath = (segments) => !isMockData(segments) && dotNameAt(segments) < 0;
+
+    // The folder of a data-t-include that the author wrote out: up to the last "/" before the first "{". null without a "{".
+    function literalFolder(raw) {
+        const brace = raw.indexOf('{');
+        return brace < 0 ? null : raw.slice(0, Math.max(raw.lastIndexOf('/', brace), raw.lastIndexOf('\\', brace)) + 1);
+    }
+
+    // Whether an include may be read: names that are not public are refused only in the part that a "{ }" value decides.
+    // folder: the segments of literalFolder (null: the author wrote the whole path); file: those of the file.
+    function mayInclude(folder, file) {
+        if (folder === null) return true;
+        const inside = folder.length > 0 && folder.length < file.length && folder.every((s, i) => s === file[i]);
+        return !(inside ? file.slice(folder.length) : file).some(s => s.startsWith('.')) && (inside || isPublicPath(file));
+    }
+
+    // The same in the browser, where links are not visible: the path as it is written, and as a URL is read
+    function mayIncludeUrl(path, folder) {
+        if (folder === null || folder === undefined) return true;
+        const read = (p) => { try { return decodeURIComponent(p.split(/[?#]/)[0]); } catch (e) { return p; } };
+        const segments = (p) => normalizeIncludePath(p).split('/').filter(Boolean);
+        return mayInclude(segments(folder), segments(path)) && mayInclude(segments(read(folder)), segments(read(path)));
+    }
+
     async function resolvePathHandle(rootHandle, pathStr) {
         if (!rootHandle || !pathStr) return null;
         let parts = pathStr.split('/').filter(p => p && p !== '.');
@@ -1738,9 +1776,9 @@ const factory = function () {
     }
 
     return {
-        Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
+        Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, dotNameAt, isMockData, isPublicPath, literalFolder, mayInclude, mayIncludeUrl, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
         RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
-        sourceFilters, searchOf, matchSearch, hasSearchKey, judgeSources,
+        sourceFilters, matchCondition, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
@@ -1818,8 +1856,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const data = await BracifyLib.preloadSources(sources);
         if (sources && await showMissingPage(sources, opened, isStale)) return true;
         const options = {
-            includeResolver: async (path) => {
-                if (!BracifyLib.isSafeIncludePath(path)) {
+            includeResolver: async (path, folder) => {
+                if (!BracifyLib.isSafeIncludePath(path) || !BracifyLib.mayIncludeUrl(path, folder)) {
                     console.warn('[Bracify] Blocked unsafe include path:', path);
                     return null;
                 }

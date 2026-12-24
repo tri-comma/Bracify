@@ -1,65 +1,124 @@
 // Resolving data-t-source the way SSR does, shared by the server and the CLI build (#145), and the page state
 // that carries the resolved data to the client engine (#146).
 
+const crypto = require('crypto');
 const schemaScanner = require('./schema-scanner.cjs');
 const uploads = require('./uploads.cjs');
 const Bracify = require('../lib/engine.cjs');
 const { isFeedHref } = require('./feeds.cjs');
+const { secretNames, searchView } = require('./secret-names.cjs');
+const { logText } = require('./log-text.cjs');
 
 const VALID_HREF = /^(\/|\\)?_sys(\/|\\)data(\/|\\)([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
 
-// The fields of an entity that a page never gets: password / file values a form sent to an entity that notifies
-// (#108, the inbox). `files` are file fields shown only as a file the server stored (showFiles: a logged-in or dev view).
-// `secret` (#125): the password / file fields of every form of the entity, notifying or not, which a keyword search never
-// looks at; null when the forms are not known.
-function hiddenFieldsOf(schema, entity, { showFiles = false } = {}) {
-    const secret = schema && schema.allForms ? Array.from(new Set((schema.allForms.get(entity) || []).flatMap(f => [...(f.secret || []), ...(f.secretOutside || [])]))) : null;
-    const none = { hide: [], files: [], secret };
-    if (!schema || !(schema.get(entity) || []).some(f => f.notify)) return none;
-    const hide = new Set(), files = new Set();
-    for (const f of (schema.allForms && schema.allForms.get(entity)) || []) {
-        for (const n of f.secret || []) {
-            if (showFiles && f.types && f.types[n] === 'file') files.add(n); else hide.add(n);
-        }
-    }
-    for (const n of hide) files.delete(n);
-    return { hide: Array.from(hide), files: Array.from(files), secret };
+// The names of the password and file inputs in the forms of an entity: { passwords, files, all }, or null when the forms are not
+// known (which is not the same as an entity without such inputs)
+function fieldNamesOf(schema, entity) {
+    const known = schema && (schema.nameForms || schema.allForms);
+    if (!known) return null;
+    const forms = known.get(entity) || [];
+    const all = new Set(forms.flatMap(f => [...(f.secret || []), ...(f.secretOutside || [])]));
+    const passwords = new Set(forms.flatMap(f => f.passwords || []));
+    return { passwords: Array.from(passwords), files: Array.from(all).filter(n => !passwords.has(n)), all: Array.from(all) };
 }
 
-// A function that takes the `secret` fields out of a record before a search looks at it. A name that is not a plain path
-// takes out more: `user[pw]` and `user.pw_{i}` the whole `user` (and keys such as `user[pw]` saved as they are), `pw_{i}`
-// everything that starts with `pw_`, a path through a list the whole list. null when that is every field.
-function withoutSecret(names) {
-    const paths = [], prefixes = [];
-    for (const name of names) {
-        const top = name.split(/[.[]/)[0];
-        if (!top || top.includes('{')) prefixes.push(top.split('{')[0]);
-        else if (/[[{]/.test(name)) { paths.push(top); prefixes.push(top + '[', top + '.'); }
-        else paths.push(name);
-    }
-    if (prefixes.includes('')) return null;
-    return (record) => {
-        for (const key of Object.keys(record)) if (prefixes.some(p => key.startsWith(p))) delete record[key];
-        for (const name of paths) {
-            delete record[name];
-            const segs = name.split('.');
-            const list = segs.findIndex((_, i) => i > 0 && Array.isArray(schemaScanner.getPath(record, segs.slice(0, i).join('.'))));
-            schemaScanner.deletePath(record, list < 0 ? name : segs.slice(0, list).join('.'));
-        }
-        return record;
+// The fields of an entity that a page does not get (`hide`, by the names of the inputs): the password fields, unless only the
+// administrator can see the page (protectedPage), and for an entity that notifies (#108, the inbox) always the password fields and
+// the file fields too. `files` are the file fields of such an entity shown only as a file the server stored (showFiles: a
+// logged-in or dev view). `passwords`: the password fields in `hide`.
+// `secret` (#125): the password / file fields of every form of the entity, which a keyword search never looks at; null when
+// the forms are not known.
+function hiddenFieldsOf(schema, entity, { showFiles = false, protectedPage = false } = {}) {
+    const names = fieldNamesOf(schema, entity);
+    if (!names) return { hide: [], files: [], secret: null, passwords: [] };
+    const notifies = (schema.get(entity) || []).some(f => f.notify);
+    const passwords = notifies || !protectedPage ? names.passwords : [];
+    return {
+        hide: [...passwords, ...(notifies && !showFiles ? names.files : [])],
+        files: notifies && showFiles ? names.files : [],
+        secret: names.all,
+        passwords
     };
+}
+
+// --- Conditions on fields that the page does not get (docs/ja/data-api.md "パスワードの項目") ---
+const NOT_CONDITIONS = new Set(['_limit', '_offset', '_sort', '_order', '_fields', '_q', '_q_in']);
+const hasBraces = (v) => v.includes('{') && v.includes('}');
+
+// Splits conditions into `rest` and `checks` ([name, value]: exact matches of password fields). null when a condition on a hidden
+// field cannot be used: another operator, a parent or a part of the field, an empty or unresolved value, the same name twice.
+function splitConditions(filters, { hide, passwords = [] }, { unresolved = (key) => hasBraces(filters[key]), repeated = () => false } = {}) {
+    const hidden = secretNames(hide), usable = secretNames(passwords);
+    const rest = [], checks = [];
+    for (const [key, value] of Object.entries(filters)) {
+        const m = /^(.+):(ne|gt|gte|lt|lte)$/.exec(key);
+        if (NOT_CONDITIONS.has(key) || !hidden.touches(m ? m[1] : key)) { rest.push([key, value]); continue; }
+        if (m || !usable.isField(key) || typeof value !== 'string' || !value || unresolved(key) || repeated(key)) return null;
+        checks.push([key, value]);
+    }
+    return { rest: Object.fromEntries(rest), checks };
+}
+
+// The unresolved and repeated conditions of a data source, read from its query string as it is: braces a visitor typed arrive
+// encoded there (see sourceFilters in engine.cjs)
+function writtenConditions(search) {
+    const parts = search.replace(/^\?/, '').split('&').map(part => ({ part, name: (Array.from(new URLSearchParams('&' + part).keys())[0]) }));
+    return {
+        unresolved: (key) => parts.some(p => p.name === key && hasBraces(p.part)),
+        repeated: (key) => parts.filter(p => p.name === key).length > 1
+    };
+}
+
+// Whether the values of the checks are those of the record. attempts: { limiter, key, seen } counts the wrong ones of a client
+// (`seen`, a Set made for the request: a source is counted once in it); from the limit on, the right value is refused too. Everything here is
+// synchronous, so that requests at the same time cannot pass the limit together.
+function passwordsMatch(record, checks, attempts, source) {
+    if (attempts && attempts.limiter.isBlocked(attempts.key)) return false;
+    const digest = (v) => crypto.createHash('sha256').update(v).digest();
+    let same = true;
+    for (const [name, value] of checks) {
+        const stored = name.split('.').reduce((o, k) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined, record);
+        const plain = ['string', 'number', 'boolean'].includes(typeof stored);
+        if (!crypto.timingSafeEqual(digest(plain ? String(stored) : ''), digest(value))) same = false;
+    }
+    if (!same && attempts && !attempts.seen.has(source)) {
+        attempts.seen.add(source);
+        attempts.limiter.recordFailure(attempts.key);
+    }
+    return same;
+}
+
+// The conditions of a delete that anyone may send, or null when it must not delete anything. Here an empty value is a
+// condition too, and `*` is an ordinary character (see the driver's _delete).
+async function publicDeleteFilters(entity, filters, { db, hidden, attempts }) {
+    const split = hidden.secret === null ? null : splitConditions(filters, hidden);
+    if (!split || !split.checks.length) return split && filters;
+    const conditions = Object.entries(split.rest).map(([key, value]) => { const m = /^(.+):(ne|gt|gte|lt|lte)$/.exec(key); return [m ? m[1] : key, m ? m[2] : undefined, String(value)]; });
+    const found = (await db.find(entity, split.rest)).filter(r => conditions.every(([name, op, value]) => Bracify.matchCondition(r, name, op, value, false)));
+    if (found.length !== 1 || !passwordsMatch(found[0], split.checks, attempts, 'DELETE ' + entity)) return null;
+    return { ...split.rest, id: String(found[0].id) };
+}
+
+// What hiddenFieldsOf returned for several entities as one: what is hidden for any of them is hidden
+function joinHidden(list) {
+    const all = (key) => Array.from(new Set(list.flatMap(h => h[key])));
+    return { hide: all('hide'), files: all('files'), secret: list.some(h => h.secret === null) ? null : all('secret'), passwords: all('passwords') };
 }
 
 // Answers one data-t-source href from the project's data, as SSR does: filters, _sort / _order / _limit / _offset /
 // _fields (in the DB layer), the _limit cap, _total, hidden fields and the single record of _limit=1.
 //   db: { find(entity, filters, options), count(entity, filters, options) }
 //   maxLimit: the effective cap (0 = none), or a function returning it (read only for a valid href)
-//   hiddenFields: async (entity) => { hide, files, secret }
+//   hiddenFields: async (entity) => what hiddenFieldsOf returns
+//   attempts: the limit on wrong passwords in conditions (see passwordsMatch); without it nothing is counted (the build)
 //   timeZone: the site's time zone, for the date conditions of _created_at / _updated_at (#122)
 //   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
-//   failedEntities: a Set that takes the entities whose routed database could not be opened (for judgeRequired, #127)
-// Returns null for an href that is not a project data source.
-async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, logger = () => {} }) {
+//   failedEntities: a Set that takes the entities whose routed database could not be opened, or whose forms could not be read
+//     (for judgeRequired, #127)
+// Returns null for an href that is not a project data source, and an empty list when it is not known which fields are passwords
+// (as when the database cannot be read).
+async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, attempts = null, logger: log = () => {} }) {
+    const logger = (line) => log(logText(line)); // names and hrefs may come from the visitor
     if (isFeedHref(href)) {
         if (!feeds) return null;
         try { return await feeds.source(href, { maxLimit }); } catch (e) { logger(`[Feed] Error: ${e.message}`); return []; }
@@ -74,7 +133,7 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         const urlStr = href.startsWith('http') ? href : `http://localhost/${href.replace(/^\//, '')}`;
         const url = new URL(urlStr);
         const entity = url.pathname.split('/').pop().replace('.json', '');
-        const filters = Bracify.sourceFilters(url.search, timeZone);
+        let filters = Bracify.sourceFilters(url.search, timeZone);
         const cap = typeof maxLimit === 'function' ? maxLimit() : maxLimit;
 
         // A present _limit that is negative or not a number (-1 = unlimited in SQLite, "abc") is clamped too;
@@ -87,22 +146,44 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         // One-record data (#149) is that one record whatever the `id` condition says (also an empty or unresolved one)
         if ('id' in filters && db.singleId && await db.singleId(entity)) delete filters.id;
         const hidden = hiddenFields ? await hiddenFields(entity) : { hide: [], files: [], secret: [] };
-        // A search finds nothing when every field is secret, or when the forms could not be read (#125)
-        const view = hidden.secret ? withoutSecret(hidden.secret) : null;
-        const blocked = !view && Bracify.searchOf(filters) !== null;
-        if (blocked) logger(`[Bracify] ${entity}: a search (_q) finds nothing, because its password and file fields are not known or are every field`);
+        if (hidden.secret === null) {
+            if (failedEntities) failedEntities.add(entity);
+            logger(`[Bracify] ${entity}: not read, because the forms of the project could not be read and its password fields are not known`);
+            return Object.defineProperty([], '_total', { value: 0, writable: true, configurable: true });
+        }
+        const names = secretNames(hidden.hide);
+        const conditions = Object.keys(filters).filter(k => !NOT_CONDITIONS.has(k));
+        // A search finds nothing when every field is secret (#125)
+        const view = searchView(hidden.secret);
+        let blocked = !view && Bracify.searchOf(filters) !== null, read = !blocked;
+        if (blocked) logger(`[Bracify] ${entity}: a search (_q) finds nothing, because its password and file fields are every field`);
+
+        // A field the page does not get is no way to sort, and a condition on one finds nothing: the visitor could work out its value
+        // from the order or the number of records. The exception (a login the author made): when the other conditions leave
+        // exactly one record, the exact value of a password field may be asked for.
+        if (filters._sort !== undefined && names.touches(filters._sort)) { delete filters._sort; delete filters._order; }
+        const split = splitConditions(filters, hidden, writtenConditions(url.search));
+        if (!split) { blocked = true; read = false; }
+        else if (split.checks.length && !blocked) {
+            const { _limit, _offset, _sort, _order, _fields, ...others } = split.rest;
+            // Without _q_in, a search looks only at the _fields
+            const projected = _fields !== undefined && Bracify.searchOf(filters) !== null;
+            const found = await db.find(entity, { ...others, ...(projected ? { _fields } : {}), _limit: '2' }, { view });
+            const record = projected && found.length === 1 ? (await db.find(entity, { id: String(found[0].id) }))[0] : found[0];
+            if (found.length === 1 && record && passwordsMatch(record, split.checks, attempts, href)) {
+                // Only the record that was checked, also when the data changes meanwhile
+                filters = { ...split.rest, ...(record.id === undefined ? {} : { id: String(record.id) }) };
+            } else blocked = true;
+        }
         const results = blocked ? [] : await db.find(entity, filters, { view });
-        // Asked right after the read: the database may be back later, but this answer did not come from it. A blocked search
-        // reads nothing, so the database may simply not be open yet.
-        if (failedEntities && !blocked && db.routeFailed && db.routeFailed(entity)) failedEntities.add(entity);
-        // A password / file value that a form sent is never handed to a page (it would travel in the page state, even
-        // when the page does not show it)
+        // Asked right after the read: the database may be back later, but this answer did not come from it. When nothing was
+        // read, the database may simply not be open yet.
+        if (failedEntities && read && db.routeFailed && db.routeFailed(entity)) failedEntities.add(entity);
+        // A field the page does not get is taken out here (it would travel in the page state, even when the page does not show it)
         if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
-            for (const r of results) {
-                for (const name of hidden.hide) schemaScanner.deletePath(r, name);
-                // A file field's value is handed over only as the file this server stored (never any other value)
-                for (const name of hidden.files) if (!uploads.idOfValue(schemaScanner.getPath(r, name))) schemaScanner.deletePath(r, name);
-            }
+            const files = secretNames(hidden.files);
+            // A file field's value is handed over only as the file this server stored (never any other value)
+            for (const r of results) files.strip(names.strip(r), { keep: (v) => !!uploads.idOfValue(v) });
         }
         // _total: matches before _limit/_offset (a meta property like _length, not a record field)
         if (Array.isArray(results)) {
@@ -110,7 +191,8 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
             const total = blocked ? 0 : typeof results._total === 'number' ? results._total : paged ? await db.count(entity, filters, { view }) : results.length;
             Object.defineProperty(results, '_total', { value: total, writable: true, configurable: true });
         }
-        logger(`[Bracify] SSR Fetch: ${href} -> ${results ? (Array.isArray(results) ? results.length : 1) : 0} items`);
+        // The names of the conditions only: a value may be a password
+        logger(`[Bracify] SSR Fetch: ${entity}${conditions.length ? ` (${conditions.join(', ')})` : ''} -> ${results ? (Array.isArray(results) ? results.length : 1) : 0} items`);
 
         // Unwrap single item if limit=1
         if (filters._limit === '1' && results && Array.isArray(results) && results.length === 1) {
@@ -170,9 +252,9 @@ function stateElement(data, sys) {
     return `<script type="application/json" id="__bracify_state__">${json}</script>`;
 }
 
-// Inserts html before </head> (or at the start when there is none)
-function injectIntoHead(page, html) {
-    return page.includes('</head>') ? page.replace('</head>', `${html}</head>`) : html + page;
+// Adds html at the end of the <head> of a finished document
+function appendToHead(document, html) {
+    document.head.insertAdjacentHTML('beforeend', html);
 }
 
-module.exports = { VALID_HREF, hiddenFieldsOf, fetchSource, judgeRequired, stateElement, injectIntoHead };
+module.exports = { VALID_HREF, fieldNamesOf, hiddenFieldsOf, joinHidden, publicDeleteFilters, fetchSource, judgeRequired, stateElement, appendToHead };
