@@ -131,7 +131,7 @@ The summary message joins the messages as they are in Japanese, and with a space
 | A write by someone not logged in as the administrator (production mode) | 保存するには管理者としてログインしてください。 | Log in as the administrator to save this. |
 | The same, with no admin password set | 保存できるのは管理者だけですが、管理者パスワードが設定されていません。 | Saving is limited to the administrator, and no admin password is set. |
 | `POST` with an `id` that already exists | 同じ ID のデータがすでにあります。 | A record with this id already exists. |
-| An `id` that is neither a string nor a number | ID の値が正しくありません。 | The id is not valid. |
+| An `id` that is neither a string nor a number; or a send from a form anyone can send to the `id` `__default__` when it holds no data | ID の値が正しくありません。 | The id is not valid. |
 | `PUT` without an `id` (except for one-record data) | 更新するデータの ID がありません。 | The id of the record to update is missing. |
 | `DELETE` without a condition | 削除するデータの条件がありません。 | The record to delete is not specified. |
 | Rate limit | 送信が多すぎます。しばらくしてから送ってください。 | Too many submissions. Please wait a while and try again. |
@@ -258,7 +258,7 @@ On a published site, only someone logged in as the administrator can save. Prote
   - Data updated on a published site does not change when you edit the file and publish, so correct it with the edit form on the site.
 - **Read**: a `?id=...` condition in `data-t-source` is not used; the source is that one record for any `id`. Other conditions (such as `?title=...` or `?id:ne=...`) are used.
 - **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting (if you press "Delete" in Studio while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
-- **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data.
+- **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data. With a form anyone can send (`data-t-access="public"`), the first save may also be refused with "The id is not valid."
 - **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
 - **Scope**: only entities stored in the project's built-in SQLite (with an [external database](./database.md), `PUT` needs an `id`).
 
