@@ -31,8 +31,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
     before it, and fields that are not sent keep the previous sender's values. Write the file as `[]`.
   - If a page shows "not found" for an `id` that does not exist: it now shows the content. Write the file as an array
     (`[ { "id": "...", ... } ]`).
-  - If a `PUT` form anyone can send saves to a file that is `{}`: the first save is now refused when the form's `id`
-    field holds `__default__`. Write at least one field in the file, such as `{ "title": "" }`.
+  - A form anyone can send (`PUT` or `POST`) can no longer create a record with the `id` `__default__`, whether there is
+    no file or it is `[]` or `{}`: the send is refused. If such a form saves one-record data, write at least one field in
+    the file, such as `{ "title": "" }`.
   - If you collect many records with a `PUT` form anyone can send: before updating, look for a record with the `id`
     `__default__` that you do not recognize, and delete it. If it stays, later sends can overwrite that one record, and
     anyone can read it.
@@ -103,7 +104,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   `data.db` from an earlier version is compared with the files once.
 - Updating one-record data such as site settings with another `id`, or none, no longer splits it into two records and
   blanks the page, and "Save to the file" while the file is broken no longer turns it into a list (#149). Data already
-  split is not changed; see "Fixing data that split into two records", which covers published sites too.
+  split is not changed; see "Fixing data that split into two records", which covers published sites too. For such data,
+  Studio's entity screen now also says how to go back to one record (not for an entity with a password field).
 
 ### 日本語
 
@@ -127,8 +129,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
     前の人の値が残ります。ファイルを `[]` にしてください。
   - 存在しない `id` のページで「見つかりません」を出している場合: 中身が表示されるようになります。ファイルを配列
     （`[ { "id": "...", ... } ]`）で書いてください。
-  - `{}` のファイルに、誰でも送れる `PUT` フォームで保存している場合: `id` の欄に `__default__` が入っていると、最初の保存が
-    断られるようになります。ファイルに `{ "title": "" }` のように項目を 1 つ以上書いてください。
+  - 誰でも送れるフォーム（`PUT`・`POST`）では、ファイルが無いときも、`[]` や `{}` のときも、`id` が `__default__` の
+    レコードを新しく作れなくなりました（送信は断られます）。1 件だけのデータをそのフォームで保存している場合は、ファイルに
+    `{ "title": "" }` のように項目を 1 つ以上書いてください。
   - 誰でも送れる `PUT` フォームで何件も集めている場合: 更新の前に、`id` が `__default__` の見覚えの無いレコードが無いか
     確かめ、あれば消してください。残っていると、以後の送信がその 1 件に上書きされ、だれでも読めることがあります。
 
@@ -194,6 +197,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - サイトの設定のような 1 件だけのデータを、違う `id` や `id` なしのフォームで更新しても、2 件に分かれて表示が空になることが
   無くなりました。ファイルが壊れている間に「Save to the file」を押しても、一覧の形に変わりません（#149）。以前の版で分かれた
   データは自動では直しません。直し方（公開済みのサイトを含む）は「2 件に分かれたデータの直し方」を参照してください。
+  分かれたデータの Studio の画面にも、1 件に戻す方法を表示します（パスワードの項目があるエンティティを除く）。
 
 ## [0.2.0] - 2026-10-30
 

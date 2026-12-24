@@ -736,9 +736,8 @@ test('#149 deleting the record in Studio writes [] only when the file and the da
     });
 });
 
-test('#149 Studio screens: sync.json after a PUT, "Save to the file" on a broken file, and Edit keep one-record data', async () => {
-    const dir = makeProject({ title: '旧' });
-    await serve(dir, async (t) => { await t.put({ id: '1', title: 'A' }); });
+// Studio with the project registered as p
+const withStudio = async (dir, fn) => {
     const studioDir = path.join(mkTmp(), 'studio');
     fs.cpSync(STUDIO_SRC, studioDir, { recursive: true });
     fs.rmSync(path.join(studioDir, '_sys'), { recursive: true, force: true });
@@ -751,8 +750,21 @@ test('#149 Studio screens: sync.json after a PUT, "Save to the file" on a broken
             method: 'POST', redirect: 'manual', headers: { Connection: 'close', 'Content-Type': 'application/x-www-form-urlencoded', Referer: base + '/' },
             body: new URLSearchParams(fields).toString()
         })).status;
-        const sync = () => server.studioData.fetch('_sys/studio/sync.json?project=p&entity=site');
         await post('/_sys/data/projects.json', { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
+        await fn({
+            post,
+            sync: () => server.studioData.fetch('_sys/studio/sync.json?project=p&entity=site'),
+            screen: async () => (await fetch(`${base}/data/entity.html?project=p&entity=site`, { headers: { Connection: 'close' } })).text()
+        });
+    } finally {
+        await server.stop();
+    }
+};
+
+test('#149 Studio screens: sync.json after a PUT, "Save to the file" on a broken file, and Edit keep one-record data', async () => {
+    const dir = makeProject({ title: '旧' });
+    await serve(dir, async (t) => { await t.put({ id: '1', title: 'A' }); });
+    await withStudio(dir, async ({ post, sync }) => {
         const st = await sync();
         assert.deepStrictEqual([st.dataChanged, st.conflict, st.dataCount], [true, false, 1]);
         writeSite(dir, '{ broken');
@@ -761,10 +773,59 @@ test('#149 Studio screens: sync.json after a PUT, "Save to the file" on a broken
         assert.deepStrictEqual(readSite(dir), { title: 'A' });
         assert.strictEqual(await post('/_sys/studio/records/update?project=p&entity=site&id=__default__', { title: 'B' }), 303);
         assert.deepStrictEqual(readSite(dir), { title: 'B' });
-    } finally {
-        await server.stop();
-    }
+    });
     await serve(dir, (t) => isRepaired(t, 'B'));
+});
+
+test('#149 Studio screen of data split into two: the reason says how to go back to one record, and doing so works', async () => {
+    for (const keep of ['__default__', '1']) {
+        const dir = await split({ title: '旧' });
+        await withStudio(dir, async ({ post, sync, screen }) => {
+            const { unwritable } = await sync();
+            assert.match(unwritable, /"Save to the file"/);
+            assert.match(unwritable, /without \[ \] and without its id/);
+            assert.match(unwritable, /If you already did, press "Use the file"\.$/);
+            assert.ok(docOf(await screen()).body.textContent.includes(unwritable), 'shown on the screen');
+            // as the text says: Save to the file, then leave one record in it, without [ ] and its id
+            assert.strictEqual(await post('/_sys/studio/records/sync?project=p&entity=site', { use: 'data' }), 303);
+            const saved = readSite(dir);
+            assert.deepStrictEqual(saved.map(r => r.id), ['__default__', '1']);
+            const { id, ...rest } = saved.find(r => r.id === keep);
+            writeSite(dir, rest);
+            const st = await sync();
+            assert.deepStrictEqual([st.unwritable, st.conflict, st.dataCount], ['', false, 1]);
+        });
+        assert.deepStrictEqual((await stored(dir)).map(([id]) => id), ['__default__']);
+        await serve(dir, (t) => isRepaired(t, keep === '1' ? '編集' : '旧'));
+    }
+});
+
+test('#149 Studio screen of data split into two: with the file already edited, "Use the file" goes back to one record', async () => {
+    const dir = await split({ title: '旧' });
+    await withStudio(dir, async ({ post, sync }) => {
+        writeSite(dir, { title: '編集' });
+        const st = await sync();
+        assert.strictEqual(st.conflict, true);
+        assert.match(st.unwritable, /press "Use the file"/);
+        assert.strictEqual(await post('/_sys/studio/records/sync?project=p&entity=site', { use: 'file', expect: st.dataHash }), 303);
+        assert.deepStrictEqual([(await sync()).unwritable, (await sync()).dataCount], ['', 1]);
+    });
+    await serve(dir, (t) => isRepaired(t, '編集'));
+});
+
+test('#149 Studio screen of split data with a password field: the password reason, never "Save to the file"', async () => {
+    const dir = await split({ title: '旧', pass: 'x' }, {}, {
+        'form.html': html('', '<form method="POST" action="/_sys/data/site.json"><input name="title"><input type="password" name="pass"></form>')
+    });
+    await withStudio(dir, async ({ sync, screen }) => {
+        const st = await sync();
+        assert.strictEqual(st.dataCount, 2);
+        assert.match(st.unwritable, /passwords are never written to the file/);
+        assert.doesNotMatch(st.unwritable, /Save to the file/);
+        const text = docOf(await screen()).body.textContent;
+        assert.ok(text.includes(st.unwritable), 'shown on the screen');
+        assert.doesNotMatch(text, /writes them all as a list/);
+    });
 });
 
 // ---------------------------------------------------------------------------------------------
