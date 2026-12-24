@@ -256,13 +256,13 @@ On a published site, only someone logged in as the administrator can save. Prote
 - **Read**: a `?id=...` condition in `data-t-source` is not used; the source is always that one record.
 - **Create and delete**: `POST` creates a second record, and `DELETE` deletes only a record whose `id` matches. With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting (if you press "Delete" in Studio while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
 - **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data.
+- **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
 - **Scope**: only entities stored in the project's built-in SQLite (with an [external database](./database.md), `PUT` needs an `id`).
 
 If you do not write data with many records as an array, this happens:
 
 - **Pages for an `id` that does not exist**: one-record data shows its content for any `?id=...`, so the page cannot show "not found".
 - **Collecting many records with `PUT`**: if the file holds one sample record written as `{ ... }`, each send overwrites the one before it, and fields that are not sent keep the previous sender's values. If you do not need the sample, write the file as `[]`.
-- **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
 
 ### Fixing data that split into two records
 
@@ -282,10 +282,11 @@ To go back to the file's content, press "Use the file" instead of steps 1 to 3.
 
 **A published site** (publishing again does not replace the data on the server, so you fix it on the site)
 
-1. Prepare the [admin password and a login page](./auth.md).
-2. In Studio's data manager, press "Scaffold" for the entity. Write `<meta name="bracify-access" content="admin">` in the `<head>` of the new `<entity>/index.html` and `<entity>/edit.html`, and publish.
-3. Open `/<entity>/edit.html?id=__default__` on the site, log in, enter the content you want to keep and press "Save" (do the same if the form is empty).
-4. Open `/<entity>/index.html` and press "Delete" on every row whose "Edit" link does not go to `?id=__default__`.
+1. Set the [admin password](./auth.md#setting-the-admin-password) (not needed if it is already set).
+2. First check that the file on your computer (`_sys/data/<entity>.json`) is not wrapped in `[ ]`. If it is, fix it with the steps for a project on your computer above.
+3. In Studio's data manager, press "Scaffold" for the entity. Write `<meta name="bracify-access" content="admin">` in the `<head>` of the new `<entity>/index.html` and `<entity>/edit.html`, and publish.
+4. Open `/<entity>/edit.html?id=__default__` on the site, log in, enter the content you want to keep and press "Save" (do the same if the form is empty).
+5. Open `/<entity>/index.html` and press "Delete" on every row whose "Edit" link does not go to `?id=__default__` (point at the link, or open it and look at the address).
 
 `__default__` is the `id` Bracify gives to one record written without an `id`.
 
