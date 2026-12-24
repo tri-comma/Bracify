@@ -147,8 +147,17 @@ const NS = {
 // ns undefined: an element of the feed itself (RSS without a namespace, Atom), never one of the extensions
 const EXT = new Set(Object.values(NS));
 const isEl = (el, local, ns) => el.nodeType === 1 && el.localName === local && (ns === undefined ? !EXT.has(el.namespaceURI || '') : el.namespaceURI === ns);
-const kids = (el, local, ns) => Array.from(el.children).filter(c => isEl(c, local, ns));
-const kid = (el, local, ns) => kids(el, local, ns)[0] || null;
+// Walk the children one by one (firstElementChild / nextElementSibling): reading el.children as an array costs time that
+// grows with the square of the number of children in this DOM, which a feed with many siblings would turn into minutes.
+const kids = (el, local, ns) => {
+    const out = [];
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (isEl(c, local, ns)) out.push(c);
+    return out;
+};
+const kid = (el, local, ns) => {
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (isEl(c, local, ns)) return c;
+    return null;
+};
 const textOf = (el) => (el ? el.textContent.trim() : '');
 // media: elements of an item: its own children first, then those of its media:group (YouTube). Never deeper, so the
 // work per item is bounded by its direct children.
@@ -175,6 +184,20 @@ function tooComplex(xml) {
     while ((i = xml.indexOf('<', i)) !== -1) {
         if (xml.startsWith('<![CDATA[', i)) { const e = xml.indexOf(']]>', i + 9); if (e === -1) break; i = e + 3; continue; }
         if (xml.startsWith('<!--', i)) { const e = xml.indexOf('-->', i + 4); if (e === -1) break; i = e + 3; continue; }
+        // A processing instruction (<?xml ...?>) is skipped as a whole, so nothing inside it is read as markup
+        if (xml.startsWith('<?', i)) { const e = xml.indexOf('?>', i + 2); if (e === -1) break; i = e + 2; continue; }
+        // Any other declaration (<!DOCTYPE ...>): one without an internal subset is skipped as a whole. A feed that declares
+        // its own subset ([ ... ]) is refused: feeds do not need one, and it could hide markup from this count.
+        if (xml.startsWith('<!', i)) {
+            let k = i + 2;
+            let q = 0;
+            for (; k < len; k++) {
+                const ch = xml.charCodeAt(k);
+                if (q) { if (ch === q) q = 0; } else if (ch === 34 || ch === 39) q = ch; else if (ch === 91) return 'The feed declares its own document type, which is not read'; else if (ch === 62) break;
+            }
+            i = k + 1;
+            continue;
+        }
         const c = xml.charCodeAt(i + 1);
         if (c === 47) { if (depth > 0) depth--; i += 2; continue; } // </name>
         if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 58 || c > 127)) { i++; continue; }
@@ -203,9 +226,15 @@ function imageOf(item, base, htmlSources) {
         if (/^image\//i.test(e.getAttribute('type') || '')) { const u = httpUrl(e.getAttribute('url'), base); if (u) return u; }
     }
     for (const i of kids(item, 'image', NS.itunes)) { const u = httpUrl(i.getAttribute('href'), base); if (u) return u; }
-    for (const html of htmlSources) {
+    const seen = new Set();
+    for (const full of htmlSources) {
+        // Only the first 64 KB of each source, and each source once (the summary may be the content itself): the image of
+        // an item is near its start, and this keeps the search short whatever the item holds
+        const html = String(full || '').slice(0, 65536);
+        if (!html || seen.has(html)) continue;
+        seen.add(html);
         // [^>]{0,2000}: bounded, so many `<img` without `>` stay linear
-        for (const m of String(html || '').matchAll(/<img\b[^>]{0,2000}?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+        for (const m of html.matchAll(/<img\b[^>]{0,2000}?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
             const u = httpUrl(decodeEntities(m[1] ?? m[2] ?? m[3]), base);
             if (u) return u;
         }
@@ -288,8 +317,17 @@ function fetchText(urlString, { isAllowedAddress = isPublicAddress, timeoutMs = 
     let current = null;
     let settled = false;
     let timer;
+    // Every request of this fetch (one per redirect): all are closed once the fetch is over, so that no connection keeps
+    // downloading after the answer was given
+    const requests = [];
     const outer = new Promise((resolveAll, rejectAll) => {
-        const finish = (fn) => (v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+        const finish = (fn) => (v) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            fn(v);
+            for (const r of requests) if (!r.destroyed) r.destroy();
+        };
         const resolve = finish(resolveAll), reject = finish(rejectAll);
         timer = setTimeout(() => {
             const e = new Error('The feed did not answer within 10 seconds');
@@ -327,13 +365,14 @@ function fetchText(urlString, { isAllowedAddress = isPublicAddress, timeoutMs = 
             }, (res) => {
                 const status = res.statusCode || 0;
                 if (status >= 300 && status < 400 && res.headers.location) {
-                    res.resume();
+                    // The body of a redirect is not needed: the connection is closed instead of read to its end
+                    req.destroy();
                     if (redirects >= MAX_REDIRECTS) return reject(new Error('The feed redirected more than 3 times'));
                     let next;
                     try { next = new URL(res.headers.location, url).href; } catch (e) { return reject(new Error('The feed redirected to an invalid URL')); }
                     return once(next, redirects + 1);
                 }
-                if (status < 200 || status >= 300) { res.resume(); return reject(new Error(`The feed answered ${status}`)); }
+                if (status < 200 || status >= 300) { reject(new Error(`The feed answered ${status}`)); return; }
                 const declared = parseInt(res.headers['content-length'], 10);
                 if (declared > maxBytes) { req.destroy(); return reject(new Error('The feed is larger than 5 MB')); }
                 const chunks = [];
@@ -349,7 +388,9 @@ function fetchText(urlString, { isAllowedAddress = isPublicAddress, timeoutMs = 
                 res.on('close', () => { if (!res.complete) reject(new Error('The feed connection was closed')); });
             });
             current = req;
-            req.on('error', (e) => reject(e.code === 'BRACIFY_BLOCKED' ? new Error(e.message) : e));
+            requests.push(req);
+            // An earlier request of this fetch (closed after a redirect) is no longer listened to
+            req.on('error', (e) => req === current && reject(e.code === 'BRACIFY_BLOCKED' ? new Error(e.message) : e));
             req.end();
         };
         once(urlString, 0);
@@ -373,7 +414,14 @@ function splitHref(href) {
 // the attribute values (entities such as `&amp;`, `&lowbar;`, `&amp_x` without `;`) are exactly the ones a page asks
 // for. None with a placeholder.
 function feedLinksOf(html) {
-    if (!/data-t-source/i.test(html)) return [];
+    // Most pages use data-t-source for the project's own data: the HTML parser (slow, and on the request path) only reads
+    // a file that has a <link data-t-source> whose href starts like an absolute URL (h…, or an entity such as &#104;)
+    if (!/<link\b[^>]*\bdata-t-source\b[^>]*>/i.test(html)) return [];
+    let candidate = false;
+    for (const m of html.matchAll(/<link\b[^>]*\bdata-t-source\b[^>]*>/gi)) {
+        if (/\bhref\s*=\s*["']?\s*(?:h|&)/i.test(m[0])) { candidate = true; break; }
+    }
+    if (!candidate) return [];
     let doc;
     try { doc = new JSDOM(html).window.document; } catch (e) { return []; }
     const out = [];

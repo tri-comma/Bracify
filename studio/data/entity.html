@@ -42,7 +42,7 @@
                     <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
                     <button type="submit" class="btn-secondary">Use the file</button>
                 </form>
-                <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
+                <form data-t-if="!sync.password" method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
                     <input type="hidden" name="use" value="data">
                     <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
                     <button type="submit" class="btn-secondary">Save to the file</button>
@@ -52,7 +52,7 @@
                 "Use the file" replaces the data with the file: {sync.removed} records that are not in the file are deleted, and
                 {sync.replaced} records change to what the file says.
             </p>
-            <p style="font-size: 0.85rem; color: #f59e0b;">
+            <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
                 "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
                 If you put the file in Git or publish it, check first that it holds no personal information.
             </p>
@@ -76,7 +76,7 @@
                     <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
                     <button type="submit" class="btn-secondary">Use the file</button>
                 </form>
-                <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
+                <form data-t-if="!sync.password" method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
                     <input type="hidden" name="use" value="data">
                     <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
                     <button type="submit" class="btn-secondary">Save to the file</button>
@@ -86,7 +86,7 @@
                 "Use the file" replaces the data with the file: {sync.removed} records that are not in the file are deleted, and
                 {sync.replaced} records change to what the file says.
             </p>
-            <p style="font-size: 0.85rem; color: #f59e0b;">
+            <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
                 "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
                 If you put the file in Git or publish it, check first that it holds no personal information.
             </p>

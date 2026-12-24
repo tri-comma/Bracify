@@ -714,3 +714,48 @@ test('#150 Studio: one row per feed URL, even when two feeds share a name or a f
         await server.stop();
     }
 });
+
+// --- Safety follow-up: parse time with many siblings, the pre-check, connections closed after the answer ---
+test('parseFeed: a feed with many sibling items stays quick (only the first 500 are read)', () => {
+    const many = rssOf(Array.from({ length: 20000 }, (_, i) => `<item><title>t${i}</title><guid>g${i}</guid></item>`).join(''));
+    const t = Date.now();
+    const items = parseFeed(many, 'https://ex.org/');
+    const ms = Date.now() - t;
+    assert.strictEqual(items.length, 500);
+    assert.strictEqual(items[0].title, 't0');
+    assert.ok(ms < 4000, `took ${ms} ms`);
+});
+
+test('parseFeed: the size pre-check counts elements after a processing instruction, and refuses an own document type', () => {
+    const body = Array.from({ length: feedsLib.MAX_ELEMENTS + 10 }, () => '<a/>').join('');
+    assert.throws(() => parseFeed(`<?xml version="1.0"?><?note <!-- ?><rss><channel>${body}</channel></rss>`, 'https://ex.org/'), /more than/);
+    assert.throws(() => parseFeed(`<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY z "x">]><rss><channel><item><title>a</title></item></channel></rss>`, 'https://ex.org/'), /document type/);
+    // a document type without its own subset (RSS 0.91) is read as before
+    const ok = parseFeed(`<?xml version="1.0"?><!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" "http://my.netscape.com/publish/formats/rss-0.91.dtd"><rss version="0.91"><channel><item><title>a</title><link>https://ex.org/a</link></item></channel></rss>`, 'https://ex.org/');
+    assert.strictEqual(ok[0].title, 'a');
+});
+
+test('fetchText: the connections of an error answer and of a redirect are closed once the fetch is over', async () => {
+    const closed = [];
+    const endless = (status, headers = {}) => (req, res) => {
+        res.writeHead(status, headers);
+        const timer = setInterval(() => res.write(Buffer.alloc(16384, 120)), 5);
+        res.on('close', () => { clearInterval(timer); closed.push(req.url); });
+    };
+    routes.set('/endless-500', endless(500));
+    routes.set('/endless-302', endless(302, { Location: '/endless-500b' }));
+    routes.set('/endless-500b', endless(500));
+    await assert.rejects(fetchText(`${origin}/endless-500`, ALLOW), /answered 500/);
+    await assert.rejects(fetchText(`${origin}/endless-302`, ALLOW), /answered 500/);
+    const until = Date.now() + 2000;
+    while (closed.length < 3 && Date.now() < until) await sleep(20);
+    assert.deepStrictEqual(closed.sort(), ['/endless-302', '/endless-500', '/endless-500b']);
+});
+
+test('scanFeedHrefs: pages that only use project data are not parsed, and an href written with entities is still found', () => {
+    const dir = mkTmp('bracify-feed-scan-');
+    write(dir, 'data.html', '<link data-t-source="news" href="_sys/data/news.json"><a href="https://ex.org/">x</a>');
+    write(dir, 'feed.html', '<link data-t-source="v" href="&#104;ttps://ex.org/feed.xml?_limit=3">');
+    const map = feedsLib.scanFeedHrefs(dir);
+    assert.deepStrictEqual(Array.from(map.entries()), [['https://ex.org/feed.xml?_limit=3', 'v']]);
+});
