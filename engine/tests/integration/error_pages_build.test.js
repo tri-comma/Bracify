@@ -141,9 +141,12 @@ describe('404.html and 500.html in a static build (#127)', () => {
     });
 
     test('the tags of the page itself win, and admin-only ones are not written', async () => {
-        const own = PAGE404.replace('<title>', '<base href="/top/"><meta name="robots" content="all"><title>');
-        const { read } = await build({ '404.html': own });
-        assert.ok(!/noindex|XMLHttpRequest/.test(read('404.html')));
+        const BASE_TAG = '<base href="/top/">', ROBOTS = '<meta name="robots" content="all">';
+        const own = async (tags) => (await build({ '404.html': PAGE404.replace('<title>', tags + '<title>') })).read('404.html');
+        const found = (out) => [out.includes(BASE_TAG), out.includes('XMLHttpRequest'), out.includes(ROBOTS), out.includes('noindex')];
+        assert.deepStrictEqual(found(await own(BASE_TAG)), [true, false, false, true], 'only a <base>: noindex is still added');
+        assert.deepStrictEqual(found(await own(ROBOTS)), [false, true, true, false], 'only a robots meta: the script is still added');
+        assert.deepStrictEqual(found(await own(BASE_TAG + ROBOTS)), [true, false, true, false]);
         const meta = '<meta name="bracify-access" content="admin"><title>';
         const { result } = await build({ '404.html': PAGE404.replace('<title>', meta), '500.html': PAGE500.replace('<title>', meta) });
         assert.deepStrictEqual(result.skipped, ['404.html', '500.html']);

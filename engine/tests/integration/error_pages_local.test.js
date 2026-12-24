@@ -167,10 +167,13 @@ describe('404.html and data-t-required in local mode (#127)', () => {
 
     test('404.html itself is never judged, opened directly or through a link', async () => {
         await open({ 'index.html': page('Index', '', '<a id="to-404" href="./404.html?x=1">e</a>') }, { page: '404.html' });
-        assert.strictEqual(h1(), 'E404');
+        assert.deepStrictEqual([h1(), b.win.ran], ['E404', 'E404;'], 'shown once');
         await b.click('#to-index');
+        let reads = 0;
+        const get = b.rootHandle.getFileHandle.bind(b.rootHandle);
+        b.rootHandle.getFileHandle = async (name) => { if (name === '404.html') reads++; return get(name); };
         await b.click('#to-404');
-        assert.strictEqual(h1(), 'E404');
+        assert.deepStrictEqual([h1(), reads], ['E404', 1], 'read once');
         assert.strictEqual(b.win.history.state.path, './404.html?x=1');
     });
 

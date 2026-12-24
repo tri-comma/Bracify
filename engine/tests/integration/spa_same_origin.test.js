@@ -24,7 +24,7 @@ describe('pages and parts come from the site itself (#127)', () => {
         respond = async (u) => ({ ok: true, url: new URL(u, dom.window.document.baseURI).href, text: async () => page('Next') });
         const virtualConsole = new VirtualConsole();
         virtualConsole.on('jsdomError', (e) => { if (/navigation/i.test(e.message)) navigations++; });
-        dom = new JSDOM(html, { url, virtualConsole });
+        dom = new JSDOM(html, { url, virtualConsole, runScripts: 'dangerously' });
         const w = dom.window;
         const fetch = async (u) => { fetched.push(String(u)); return respond(String(u)); };
         const values = { window: w, document: w.document, location: w.location, history: w.history, Node: w.Node, DOMParser: w.DOMParser, FormData: w.FormData, fetch };
@@ -145,8 +145,9 @@ describe('pages and parts come from the site itself (#127)', () => {
         await open('file:///site/index.html');
         await click('b.html');
         assert.strictEqual(await submit(), true);
-        await Bracify.navigate('javascript:void 0//.html');
-        assert.deepStrictEqual([fetched, navigations], [[], 2]);
+        await Bracify.navigate('javascript:void(window.ran=1)//.html');
+        await wait();
+        assert.deepStrictEqual([fetched, navigations, window.ran], [[], 2, undefined]);
     });
 
     test('after an error page with the <base> of the engine, the next page is opened in full', async () => {
