@@ -109,6 +109,7 @@ Fetch data to display in HTML and give it a name.
   - Paths containing `..` or `/` (Directory Traversal) are **prohibited** and will not be loaded.
 - **External feeds**: an RSS / Atom URL starting with `https://` can also be written ([external feeds](#external-feeds-rss--atom)).
 - **Constraint**: Can only be specified in `<link>` tags.
+- **Where to write it**: write it before the place that uses the data. Usually, write it in `<head>`, before `<title>`. The server and static sites put a page together from top to bottom. If the data source comes later, `{article.title}` and the like in the title may stay as written, and `data-t-list` lists and `data-t-if` elements may disappear. However, a data source that uses other data in its conditions (such as `id={book.author_id}`) is empty in local mode when it is in `<head>`, so write it in `<body>`, before the place that uses it.
 - **Example**:
 
     ```html

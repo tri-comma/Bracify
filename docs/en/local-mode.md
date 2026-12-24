@@ -29,6 +29,11 @@ None of this UI is included in SSR (server) output.
 
 As described in [Page Transitions and SPA Routing (Unified SPA)](project-structure.md#3-page-transitions-and-spa-routing-unified-spa), all transitions in CSR mode are handled as SPA. This solves the major challenge of losing folder access permissions upon reload in a `file://` environment.
 
+When a folder is selected, the following differ from the server because of a browser restriction. Check how "Back/Forward" behaves in the Studio preview.
+
+- **Address bar**: it keeps showing the file you opened first, even after you move to another page. Reloading shows the page you opened first.
+- **"Back/Forward"**: a page you moved to may not stay in the history. "Back" then does not return to the previous page, and may even lead to what was shown before you opened the site. Links with `rel="external"` open as normal links, so they stay in the history and the address bar changes too.
+
 ### Missing pages and data
 
 When a folder is selected, the content of the [`404.html`](./project-structure.md#error-pages-404html-and-500html) at the top of the project is shown in the following cases. There is no server, so there is no HTTP status (404).
