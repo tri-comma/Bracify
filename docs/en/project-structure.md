@@ -9,6 +9,8 @@ A `Bracify` project consists of a single source folder. No physical build direct
 ```text
 project/
 ├── index.html          # Entry point
+├── 404.html            # Optional: shown for pages that are not found
+├── 500.html            # Optional: shown for internal errors
 ├── style.css           # Static resource
 ├── img/                # Any folder not starting with underscore is public
 │   └── logo.png
@@ -20,6 +22,31 @@ project/
     └── data/           # Data files (the Data API's data, kept in step with data.db)
         └── articles.json
 ```
+
+## Error pages (`404.html` and `500.html`)
+
+Put a `404.html` at the top of the project, and its content is returned with status 404 when a page is not found. Layouts, parts and data sources work in it as in any other page. Without it, only a short text (`Not Found`) is returned.
+
+```html
+<!-- 404.html -->
+<body data-t-include="_parts/layout.html">
+  <div data-t-content="main-body">
+    <h1>Page not found</h1>
+    <p><a href="index.html">Back to the top page</a></p>
+  </div>
+</body>
+```
+
+- **When there is no data**: to answer 404 when a product or an article has no data either, write [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) on the data source.
+- **Where to put it**: only the `404.html` and `500.html` at the top are used. `blog/404.html` is an ordinary page.
+- **Writing links**: use the same relative paths as in a page at the top (`style.css`, `index.html`), even though the page may be shown for a URL in a subfolder such as `/blog/old.html`.
+- **Images and CSS**: when an image, a CSS file or the like is not found, the short text is returned instead of `404.html`.
+- **Do not make it admin-only**: do not add [page protection](./auth.md) (`bracify-access`) to `404.html` or `500.html`, nor to the layout they use. Anyone who is not logged in would get only the short text.
+- **Opening it directly**: opening `/404.html` directly is a 404 too. `noindex` is added to `404.html` and `500.html` automatically, so they do not appear in search results.
+
+Put a `500.html` there, and its content is returned with status 500 on an internal server error. So that it can be shown even when data cannot be read, it reads no data sources (`{site.name}` in a layout, for example, is empty). Write the site name and the like directly in `500.html`. What went wrong is never shown on the page; it is written only to the log.
+
+For local mode, see [Missing pages and data](./local-mode.md#missing-pages-and-data); for static sites, see [What is written out and what is not](./deployment.md#what-is-written-out-and-what-is-not).
 
 ## Rendering Specifications
 
@@ -45,6 +72,8 @@ Bracify treats **all page transitions as SPA by default** in both SSR and CSR mo
 - **Permission Persistence**: Crucial for CSR mode. In a `file://` environment, a full page reload resets browser folder access permissions. The SPA approach allows you to maintain permission throughout the session.
 - **Automatic Interception**: Standard `<a>` tags for internal links are automatically detected and promoted to SPA transitions. Developers can build SPA apps without writing a single line of JavaScript.
 - **Browser History Support**: Utilizes the `history.pushState` API so that URL updates and "Back/Forward" buttons work exactly as expected even during SPA transitions.
+- **On errors**: when the next page is an error such as a 404, the browser loads that page again in full and shows it.
+- **Links to other sites**: only pages of the same site (origin) are loaded as SPA transitions. Links to other sites open as normal links.
 
 ### 4. Loading the Client-Side Engine
 

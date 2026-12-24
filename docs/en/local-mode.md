@@ -29,6 +29,21 @@ None of this UI is included in SSR (server) output.
 
 As described in [Page Transitions and SPA Routing (Unified SPA)](project-structure.md#3-page-transitions-and-spa-routing-unified-spa), all transitions in CSR mode are handled as SPA. This solves the major challenge of losing folder access permissions upon reload in a `file://` environment.
 
+### Missing pages and data
+
+When a folder is selected, the content of the [`404.html`](./project-structure.md#error-pages-404html-and-500html) at the top of the project is shown in the following cases. There is no server, so there is no HTTP status (404).
+
+- A link to a page that does not exist is clicked (without a `404.html`, nothing happens)
+- A data source with [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) has no matching record (without a `404.html`, `Not Found` is shown)
+
+In the following cases the page is shown as usual, even with `data-t-required`. Check how the server behaves in the Studio preview.
+
+- The data cannot be read (including when there is no data file)
+- A data source in `<head>` has a `data-t-if`
+- A data source in `<head>` uses other data in its conditions (such as `id={book.author_id}`)
+
+When no folder is selected, `data-t-required` has no effect, and a page that does not exist gives the browser's own error. `500.html` is not used in local mode.
+
 ### Limitations in Unsupported Browsers
 
 If the browser does not support the File System Access API or if folder selection is not performed, it operates in the following restricted "Read-only Mock Mode":

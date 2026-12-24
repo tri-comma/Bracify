@@ -110,6 +110,7 @@ The server records the number of refused sends (per reason) and the entities abo
 - When the project has no `login.html`, Bracify shows a simple login screen of its own.
 - Data API `GET` was already closed to outside requests (403). Data is therefore protected for reading by protecting the pages that show it.
 - Only HTML pages are protected. Images, CSS and other files are not.
+- On a page with [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) too, the login is checked before whether there is data. Write the `<meta>` in the page or a layout. If it is only inside a part chosen by data (`data-t-include="{...}"`), the difference in the answers can tell people who are not logged in whether the data exists.
 
 ## Using the login state (`{_sys.user.role}`)
 
