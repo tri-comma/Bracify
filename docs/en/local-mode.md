@@ -45,6 +45,7 @@ In local development mode (both True Zero Server and Mock Mode), simple data pro
   - **Exact Match Only**: Returns data only when the specified key and value match exactly.
   - **Ignore Empty Values**: If the filter value is an empty string (`?name=`), that condition is ignored (all items are displayed).
   - **Empty `id` Exception**: A filter on the key `id` is the one exception: if its value is empty or an unresolved placeholder (e.g. `{?}`), it returns no records instead of being ignored (so `?id={?id}&_limit=1` with no id shows "not found" rather than the first record).
+  - **One record written without `[ ]`**: local mode uses no conditions; the source is always that one record. The server does not use an `id` condition for [one-record data](./data-api.md#one-record-data-site-settings-and-the-like) either. It does use the `id` condition for a record with an `id` and for `{}`, and it always uses conditions other than `id`.
   - **Advanced Operators Not Supported**: Operators like `:gt` or `:lt` do not function and are ignored.
 
 - **Supported Control Parameters**:
