@@ -127,6 +127,11 @@ const failing = (names, fn) => patched(db, 'find', (find) => async (entity, ...r
     if (names.includes(entity)) throw new Error(SECRET);
     return find(entity, ...rest);
 }, fn);
+// Pages with the text THROW-HERE cannot be rendered
+const throwing = async (server, fn) => patched(server, 'getRenderer', (get) => async () => {
+    const r = await get.call(server);
+    return { processHTML: (html, ...rest) => { if (html.includes('THROW-HERE')) throw new Error(SECRET); return r.processHTML(html, ...rest); } };
+}, fn);
 
 let savedPassword;
 before(() => { savedPassword = process.env.BRACIFY_ADMIN_PASSWORD; process.env.BRACIFY_ADMIN_PASSWORD = PASSWORD; });
@@ -203,6 +208,20 @@ describe('what answers with 404.html (#127)', () => {
         await withServer({ dir }, async ({ ask }) => isPlain404(await ask('/nope.html')));
     });
 
+    test('404.HTML and 500.HTML: the error pages where the case of file names does not matter, else missing pages', async () => {
+        const files = { '404.HTML': PAGE404, '500.HTML': PAGE500 };
+        await withServer({ files }, async ({ server, ask, dir }) => throwing(server, async () => {
+            const same = fs.existsSync(path.join(dir, '404.html'));
+            for (const p of ['/404.HTML', '/nope.html']) (same ? is404 : isPlain404)(await ask(p), p);
+            if (same) assertPage(await ask('/500.HTML'), 200, 'E500'); else isPlain404(await ask('/500.HTML'));
+            (same ? is500 : isPlain500)(await ask('/throw.html'));
+        }));
+        await withServer({ files: { '404.html': PAGE404, '500.HTML': PAGE500 } }, async ({ ask, dir }) => {
+            const r = await ask('/500.HTML');
+            if (fs.existsSync(path.join(dir, '500.html'))) assertPage(r, 200, 'E500'); else is404(r);
+        });
+    });
+
     test('404.html has layouts, data and the values of the opened URL, and never the restored input of a form', async () => {
         await withServer({ files: { ...PAGES, '404.html': PAGE404.replace('</div>', '<p id="user">[{_sys.user.role}]</p><p id="day">{_sys.today}</p></div>') } }, async ({ ask, send, login }) => {
             const doc = domOf(await ask('/nope.html?id=%3Cb%3E'));
@@ -252,10 +271,6 @@ describe('what an outsider can tell apart (#127)', () => {
         await withServer({ files: PAGES, dev: true }, async ({ ask }) => is404(await ask('/admin.html?id=9')));
     });
 
-    const throwing = async (server, fn) => patched(server, 'getRenderer', (get) => async () => {
-        const r = await get.call(server);
-        return { processHTML: (html, ...rest) => { if (html.includes('THROW-HERE')) throw new Error(SECRET); return r.processHTML(html, ...rest); } };
-    }, fn);
     const variants = {
         page: (html) => html.replace('<title>', META + '<title>'),
         layout: (html) => `<body data-t-include="_parts/admin.html"><div data-t-content="main"><title>${/<title>(.*?)</.exec(html)[1]}</title></div></body>`,

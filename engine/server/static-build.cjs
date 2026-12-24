@@ -102,11 +102,11 @@ const isRootLogin = (relative) => relative.toLowerCase() === 'login.html';
 const isPage = (file) => file.toLowerCase().endsWith('.html');
 
 // 404.html and 500.html at the top (#127): kept out of search results. 404.html works for URLs in subfolders too, and
-// 500.html has no data, like on the server.
-function finishErrorPage(document, relative) {
-    if (relative === '500.html') errorPage.removeSources(document);
+// 500.html has no data, like on the server. name: the path in lower case, as in isRootLogin.
+function finishErrorPage(document, name) {
+    if (name === '500.html') errorPage.removeSources(document);
     errorPage.addNoindex(document);
-    if (relative === '404.html') errorPage.addBaseScript(document);
+    if (name === '404.html') errorPage.addBaseScript(document);
 }
 
 // mock-data.json at the top of the project (optional, #146): its names replace the project data. Read by the build for
@@ -216,8 +216,9 @@ async function build(options) {
         const renderPage = async (html, composed, relative) => {
             const skip = queryDependentSources(composed);
             const resolved = {};
-            const isErrorPage = errorPage.ERROR_PAGES.includes(relative);
-            const noData = relative === '500.html';
+            const topName = relative.toLowerCase();
+            const isErrorPage = errorPage.ERROR_PAGES.includes(topName);
+            const noData = topName === '500.html';
             const sources = [], failedEntities = new Set();
             const fetcher = async (href, name) => {
                 if (noData) return [];
@@ -230,7 +231,7 @@ async function build(options) {
             const data = { ...(noData ? {} : structuredClone(mockData)), ...EMPTY_SYS(time) };
             const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, {
                 stripAttributes: true, markBound: true, sources,
-                beforeSerialize: isErrorPage ? (document) => finishErrorPage(document, relative) : undefined
+                beforeSerialize: isErrorPage ? (document) => finishErrorPage(document, topName) : undefined
             });
             let out = rendered;
             if (Object.keys(resolved).length) out = ssrData.injectIntoHead(out, ssrData.stateElement(resolved) + STATE_SCRIPT);

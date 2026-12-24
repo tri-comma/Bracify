@@ -1154,12 +1154,13 @@ class EngineServer {
     }
 
     // Renders 404.html or 500.html at the top of the project once: { html } , { denied: true } for one that only the
-    // administrator may see (nothing sends the visitor to the login: every missing URL would), or {} when there is none or it
-    // fails. Never answers the request and never calls notFound / serverError, so an error page cannot lead to another one.
+    // administrator may see (nothing sends the visitor to the login: every missing URL would), { missing: true } when there is
+    // none, or {} when it fails. Never answers the request and never calls notFound / serverError, so an error page cannot
+    // lead to another one.
     async renderErrorPage(req, name) {
         try {
             const loc = this.locateProjectFile(name);
-            if (!loc || loc.segments.length !== 1 || loc.segments[0].startsWith('_') || !fs.statSync(loc.file).isFile()) return {};
+            if (!loc || loc.segments.length !== 1 || loc.segments[0].startsWith('_') || !fs.statSync(loc.file).isFile()) return { missing: true };
             // False when the page must not be shown to this visitor
             const allowed = (html) => {
                 if (!hasAccessMeta(html) || req.bracifyUser) return true;
@@ -1213,7 +1214,9 @@ class EngineServer {
 
     // /500.html opened directly: the page itself with 200 (monitoring would take a 500 for a failure)
     async showServerErrorPage(req, res) {
-        const { html, denied } = await this.renderErrorPage(req, '500.html');
+        const { html, denied, missing } = await this.renderErrorPage(req, '500.html');
+        // 500.HTML where the case of file names matters: not an error page, and not an ordinary one either
+        if (missing) return this.notFound(req, res, { page: true });
         if (denied) return this.sendError(res, 404, 'Not Found');
         this.sendError(res, html ? 200 : 500, html || 'Internal Server Error');
     }

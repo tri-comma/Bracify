@@ -87,15 +87,9 @@ function addBaseScript(document) {
     if (document.querySelector('base[href]')) return;
     const script = document.createElement('script');
     script.textContent = `(${findTop})();`;
-    // Before anything that loads a file, but after the charset, which browsers look for only at the start of the file. One that
-    // comes too late for that (after a style, or in the layout) is repeated in front of the script.
-    const { head } = document;
-    let charset = Array.from(head.children).find(el => !['META', 'TITLE'].includes(el.tagName) || el.hasAttribute('charset'));
-    if (!charset || charset.tagName !== 'META') {
-        charset = document.querySelector('meta[charset]');
-        if (charset) charset = head.insertBefore(charset.cloneNode(), head.firstChild);
-    }
-    head.insertBefore(script, charset ? charset.nextSibling : head.firstChild);
+    // Before anything that loads a file, but after the charset, which browsers look for only at the start of the file
+    const charset = document.querySelector('meta[charset], meta[http-equiv="content-type" i]');
+    document.head.prepend(...(charset ? [charset, script] : [script]));
 }
 
 module.exports = { ERROR_PAGES, addNoindex, removeSources, addBase, addBaseScript };

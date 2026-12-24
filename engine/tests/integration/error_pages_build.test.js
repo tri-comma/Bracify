@@ -149,8 +149,24 @@ describe('404.html and 500.html in a static build (#127)', () => {
         assert.deepStrictEqual(result.skipped, ['404.html', '500.html']);
     });
 
-    test('the charset stays at the start of the file, the script before everything that loads a file', async () => {
-        const css = '<link rel="stylesheet" href="style.css">', charset = '<meta charset="UTF-8">';
+    test('the case of the file name does not matter', async () => {
+        const { result, read } = await build({ '404.HTML': PAGE404, '500.HTML': PAGE500 });
+        assert.deepStrictEqual([result.errors, result.skippedNoData], [[], []]);
+        for (const f of ['404.HTML', '500.HTML']) {
+            assert.ok(result.files.includes(f), f);
+            assert.match(read(f), /<meta name="robots" content="noindex">/, f);
+        }
+        assert.match(read('404.HTML'), /<head><script>/);
+        assert.match(read('500.HTML'), /<p id="site">\[\]<\/p>/);
+        assert.ok(!/SITE-NAME|data-t-source|XMLHttpRequest/.test(read('500.HTML')));
+        const meta = '<meta name="bracify-access" content="admin"><title>';
+        const admin = await build({ '404.HTML': PAGE404.replace('<title>', meta), '500.HTML': PAGE500.replace('<title>', meta) });
+        assert.deepStrictEqual(admin.result.skipped, ['404.HTML', '500.HTML']);
+        assert.ok(!fs.readdirSync(admin.outputDir).some(f => /^[45]0[04]\.html$/i.test(f)));
+    });
+
+    for (const charset of ['<meta charset="UTF-8">', '<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">']) test(`the charset comes first, then the script, then everything that loads a file: ${charset}`, async () => {
+        const css = '<link rel="stylesheet" href="style.css">';
         const layout = { '_parts/layout.html': charset + css + '<main data-t-content="main"></main>' };
         const cases = {
             first: `<html><head>${charset}<title>あ</title>${css}</head><body></body></html>`,
@@ -161,9 +177,9 @@ describe('404.html and 500.html in a static build (#127)', () => {
         for (const [name, source] of Object.entries(cases)) {
             const { read } = await build({ ...layout, '404.html': source });
             const out = read('404.html');
-            const at = [charset, '<script>', css].map(t => out.indexOf(t));
-            assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], `${name}: ${at}`);
-            assert.ok(Buffer.byteLength(out.slice(0, at[0] + charset.length)) < 1024, name);
+            assert.ok(out.includes(`<head>${charset}<script>`), name);
+            assert.ok(out.indexOf('<script>') < out.indexOf(css), name);
+            assert.strictEqual(out.split(charset).length, 2, `${name}: declared once`);
         }
         const { read } = await build({ '404.html': `<html><head><title>T</title>${css}</head><body></body></html>` });
         assert.ok(!read('404.html').includes('charset='), 'a page without one gets none');
