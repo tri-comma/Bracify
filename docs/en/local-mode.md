@@ -29,6 +29,34 @@ None of this UI is included in SSR (server) output.
 
 As described in [Page Transitions and SPA Routing (Unified SPA)](project-structure.md#3-page-transitions-and-spa-routing-unified-spa), all transitions in CSR mode are handled as SPA. This solves the major challenge of losing folder access permissions upon reload in a `file://` environment.
 
+When a folder is selected, the following differ from the server because of a browser restriction. Check how "Back/Forward" behaves in the Studio preview.
+
+- **Address bar**: it keeps showing the file you opened first, even after you move to another page. Reloading shows the page you opened first.
+- **"Back/Forward"**: a page you moved to may not stay in the history. "Back" then does not return to the previous page, and may even lead to what was shown before you opened the site. Links with `rel="external"` open as normal links, so they stay in the history and the address bar changes too.
+
+### Missing pages and data
+
+When a folder is selected, the content of the [`404.html`](./project-structure.md#error-pages-404html-and-500html) at the top of the project is shown in the following cases. There is no server, so there is no HTTP status (404).
+
+- A link to a page that does not exist is clicked (without a `404.html`, nothing happens)
+- A data source with [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) has no matching record (without a `404.html`, `Not Found` is shown)
+
+In the following cases the page is shown as usual, even with `data-t-required`. Check how the server behaves in the Studio preview.
+
+- The data cannot be read (including when there is no data file)
+- A data source in `<head>` has a `data-t-if`
+- A data source in `<head>` uses other data in its conditions (such as `id={book.author_id}`)
+
+When no folder is selected, `data-t-required` has no effect, and a page that does not exist gives the browser's own error. `500.html` is not used in local mode.
+
+### Pages in subfolders
+
+In local mode, a page in a subfolder such as `blog/x.html` has the following limitations.
+
+- **Links**: they are read as paths from the top of the project. A link written relative to the subfolder, such as `y.html` or `../index.html` in `blog/x.html`, opens on the server but does not open correctly in local mode.
+- **CSS and images**: relative paths are read from the place of the file you opened first. After a link to a page in another folder, the CSS and images may not load. The same applies to the content of `404.html` when it is shown while a page in a subfolder is open. The CSS may also fail to load on the server and on static sites (see "Links to pages in another folder" in [Page Transitions and SPA Routing](./project-structure.md#3-page-transitions-and-spa-routing-unified-spa)).
+- **How to avoid it**: write `rel="external"` on links to pages in subfolders and on links in those pages. The file is then opened directly, so the links, CSS and images are correct. You may be asked to select the folder again. If the file does not exist, you get the browser's own error, not `404.html`. If the content of `404.html` appears when you open a page in a subfolder, links in it may not open correctly. Open the file of a page at the top again.
+
 ### Limitations in Unsupported Browsers
 
 If the browser does not support the File System Access API or if folder selection is not performed, it operates in the following restricted "Read-only Mock Mode":

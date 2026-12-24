@@ -1084,6 +1084,31 @@ const factory = function () {
         } catch (e) { return null; }
     }
 
+    const isFeedUrl = (href) => /^https?:\/\//i.test(String(href).trim());
+
+    // --- data-t-required (#127) ---
+    // A render records every data source it reads: { name, rawHref, href, required, state }, with the state
+    // 'found' | 'empty' (no record matches; _limit / _offset do not count) | 'failed' (could not be read) | 'feed' (never judged)
+    function recordSource(sources, link, rawHref, href, value) {
+        let state = 'found';
+        if (href && isFeedUrl(href)) state = 'feed';
+        else if (value === null || value === undefined) state = 'failed';
+        else if (Array.isArray(value) && (typeof value._total === 'number' ? value._total : value.length) === 0) state = 'empty';
+        const source = { name: link.getAttribute('data-t-source'), rawHref, href, required: false, state };
+        sources.push(source);
+        return source;
+    }
+
+    // What the recorded sources mean for the page: { result, name }. 'ok'; 'missing' (404): a required source has no data;
+    // 'failed' (500): one has no data and a source of the page, required or not, could not be read
+    function judgeSources(sources) {
+        const judged = sources.filter(s => s.state !== 'feed');
+        const missing = judged.find(s => s.required && s.state !== 'found');
+        if (!missing) return { result: 'ok', name: '' };
+        const failed = judged.find(s => s.state === 'failed');
+        return failed ? { result: 'failed', name: failed.name } : { result: 'missing', name: missing.name };
+    }
+
     // An external RSS / Atom feed (#150): the browser never fetches another site's feed. The page's embedded data (SSR,
     // static build) is used as it is; on a server, /_sys/feeds.json returns what the server fetched; in local mode
     // (file://) the source is an empty list.
@@ -1106,7 +1131,7 @@ const factory = function () {
     }
 
     async function browserLocalFetcher(href, name) {
-        if (/^https?:\/\//i.test(String(href).trim())) return feedFetcher(String(href).trim(), name);
+        if (isFeedUrl(href)) return feedFetcher(String(href).trim(), name);
         // Security & Format Validation (CSR)
         const validHrefPattern = /^\/?_sys\/data\/([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
         if (!validHrefPattern.test(href)) return null;
@@ -1207,7 +1232,15 @@ const factory = function () {
         return resolve(href.slice(0, q + 1)) + resolve(href.slice(q + 1, h), { encodeOutput: true }) + resolve(href.slice(h));
     }
 
-    async function preloadSources() {
+    // Whether a required source of <head> can be judged in local mode: the preload applies no data-t-if and resolves only the
+    // URL's own values, not those of another source
+    function isJudgedInHead(link, rawHref) {
+        if (!link.hasAttribute('data-t-required') || link.closest('[data-t-if]')) return false;
+        return (String(rawHref).match(/\{[^{}]*\}/g) || []).every(p => /^\{\s*(\?|_sys\.)/.test(p));
+    }
+
+    // sources (local mode, #127): records what the links of <head> gave; those of the body are recorded when it is rendered
+    async function preloadSources(sources) {
         if (typeof document === 'undefined') return {};
         // Initial load: the server's state element is the source when its publishing script did not run
         if (typeof window !== 'undefined' && !window.__BRACIFY_DATA__) {
@@ -1221,13 +1254,19 @@ const factory = function () {
         const promises = Array.from(links).map(link => {
             const name = link.getAttribute('data-t-source');
             let rawHref = link.getAttribute('href');
-            if (!rawHref) return Promise.resolve();
+            const record = (href, value) => {
+                if (sources && document.head.contains(link)) recordSource(sources, link, rawHref, href, value).required = isJudgedInHead(link, rawHref);
+            };
+            if (!rawHref) {
+                if (link.hasAttribute('data-t-required')) record('', null);
+                return Promise.resolve();
+            }
             // The href may come from SSR (data values already escaped as \{ \} \\) or from a raw template: resolve with
             // escaping and unescape once so the URL is the literal text the server used, without re-evaluating it.
             rawHref = expandAutoBind(rawHref);
             const href = resolveSourceHref(rawHref, { _sys: sys }, true).replace(UNESCAPE_RE, '$1');
             const fetcher = (typeof window !== 'undefined' && window.BracifyFetcher) || browserLocalFetcher;
-            return fetcher(href, name).then(data => { if (data) globalData[name] = data; });
+            return fetcher(href, name).then(data => { record(href, data); if (data) globalData[name] = data; });
         });
         await Promise.all(promises);
         if (typeof window !== 'undefined') window.__BRACIFY_DATA__ = globalData;
@@ -1454,8 +1493,10 @@ const factory = function () {
             if (!element) return;
             let localConfig = { processIncludes: options.processIncludes !== false, processBindings: options.processBindings !== false, stripAttributes: options.stripAttributes === true, ...options };
             if (localConfig.processBindings && element.hasAttribute('data-t-source')) {
-                await this.processSource(element, data);
+                await this.processSource(element, data, localConfig.sources);
             }
+            // Judged by the server or the build: the browser must not judge the finished page again (#127)
+            if (localConfig.processBindings && localConfig.stripAttributes) element.removeAttribute('data-t-required');
             if (localConfig.processBindings && element.hasAttribute('data-t-list')) {
                 localConfig = { ...localConfig, inScope: true };
                 if (await this.processList(element, data, localConfig)) return;
@@ -1604,17 +1645,32 @@ const factory = function () {
                 }
             }
         }
-        async processSource(element, data) {
+        // sources (optional, #127): records what was read, for data-t-required
+        async processSource(element, data, sources) {
             const name = element.getAttribute('data-t-source');
             let rawHref = element.getAttribute('href');
-            if (!rawHref) return;
+            const required = element.hasAttribute('data-t-required');
+            const record = (href, value) => {
+                if (!sources) return;
+                const source = recordSource(sources, element, rawHref, href, value);
+                // One that its own data-t-if removes is not required, but its failure still counts
+                source.required = required && (!element.hasAttribute('data-t-if') || evaluateCondition(element.getAttribute('data-t-if'), data));
+            };
+            if (!rawHref) {
+                if (required) record('', null);
+                return;
+            }
             rawHref = expandAutoBind(rawHref);
             const href = resolveSourceHref(rawHref, data);
             const fetcher = this.dataFetcher || (typeof window !== 'undefined' && window.BracifyFetcher) || browserLocalFetcher;
             try {
                 const fetchedData = await fetcher(href, name);
                 if (fetchedData) data[name] = fetchedData;
-            } catch (e) { console.error(`[Bracify] Fetch failed: ${href}`, e); }
+                record(href, fetchedData);
+            } catch (e) {
+                record(href, null);
+                console.error(`[Bracify] Fetch failed: ${href}`, e);
+            }
         }
         async processList(element, data, options) {
             const name = element.getAttribute('data-t-list');
@@ -1684,7 +1740,7 @@ const factory = function () {
     return {
         Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
         RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
-        sourceFilters, searchOf, matchSearch, hasSearchKey,
+        sourceFilters, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
@@ -1742,13 +1798,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } else if (!sys.now) sys.now = new Date().toISOString();
     }
 
+    // The URL a path stands for on this page, or null when it cannot be resolved
+    const resolveUrl = (path) => { try { return new URL(path, document.baseURI); } catch (e) { return null; } };
+    // Pages and parts are loaded only from this site's own origin (#127)
+    const isSameOrigin = (url) => !!url && url.protocol === location.protocol && url.host === location.host;
+
+    // Returns true when an error page was shown in place of the page, with its scripts already run (local mode, #127)
     async function initializeBracify(initOptions = {}) {
         // navigate() re-creates every script of the swapped-in body itself (hydrateScripts); the initial load only
         // re-creates the scripts the engine inserted (includes/slots), since the page's own ones already ran at parse.
-        const { skipScriptHydration, ...processOptions } = initOptions;
+        // opened (navigate() only): { path, isErrorPage, isStale } of the page shown.
+        const { skipScriptHydration, opened, ...processOptions } = initOptions;
         const existingScripts = skipScriptHydration ? null : new Set(document.querySelectorAll('body script'));
+        // data-t-required is judged here only with a connected folder; the server and the build judge it themselves (#127)
+        const sources = BracifyLib.rootHandle && !(opened && opened.isErrorPage) ? [] : undefined;
+        const generation = navGeneration;
+        const isStale = opened ? opened.isStale : () => generation !== navGeneration;
         await ensureSysTime();
-        const data = await BracifyLib.preloadSources();
+        const data = await BracifyLib.preloadSources(sources);
+        if (sources && await showMissingPage(sources, opened, isStale)) return true;
         const options = {
             includeResolver: async (path) => {
                 if (!BracifyLib.isSafeIncludePath(path)) {
@@ -1764,7 +1832,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 }
                 // Fallback to fetch
                 try {
+                    const blocked = () => { console.warn('[Bracify] Blocked include from another origin:', path); return null; };
+                    if (!isSameOrigin(resolveUrl(path))) return blocked();
                     const res = await fetch(path);
+                    if (res.url && !isSameOrigin(resolveUrl(res.url))) return blocked();
                     if (res.ok) return await res.text();
                 } catch (e) { }
                 return null;
@@ -1775,7 +1846,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         options.logger = console.log;
 
         const engine = new BracifyLib.Engine(options);
-        await engine.processElement(document.body, { ...data, _sys: window._sys }, { requireScope: true, ...processOptions });
+        await engine.processElement(document.body, { ...data, _sys: window._sys }, { requireScope: true, sources, ...processOptions });
+        if (sources && await showMissingPage(sources, opened, isStale)) return true;
         // The restored values were applied once (#120): drop them so nothing can re-apply them over later edits
         if (window._sys && window._sys.__flash) delete window._sys.__flash;
 
@@ -1790,6 +1862,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
 
         ensureDisconnectButton();
+        return false;
     }
 
     // Reverses escapeBound() and template-author \{ \} \\ escapes in a single pass (never re-run on the same DOM).
@@ -2045,9 +2118,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     BracifyLib.navigate = async function (path, push = true) {
-        if (!BracifyLib.rootHandle && location.protocol === 'file:') {
-            window.location.assign(path);
-            return;
+        if (!BracifyLib.rootHandle) {
+            const url = resolveUrl(path);
+            const onFile = location.protocol === 'file:';
+            if (!url || !(['http:', 'https:'].includes(url.protocol) || (onFile && url.protocol === 'file:'))) return;
+            // Another site opens as a normal link. So does any page after an error page with the engine's own <base>, which
+            // would stay and change the relative links of the next page (#127).
+            if (onFile || !isSameOrigin(url) || document.querySelector('base[data-t-base]')) {
+                cancelNavigation();
+                window.location.assign(path);
+                return;
+            }
         }
 
         cancelNavigation();
@@ -2068,34 +2149,76 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
     };
 
-    async function runNavigation(path, push, controller, isStale) {
+    // Local mode with a connected folder (#127): the project's 404.html, or null
+    const ERROR_PAGE = '404.html';
+    const readErrorPage = async () => BracifyLib.readFileContent(await BracifyLib.resolvePathHandle(BracifyLib.rootHandle, ERROR_PAGE));
+    const isErrorPagePath = (path) => path.split(/[?#]/)[0].split('/').filter(p => p && p !== '.').join('/') === ERROR_PAGE;
+
+    // The project-relative path of the shown page (local mode, #127), or null. It is not recorded yet right after a load, and
+    // never after a reload.
+    const shownProjectPath = async () => BracifyLib._renderedProjectPath || projectPathOfLocation(BracifyLib.rootHandle);
+
+    // Links are read from the top of the folder, so a correct relative link of a page in a subfolder is not found there (local
+    // mode, #127). Whether the file exists seen from the shown page; true as well when that cannot be told.
+    async function existsFromShownPage(cleanPath) {
+        const shown = await shownProjectPath();
+        if (!shown) return true;
+        try {
+            const { pathname } = new URL(cleanPath, 'http://bracify-internal.local/' + shown);
+            const h = await BracifyLib.resolvePathHandle(BracifyLib.rootHandle, decodeURIComponent(pathname));
+            return !!h && h.kind === 'file';
+        } catch (e) { return true; }
+    }
+
+    // A required source without data (local mode, #127): shows 404.html, or "Not Found" without one, in place of the page.
+    // The URL and the history stay. Returns true when the page was replaced. Data that cannot be read changes nothing.
+    async function showMissingPage(sources, opened, isStale) {
+        if (BracifyLib.judgeSources(sources).result !== 'missing') return false;
+        const path = opened ? opened.path : (await projectPathOfLocation(BracifyLib.rootHandle)) || location.pathname.split('/').pop() + location.search;
+        if (isErrorPagePath(path)) return false;
+        const html = await readErrorPage();
+        if (isStale()) return false;
+        if (html) {
+            await runNavigation(path, false, null, isStale, html);
+        } else {
+            document.title = document.body.textContent = 'Not Found';
+            ensureDisconnectButton();
+        }
+        return true;
+    }
+
+    // errorHtml (local mode, #127): the content of 404.html, shown in place of the page at `path`, which stays the opened one
+    async function runNavigation(path, push, controller, isStale, errorHtml) {
         // 1. Fetch Page
         const cleanPath = path.split('?')[0].split('#')[0];
         let html = '';
-        if (BracifyLib.rootHandle) {
+        let isErrorPage = !!errorHtml || isErrorPagePath(path);
+        if (errorHtml) {
+            html = errorHtml;
+        } else if (BracifyLib.rootHandle) {
             const h = await BracifyLib.resolvePathHandle(BracifyLib.rootHandle, cleanPath);
             if (isStale()) return;
             html = await BracifyLib.readFileContent(h);
+            if (html === null && !(await existsFromShownPage(cleanPath))) {
+                html = await readErrorPage();
+                isErrorPage = true;
+            }
         } else {
             // Must use FULL path including query for SSR to work on server
             const res = await (controller ? fetch(path, { signal: controller.signal }) : fetch(path));
             if (isStale()) return;
-            if (!res.ok) {
-                // A refusal (a protected page without login, a 4xx/5xx page): let the browser show the real response
-                // instead of leaving the current page in place with nothing happening
+            if (!res.ok || (res.url && !isSameOrigin(resolveUrl(res.url)))) {
+                // A refusal (a protected page without login, a 4xx/5xx page) or a redirect to another site: let the browser show
+                // the real response instead of leaving the current page in place with nothing happening
                 try { window.location.assign(path); } catch (e) { /* no navigation available */ }
                 return;
             }
             // A redirect (a protected page sends the visitor to login.html?next=...) ends on another URL: the address bar must
-            // show it, not the URL that was clicked. Same-origin targets only.
+            // show it, not the URL that was clicked. With the origin: history keeps this path, and it is resolved again later.
             if (res.redirected && res.url) {
-                try {
-                    const finalUrl = new URL(res.url, window.location.href);
-                    if (finalUrl.origin === window.location.origin) {
-                        const hash = path.indexOf('#') >= 0 ? path.slice(path.indexOf('#')) : '';
-                        path = finalUrl.pathname + finalUrl.search + (finalUrl.hash || hash);
-                    }
-                } catch (e) { /* keep the requested path */ }
+                const finalUrl = resolveUrl(res.url);
+                const hash = path.indexOf('#') >= 0 ? path.slice(path.indexOf('#')) : '';
+                path = finalUrl.origin + finalUrl.pathname + finalUrl.search + (finalUrl.hash || hash);
             }
             html = await res.text();
         }
@@ -2170,8 +2293,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } catch (e) { }
 
         window.scrollTo(0, 0);
-        await initializeBracify({ requireScope: true, skipScriptHydration: true });
-        if (isStale()) return;
+        const replaced = await initializeBracify({ requireScope: true, skipScriptHydration: true, opened: { path, isErrorPage, isStale } });
+        if (replaced || isStale()) return;
         await hydrateScripts(document.body);
     }
 
@@ -2242,6 +2365,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                         const done = BracifyLib._hydrated.attrs.get(existing);
                         if (done) done.delete(attr.name); // fresh (still escaped) value: the next unescape pass must handle it
                     });
+                    // What the previous page declared must not stay on a source of the same name (#127)
+                    if (el.hasAttribute('data-t-source')) {
+                        for (const name of ['data-t-required', 'data-t-if']) if (!el.hasAttribute(name)) existing.removeAttribute(name);
+                    }
                     return;
                 }
             }
@@ -2287,30 +2414,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     BracifyLib.initializeBracify = initializeBracify;
 
+    // The project-relative path + query of the page at the current file:// location, or null when it is not in the folder.
+    // The folder's position inside the location is discovered by probing the handle with every suffix of the URL path,
+    // longest first (a failed lookup stops at the first missing directory).
+    async function projectPathOfLocation(rootHandle) {
+        const { search } = location;
+        const segs = location.pathname.split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+        for (let i = 0; i < segs.length; i++) {
+            const rel = segs.slice(i).join('/');
+            const h = await BracifyLib.resolvePathHandle(rootHandle, rel);
+            if (h && h.kind === 'file') return rel + search;
+        }
+        return null;
+    }
+
     // file:// + rootHandle: navigate() reads project-relative paths from the folder handle, but the initial history
     // entry has no state and a filesystem location. Give it { path } (project-relative, like navigate's pushState)
-    // so Back to it re-renders. The folder's position inside the location is discovered by probing the handle with
-    // every suffix of the URL path, longest first (a failed lookup stops at the first missing directory).
+    // so Back to it re-renders.
     async function seedInitialHistoryState(rootHandle) {
         if (!rootHandle) return;
         const st = history.state;
         if (st && (typeof st !== 'object' || Array.isArray(st) || st.path)) return; // foreign non-object state / already set
         const href = location.href;
-        const segs = location.pathname.split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
-        for (let i = 0; i < segs.length; i++) {
-            const rel = segs.slice(i).join('/');
-            const h = await BracifyLib.resolvePathHandle(rootHandle, rel);
-            if (h && h.kind === 'file') {
-                // Still the untouched initial entry? (a quick navigate() may have pushed its own state meanwhile)
-                const cur = history.state;
-                if (location.href !== href || (cur && (typeof cur !== 'object' || Array.isArray(cur) || cur.path))) return;
-                const path = rel + location.search;
-                // Merge into an existing plain-object state (re-read, a page script may have changed it) instead of replacing it
-                try { history.replaceState({ ...(cur || {}), path }, ''); } catch (e) { return; }
-                BracifyLib._renderedProjectPath = path;
-                return;
-            }
-        }
+        const path = await projectPathOfLocation(rootHandle);
+        // Still the untouched initial entry? (a quick navigate() may have pushed its own state meanwhile)
+        const cur = history.state;
+        if (!path || location.href !== href || (cur && (typeof cur !== 'object' || Array.isArray(cur) || cur.path))) return;
+        // Merge into an existing plain-object state (re-read, a page script may have changed it) instead of replacing it
+        try { history.replaceState({ ...(cur || {}), path }, ''); } catch (e) { return; }
+        BracifyLib._renderedProjectPath = path;
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
@@ -2374,11 +2506,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             const form = e.target.closest('form');
             if (!form || form.method.toUpperCase() !== 'GET') return;
 
-            const action = form.getAttribute('action') || (typeof window !== 'undefined' ? window.location.pathname : '/');
+            // Without an action, the form sends to the page itself
+            const written = form.getAttribute('action');
+            const action = written || location.href.split(/[?#]/)[0];
             const target = form.getAttribute('target');
 
             const cleanAction = action.split('?')[0].split('#')[0];
-            if (!action.startsWith('http') && target !== '_blank' && cleanAction.endsWith('.html')) {
+            if (!(written && written.startsWith('http')) && target !== '_blank' && cleanAction.endsWith('.html')) {
                 e.preventDefault();
                 // Serialize form data to query string
                 const formData = new FormData(form);
@@ -2388,8 +2522,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 }
                 const qs = params.toString();
                 const separator = action.includes('?') ? '&' : '?';
-                const href = action + (qs ? separator + qs : '');
-                BracifyLib.navigate(href);
+                const query = qs ? separator + qs : '';
+                if (written || !BracifyLib.rootHandle) {
+                    BracifyLib.navigate(action + query);
+                    return;
+                }
+                // With a connected folder, the page itself is its path in the folder; one outside of it is sent as a normal form
+                const generation = navGeneration;
+                shownProjectPath().then((path) => {
+                    if (generation !== navGeneration) return;
+                    if (path) BracifyLib.navigate(path.split('?')[0] + query); else window.location.assign(action + query);
+                });
             }
         });
 
@@ -2402,6 +2545,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 // here (the initial entry gets state.path in seedInitialHistoryState), so there is nothing to render.
                 if (location.protocol === 'file:') return;
                 target = location.pathname + location.search;
+                if (!BracifyLib.rootHandle) {
+                    // A path that does not stand for this very URL when it is resolved again: the URL itself
+                    const here = location.href.split('#')[0];
+                    let same = false;
+                    try { same = new URL(target, location.href).href === here; } catch (err) { /* not a URL */ }
+                    if (!same) target = here;
+                }
             }
             if (BracifyLib.rootHandle && location.protocol === 'file:' && e.state && e.state.path) {
                 // The URL is a filesystem location and can collide with another project file: state.path is authoritative

@@ -8,6 +8,7 @@ const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 const ssrData = require('./ssr-data.cjs');
 const { hasAccessMeta } = require('./access-meta.cjs');
+const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 
 // The static build (docs/ja/deployment.md "CLI ビルド"), shared by the CLI and the Studio export (#147):
@@ -100,6 +101,14 @@ const isRootLogin = (relative) => relative.toLowerCase() === 'login.html';
 // Page.HTML like page.html. Otherwise an admin page with an upper-case extension would be copied out as it is.
 const isPage = (file) => file.toLowerCase().endsWith('.html');
 
+// 404.html and 500.html at the top (#127): kept out of search results. 404.html works for URLs in subfolders too, and
+// 500.html has no data, like on the server. name: the path in lower case, as in isRootLogin.
+function finishErrorPage(document, name) {
+    if (name === '500.html') errorPage.removeSources(document);
+    errorPage.addNoindex(document);
+    if (name === '404.html') errorPage.addBaseScript(document);
+}
+
 // mock-data.json at the top of the project (optional, #146): its names replace the project data. Read by the build for
 // the CLI and the Studio export alike. Returns {} when there is none or it is not valid JSON (with a warning).
 function readMockData(projectDir, warn = () => { }) {
@@ -148,6 +157,7 @@ async function openProjectData(projectDir, dataDir) {
  * Returns {
  *   files: [relative paths written, bracify.js included],
  *   skipped: [admin-only pages], skippedRendered: [those of them found only once the data was applied],
+ *   skippedNoData: [pages whose data-t-required source has no data (#127)],
  *   errors: [{ page, message, code? }] (pages that could not be built; with the error code: files that could not be
  *     read or written),
  *   notWritten: [{ file, reason }] (refused by the writer), links: [symlinks in the project, left out]
@@ -161,7 +171,7 @@ async function build(options) {
     const mockData = options.mockData || readMockData(inputDir, warn);
     const writer = options.writer || plainWriter(outputDir);
     const resolveInclude = includeResolver(inputDir, warn);
-    const result = { files: [], skipped: [], skippedRendered: [], errors: [], notWritten: [], links: [] };
+    const result = { files: [], skipped: [], skippedRendered: [], skippedNoData: [], errors: [], notWritten: [], links: [] };
 
     // One file: written, refused by the writer (with its reason), or failed (that file only)
     const put = (relative, content, done) => {
@@ -201,21 +211,39 @@ async function build(options) {
     try {
         const { maxLimit, timeZone } = settings.effective(inputDir);
         const time = Bracify.sysTime(new Date(options.now ? options.now() : Date.now()), timeZone);
-        const renderPage = async (html, composed) => {
+        const isMock = (name) => !!name && Object.prototype.hasOwnProperty.call(mockData, name);
+        const feedWarned = new Set();
+        const renderPage = async (html, composed, relative) => {
             const skip = queryDependentSources(composed);
             const resolved = {};
+            const topName = relative.toLowerCase();
+            const isErrorPage = errorPage.ERROR_PAGES.includes(topName);
+            const noData = topName === '500.html';
+            const sources = [], failedEntities = new Set();
             const fetcher = async (href, name) => {
+                if (noData) return [];
                 let value;
-                if (name && Object.prototype.hasOwnProperty.call(mockData, name)) value = Bracify.filterLocalData(structuredClone(mockData[name]), href, false, { timeZone });
-                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds });
+                if (isMock(name)) value = Bracify.filterLocalData(structuredClone(mockData[name]), href, false, { timeZone });
+                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds, failedEntities });
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
                 return value;
             };
-            const data = { ...structuredClone(mockData), ...EMPTY_SYS(time) };
-            const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, { stripAttributes: true, markBound: true });
+            const data = { ...(noData ? errorPage.emptySources(composed) : structuredClone(mockData)), ...EMPTY_SYS(time) };
+            const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, {
+                stripAttributes: true, markBound: true, sources,
+                beforeSerialize: isErrorPage ? (document) => finishErrorPage(document, topName) : undefined
+            });
             let out = rendered;
             if (Object.keys(resolved).length) out = ssrData.injectIntoHead(out, ssrData.stateElement(resolved) + STATE_SCRIPT);
-            return { rendered, out };
+            // Whether the page has the data it requires (#127). A source that depends on the URL has none at build time, so a
+            // page that reads one is written out, unless something could not be read.
+            const judge = async () => {
+                if (isErrorPage) return { result: 'ok' };
+                const judged = await ssrData.judgeRequired(sources, { db: dbm, failedEntities, isMock, warned: feedWarned, logger: warn });
+                const byUrl = skip.size > 0 || sources.some(s => QUERY_DEPENDENT.test(s.rawHref));
+                return judged.result === 'missing' && byUrl ? { result: 'ok' } : judged;
+            };
+            return { rendered, out, judge };
         };
 
         fs.mkdirSync(outputDir, { recursive: true });
@@ -239,13 +267,20 @@ async function build(options) {
                         warn(`Skipped (only the administrator can see it): ${relative}`);
                         continue;
                     }
-                    const page = await renderPage(html, composed);
+                    const page = await renderPage(html, composed, relative);
                     // A dynamic include (data-t-include="{...}") is resolved only with the data: check the rendered page
                     // too, like the server does
                     if (!adminOk && hasAccessMeta(page.rendered)) {
                         result.skipped.push(relative);
                         result.skippedRendered.push(relative);
                         warn(`Skipped (only the administrator can see it): ${relative}`);
+                        continue;
+                    }
+                    const { result: verdict, name } = await page.judge();
+                    if (verdict === 'failed') throw new Error(`"${name}" could not be read (data-t-required)`);
+                    if (verdict === 'missing') {
+                        result.skippedNoData.push(relative);
+                        warn(`Skipped (no data for data-t-required): ${relative}`);
                         continue;
                     }
                     processed = page.out;

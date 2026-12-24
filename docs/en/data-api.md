@@ -300,7 +300,7 @@ On a published site, only someone logged in as the administrator can save. Prote
 
 If you do not write data with many records as an array, this happens:
 
-- **Pages for an `id` that does not exist**: one-record data shows its content for any `?id=...`, so the page cannot show "not found".
+- **Pages for an `id` that does not exist**: one-record data shows its content for any `?id=...`, so the page cannot show "not found". It is not a 404 either, even with [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required).
 - **Collecting many records with `PUT`**: if the file holds one sample record written as `{ ... }`, each send overwrites the one before it, and fields that are not sent keep the previous sender's values. If you do not need the sample, write the file as `[]`.
 
 ### Fixing data that split into two records

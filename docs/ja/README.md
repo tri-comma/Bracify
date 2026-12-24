@@ -7,8 +7,8 @@ Bracify のリファレンスです。日本語版が原本で、英語版は [d
 - [コンセプトと設計原則](./concept.md): 想定する利用者、設計原則、機能を提案するときの確認項目（すべての機能はこれに従います）
 - [設定一覧](./settings.md): 利用者が変えられる設定と、その設定方法
 - [Bracify Studio（ランチャーと管理ダッシュボード）](./studio.md): Bracify Studio（Launcher と Admin Dashboard）の機能
-- [プロジェクト構成とレンダリング仕様](./project-structure.md): ディレクトリ構成、SSR / CSR / SPA ルーティング、クライアント側エンジンの読み込み
-- [カスタム属性リファレンス](./attributes.md): `data-t-include` / `data-t-source` / プレースホルダー / `data-t-list` / `data-t-if` / `data-t-redirect` / フォーム
+- [プロジェクト構成とレンダリング仕様](./project-structure.md): ディレクトリ構成、エラーページ（`404.html`・`500.html`）、SSR / CSR / SPA ルーティング、クライアント側エンジンの読み込み
+- [カスタム属性リファレンス](./attributes.md): `data-t-include` / `data-t-source` / `data-t-required` / プレースホルダー / `data-t-list` / `data-t-if` / `data-t-redirect` / フォーム
 - [加工フィルタ（パイプ）](./pipes.md): パイプ構文と標準フィルタ（`date` / `number` / `currency` など）
 - [Data API](./data-api.md): データ保存（POST / PUT / DELETE）、サーバー側バリデーション、保存される値の型、データ取得の条件指定
 - [システム予約変数](./system-variables.md): `_sys`、`{?xxx}` 短縮記法、`_length` などのシステムプロパティ、ソート・ページネーション

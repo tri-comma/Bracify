@@ -109,6 +109,7 @@ Fetch data to display in HTML and give it a name.
   - Paths containing `..` or `/` (Directory Traversal) are **prohibited** and will not be loaded.
 - **External feeds**: an RSS / Atom URL starting with `https://` can also be written ([external feeds](#external-feeds-rss--atom)).
 - **Constraint**: Can only be specified in `<link>` tags.
+- **Where to write it**: write it before the place that uses the data. Usually, write it in `<head>`, before `<title>`. The server and static sites put a page together from top to bottom. If the data source comes later, `{article.title}` and the like in the title may stay as written, and `data-t-list` lists and `data-t-if` elements may disappear. However, a data source that uses other data in its conditions (such as `id={book.author_id}`) is empty in local mode when it is in `<head>`, so write it in `<body>`, before the place that uses it.
 - **Example**:
 
     ```html
@@ -121,6 +122,25 @@ Fetch data to display in HTML and give it a name.
     <!-- NG: Directory traversal is prohibited -->
     <link data-t-source="invalid" href="_sys/data/../../conf.json">
     ```
+
+#### Answering 404 when there is no data (`data-t-required`)
+
+Write `data-t-required` on a `data-t-source`, and the page counts as not found when no record matches its conditions ([`404.html`](./project-structure.md#error-pages-404html-and-500html) is returned with status 404). Pages of deleted products and articles then do not stay in search engines as empty pages. It takes no value.
+
+```html
+<!-- book.html: 404 when there is no book with this id -->
+<link data-t-source="book" href="_sys/data/books.json?id={?id}&_limit=1" data-t-required>
+```
+
+- **Several data sources**: the answer is 404 when any one of them has no data. Do not write it on data the page can do without, such as related articles.
+- **Pages to show even with 0 records**: do not write it on search pages, lists and the like.
+- **How records are counted**: before `_limit` and `_offset` are applied. Going past the last page of a list is not a 404.
+- **When the value of a condition is empty**: an empty `id` is a 404. Any other condition with an empty value counts as no condition, so it does not give a 404.
+- **One-record data**: [one-record data](./data-api.md#one-record-data-site-settings-and-the-like) never gives a 404, whatever the `id`.
+- **When data cannot be read**: if the database is down, a data file is broken, the `href` does not have the right form (`_sys/data/...`) and so on, the answer is 500, not 404. The same goes when this data is not found because another data source of the page could not be read. This keeps a passing failure from removing correct pages from search results. If a data file is broken but its data was imported before, that data is used. A wrong data name in the `href` is a 404, like data that does not exist. If a correct `id` gives a 404 too, check the name.
+- **Where it has no effect**: on data sources in elements removed by `data-t-if`, and on [external feeds](#external-feeds-rss--atom).
+- **Delete forms**: on a detail page, use [`data-t-redirect`](#data-t-redirect) to go to the list or another page. Without it, the visitor returns to the page of the deleted data, which is a 404.
+- **Local mode and static sites**: some things work differently. See [Missing pages and data](./local-mode.md#missing-pages-and-data) and [What does not work on a static host](./deployment.md#what-does-not-work-on-a-static-host).
 
 #### External feeds (RSS / Atom)
 

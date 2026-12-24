@@ -53,14 +53,19 @@ test('a redirected navigation shows the final URL in the address bar', async () 
 });
 
 test('a foreign redirect target is not written to the address bar', async () => {
-    const { Bracify, dom } = setup(START, 'http://localhost/index.html', async () => ({
+    const { Bracify, dom, errors } = setup(START, 'http://localhost/index.html', async () => ({
         ok: true, redirected: true, url: 'http://evil.example/login.html',
         text: async () => '<!DOCTYPE html><html><head><title>X</title></head><body><p>x</p></body></html>'
     }));
     await Bracify.initializeBracify();
+    const entries = history.length;
     click(dom, 'go');
     await new Promise(r => setTimeout(r, 150));
-    assert.strictEqual(location.pathname, '/book-new.html');
+    assert.strictEqual(document.title, 'Home', 'the page is not replaced by the target of the redirect (#127)');
+    assert.ok(document.getElementById('go'), 'nor is its body');
+    assert.ok(errors.some(m => /navigation/i.test(m)), 'location.assign was called (jsdom reports the navigation): ' + errors.join('|'));
+    assert.strictEqual(location.href, 'http://localhost/index.html');
+    assert.strictEqual(history.length, entries, 'nothing was pushed');
 });
 
 test('a refusal (401 and any other non-ok response) falls back to a full navigation instead of doing nothing', async () => {

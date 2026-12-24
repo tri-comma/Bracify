@@ -57,8 +57,9 @@ function withoutSecret(names) {
 //   hiddenFields: async (entity) => { hide, files, secret }
 //   timeZone: the site's time zone, for the date conditions of _created_at / _updated_at (#122)
 //   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
+//   failedEntities: a Set that takes the entities whose routed database could not be opened (for judgeRequired, #127)
 // Returns null for an href that is not a project data source.
-async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, logger = () => {} }) {
+async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, logger = () => {} }) {
     if (isFeedHref(href)) {
         if (!feeds) return null;
         try { return await feeds.source(href, { maxLimit }); } catch (e) { logger(`[Feed] Error: ${e.message}`); return []; }
@@ -91,6 +92,9 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         const blocked = !view && Bracify.searchOf(filters) !== null;
         if (blocked) logger(`[Bracify] ${entity}: a search (_q) finds nothing, because its password and file fields are not known or are every field`);
         const results = blocked ? [] : await db.find(entity, filters, { view });
+        // Asked right after the read: the database may be back later, but this answer did not come from it. A blocked search
+        // reads nothing, so the database may simply not be open yet.
+        if (failedEntities && !blocked && db.routeFailed && db.routeFailed(entity)) failedEntities.add(entity);
         // A password / file value that a form sent is never handed to a page (it would travel in the page state, even
         // when the page does not show it)
         if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
@@ -120,6 +124,39 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
     }
 }
 
+// Judges data-t-required once a page is rendered (#127), the same for the server and the build: { result, name }, with the
+// result 'ok', 'missing' (404) or 'failed' (500; see judgeSources in engine.cjs). When a required source has no data, two more
+// things count as data that could not be read: a routed database that could not be opened, and a broken data file of an
+// entity without any record.
+//   sources: what the render recorded; failedEntities: what fetchSource recorded in the same render
+//   isMock: (name) => whether the source got a value of mock-data.json (the build), which says nothing about the database
+//   warned: a Set of the feeds already warned about
+async function judgeRequired(sources, { db, failedEntities, isMock = () => false, warned = new Set(), logger = () => {} }) {
+    for (const s of sources) {
+        if (s.state !== 'feed' || !s.required || warned.has(s.rawHref)) continue;
+        warned.add(s.rawHref);
+        logger(`[Bracify] WARNING: data-t-required has no effect on "${s.name}": it is an external feed`);
+    }
+    const judged = Bracify.judgeSources(sources);
+    if (judged.result !== 'missing') return judged;
+    for (const s of sources) {
+        const match = VALID_HREF.exec(s.href);
+        if (!match || isMock(s.name)) continue;
+        const failed = failedEntities.has(match[4]) || (s.state === 'empty' && await hasBrokenFile(db, match[4]));
+        if (failed) return { result: 'failed', name: s.name };
+    }
+    return judged;
+}
+
+// Counted first: seedState reads every record
+async function hasBrokenFile(db, entity) {
+    try {
+        if (await db.count(entity, {}) > 0) return false;
+        const state = await db.seedState(entity);
+        return !!(state && state.invalid);
+    } catch (e) { return true; }
+}
+
 // The page state element: { sys?, data, totals } as JSON, read by the client engine (parseSsrState).
 // _total is a non-enumerable meta property (JSON drops it), so it travels in a side map and is re-attached.
 // `<` is escaped to \u003c against a script breakout (</script>); U+2028 / U+2029 too (line terminators for some JS tooling).
@@ -138,4 +175,4 @@ function injectIntoHead(page, html) {
     return page.includes('</head>') ? page.replace('</head>', `${html}</head>`) : html + page;
 }
 
-module.exports = { VALID_HREF, hiddenFieldsOf, fetchSource, stateElement, injectIntoHead };
+module.exports = { VALID_HREF, hiddenFieldsOf, fetchSource, judgeRequired, stateElement, injectIntoHead };
