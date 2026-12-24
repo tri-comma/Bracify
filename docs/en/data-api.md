@@ -257,7 +257,7 @@ On a published site, only someone logged in as the administrator can save. Prote
   - If "Save to the file" is shown in Studio, press it before you edit the file (this puts what was changed by forms and the like into the file). If you have already edited the file, note down your edit, press the button, then edit the file again.
   - Data updated on a published site does not change when you edit the file and publish, so correct it with the edit form on the site.
 - **Read**: a `?id=...` condition in `data-t-source` is not used; the source is that one record for any `id`. Other conditions (such as `?title=...` or `?id:ne=...`) are used.
-- **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting (if you press "Delete" in Studio while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
+- **Create and delete**: `POST` creates a second record, and `DELETE` deletes the records that match its conditions (nothing when the `id` is different). With two or more records it is no longer one-record data, and `{site.title}` is empty. To change the content, update it instead of adding or deleting ("Delete" in Studio does not ask first; if you press it while the file and the data are in step, the file becomes an empty list `[]` and is handled as an array from then on).
 - **Starting empty**: write at least one field, such as `{ "title": "" }`, not `{}`. Data without any field is not handled as one-record data. With a form anyone can send (`data-t-access="public"`), the first save may also be refused with "The id is not valid."
 - **One record with an `id`**: with an `id`, as in `{ "id": "main", "title": "..." }`, it is not one-record data but data identified by its `id`. An update `PUT` needs the same `id`, and a different `id` creates a second record.
 - **Scope**: only entities stored in the project's built-in SQLite (with an [external database](./database.md), `PUT` needs an `id`).
@@ -275,24 +275,34 @@ When data that should have one record has two, a placeholder such as `{site.titl
 - A record was added (a `POST` form, or "Create" in Studio)
 - A `PUT` with a different `id` was sent to `{}` or to one record with an `id`
 
-**A project on your computer** (open the entity in Studio's data manager)
+**A project on your computer**
 
-1. Delete the record you do not need with "Delete", so that one record is left. If there is no file, keep the one whose `id` is `__default__` (steps 2 and 3 are not needed). If the content you want is in the other one, copy it over before you delete.
-2. If "Save to the file" is shown, press it.
-3. Open the file (`_sys/data/<entity>.json`). If it has `"id": "...",`, remove that. If it is wrapped in `[ ]`, remove those too, and save. Correct the content here as well if you need to.
+1. Open the entity in Studio's data manager.
+2. If it says "The file and the data disagree.", note down what the file (`_sys/data/<entity>.json`) has now (the next step overwrites it).
+3. If there is a "Save to the file" button, press it. Every field of the two records goes into the file.
+4. Open the file and gather the content you want in the record you keep (copy over what only the other one has).
+5. Remove the other record, the `[ ]` and `"id": "...",`, and save the file in the form `{ "title": "..." }`.
+6. Open the Studio screen again, and if there is a "Use the file" button, press it.
+7. If "Records" shows only one record and its `id` is `__default__`, the data is fixed. If not, look for an extra `,` or a `[ ]` left in the file and do it again from step 5 ("Kept in step" is shown even when the file is broken, so it does not tell you).
 
-To go back to the file's content, press "Use the file" instead of steps 1 to 3. If nested or list fields mean you cannot copy with "Edit", note down the content you want, write it in the file without `[ ]` or an `id` (create the file if there is none), and press "Use the file" (if it is not shown, the change is already in place).
+If there is no file, instead of steps 3 to 5 make one in the form of step 5 with the content you want, looking at "Records". If the file has no `[ ]` and no `id`, and you only want to go back to its content, steps 6 and 7 are enough.
 
 **A published site** (publishing again does not replace the data on the server, so you fix it on the site)
 
 1. Set the [admin password](./auth.md#setting-the-admin-password) (not needed if it is already set).
-2. First check that the file on your computer (`_sys/data/<entity>.json`) is not wrapped in `[ ]`. If it is, fix it with the steps for a project on your computer above.
-3. In Studio's data manager, press "Scaffold" for the entity. Write `<meta name="bracify-access" content="admin">` in the `<head>` of the new `<entity>/index.html` and `<entity>/edit.html`, and publish.
-   - The pages cannot be created if pages with the same names exist. If Scaffold made them earlier, use them as they are; otherwise rename them, and when you have finished, delete the Scaffold pages, restore the names and publish again.
-   - Scaffold makes no inputs for nested fields that no form has. If the data has any, add inputs such as `<input name="footer.owner">` to the `?_method=PUT` form in `edit.html` before you publish (add `type="number"` for a number and `type="checkbox"` for on/off).
-4. Open `/<entity>/edit.html?id=__default__` on the site, log in, enter the content you want to keep and press "Save" (do the same if the form is empty; choose files again).
-5. Open `/<entity>/index.html`. On each row whose "Edit" link does not go to `?id=__default__` (point at the link, or open it and look at the address), open "Edit" and check that you copied every field in step 4. For fields the form does not show, look in the file on your computer to see whether there are any.
-6. Delete that row with "Delete" (it cannot be brought back). If you need something a form cannot copy, such as a list field (`[ ... ]`), do not delete it (the page stays empty until then).
+2. If the file on your computer (`_sys/data/<entity>.json`) is wrapped in `[ ]`, fix it with the steps for a project on your computer above.
+3. In Studio's data manager, press "Scaffold" for the entity. This makes `<entity>/index.html` and `<entity>/edit.html` (not if pages with the same names exist: if Scaffold made them earlier, use them as they are; otherwise rename them first).
+4. Write `<meta name="bracify-access" content="admin">` in the `<head>` of both pages.
+5. Write `<pre>{site | json}</pre>` just below `<body>` in `index.html` (`site` is the name of the entity).
+6. Publish.
+7. Open `/<entity>/index.html` on the site and log in. Every field of the two records is shown with its `id`.
+8. Note down the content you want to keep. The steps below cannot copy a list field (`[ ... ]`). If you need a list of the record whose `id` is not `__default__`, stop here and do not delete it (the page stays empty until then).
+9. If `edit.html` has no input for a field you noted, add one to the `?_method=PUT` form, such as `<label>Owner <input name="footer.owner"></label>`, and publish again (add `type="number"` for a number and `type="checkbox"` for on/off).
+10. Open `/<entity>/edit.html?id=__default__` on the site, enter the content you noted and press "Save" (do the same if the form is empty; choose files again).
+11. On `index.html`, check that the record with `"id": "__default__"` has everything you noted.
+12. Press "Delete" on each row whose "Edit" link does not go to `?id=__default__` (point at the link to see). It does not ask first, and the record cannot be brought back.
+13. If only the record with `"id": "__default__"` is left and the site shows its content again, the data is fixed.
+14. If you renamed pages in step 3, delete the Scaffold pages, restore the names and publish again.
 
 `__default__` is the `id` Bracify gives to one record written without an `id`.
 
