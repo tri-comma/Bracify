@@ -7,13 +7,14 @@ const settings = require('./settings.cjs');
 const auth = require('./auth.cjs');
 const StudioPublish = require('./studio-publish.cjs');
 const StudioExport = require('./studio-export.cjs');
+const { Feeds } = require('./feeds.cjs');
 const uploads = require('./uploads.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish|protection|export|sync)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish|protection|export|sync|feed)\.json(?:\?(.*))?$/;
 
 // Plain-language names of the refusal reasons (#124); the internal keys never reach the screen
 const PROTECTION_LABELS = [
@@ -87,6 +88,29 @@ class StudioData {
         const p = path.resolve(record.path);
         if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) throw new UserError('Project path not found');
         return p;
+    }
+
+    // External feeds of a project (#150), sharing the preview server's cache (<project>/_sys/feeds)
+    feedsFor(projectPath) {
+        if (!this.feedsByPath) this.feedsByPath = new Map();
+        const key = path.resolve(projectPath);
+        if (!this.feedsByPath.has(key)) {
+            this.feedsByPath.set(key, new Feeds({
+                projectDir: key,
+                cacheDir: path.join(key, '_sys', 'feeds'),
+                cacheMinutes: () => settings.effective(key).feedCacheMinutes,
+                logger: this.logger,
+                ...(this.server.feedOptions || {})
+            }));
+        }
+        return this.feedsByPath.get(key);
+    }
+
+    async describeFeed(id, name) {
+        if (typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) throw new UserError('Invalid feed name');
+        const feed = this.feedsFor(await this.resolveProjectPath(id)).describe(name);
+        if (!feed) return null;
+        return { ...feed, count: feed.items.length, hasError: !!feed.error, fetched: !!feed.fetchedAt };
     }
 
     checkEntity(entity) {
@@ -179,14 +203,24 @@ class StudioData {
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             if (kind === 'publish') return await this.publish.describe(q.project);
             if (kind === 'export') return await this.exporter.describe(q.project);
+            if (kind === 'feed') return await this.describeFeed(q.project, q.entity);
             if (kind === 'protection') return await this.describeProtection(q.project);
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
-                    return (await this.loadSchemas(dbm, projectPath)).map(e => ({
+                    const list = (await this.loadSchemas(dbm, projectPath)).map(e => ({
                         ...e,
+                        isFeed: false,
                         fieldCount: e.fields.length,
                         fileCount: e.files.length
                     }));
+                    // External feeds (#150): read-only rows
+                    const feeds = this.feedsFor(projectPath);
+                    for (const name of new Set(feeds.allowed().values())) {
+                        if (list.some(e => e.entity === name)) continue;
+                        const f = feeds.describe(name);
+                        list.push({ entity: name, isFeed: true, url: f.url, count: f.items.length, fieldCount: 8, fileCount: 0, fields: [], files: [] });
+                    }
+                    return list;
                 }
                 this.checkEntity(q.entity);
                 // The data file of the entity (#148): { file, conflict, invalid, fileCount, dataCount, removed }
@@ -357,6 +391,22 @@ class StudioData {
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));
         app.post('/_sys/studio/scaffold', handler('scaffold'));
+        // Fetch a feed again now, without waiting for the cache (#150)
+        app.post('/_sys/studio/feeds/refresh', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            const q = req.query || {};
+            try {
+                if (typeof q.entity !== 'string' || !/^[A-Za-z0-9_-]+$/.test(q.entity)) throw new UserError('Invalid feed name');
+                const feeds = this.feedsFor(await this.resolveProjectPath(q.project));
+                const feed = feeds.describe(q.entity);
+                if (!feed) throw new UserError(`Not a feed: ${q.entity}`);
+                const entry = await feeds.refresh(feed.url);
+                this.server.redirectBack(req, res, entry.error ? `Could not fetch the feed: ${entry.error}` : null);
+            } catch (e) {
+                this.logger(`[Studio] feed error: ${e.message}`);
+                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+            }
+        });
         // Resolving a disagreement between the data file and the data (#148): use=file replaces the data with the file,
         // use=data rewrites the file with the data
         app.post('/_sys/studio/records/sync', async (req, res) => {

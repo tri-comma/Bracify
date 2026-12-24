@@ -33,7 +33,7 @@ after(() => { if (savedEnv === undefined) delete process.env[ENV]; else process.
 const PASSWORD = 'MAIL-PASSWORD-MARKER-71c2';
 const USER = 'sender@example.test';
 const TO = 'owner@example.test';
-const GITIGNORE = ['protection.json', 'secrets.json', 'session.key'];
+const GITIGNORE = ['feeds/', 'protection.json', 'secrets.json', 'session.key'];
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const copyDir = (src, dest) => {

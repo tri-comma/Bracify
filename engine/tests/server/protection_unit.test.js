@@ -305,7 +305,7 @@ test('#124 stats: protection.json is written later (debounced), atomically, in t
         await sleep(200);
         assert.deepStrictEqual(fs.readdirSync(dir).filter(n => n !== '.gitignore'), ['protection.json'], 'only the final file remains (tmp file + rename)');
         // #108: one shared content for the three files that must stay out of git
-        assert.deepStrictEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/).sort(), ['protection.json', 'secrets.json', 'session.key'], 'a .gitignore keeps the record out of git');
+        assert.deepStrictEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/).sort(), ['feeds/', 'protection.json', 'secrets.json', 'session.key'], 'a .gitignore keeps the record out of git');
         assert.deepStrictEqual(stats.read(), readFile(dir), 'read() returns what the file holds');
     } finally { rm(dir); }
 });

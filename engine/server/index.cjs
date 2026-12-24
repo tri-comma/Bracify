@@ -31,6 +31,7 @@ function buildSysQuery(req) {
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const { hasAccessMeta } = require('./access-meta.cjs');
+const { Feeds } = require('./feeds.cjs');
 
 // A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
 function localPath(value) {
@@ -318,6 +319,23 @@ class EngineServer {
                 this.logger(`[Engine] Upload error: ${e && e.message}`);
                 if (!res.headersSent) res.status(500).send('Internal Server Error');
                 else res.destroy();
+            });
+        });
+
+        // External feeds for the client engine (#150): what this server fetched for a feed href written in the project's
+        // HTML, with its `_` conditions applied: { data, total }. Any other href is 404 (never a relay to arbitrary URLs).
+        // Registered before the underscore guard below, which would block every /_sys/ GET.
+        this.app.get('/_sys/feeds.json', (req, res) => {
+            (async () => {
+                const href = typeof (req.query || {}).href === 'string' ? req.query.href : '';
+                const feeds = this.feeds();
+                if (!href || !feeds || !feeds.isAllowed(href)) return res.status(404).json({ error: 'Not Found' });
+                const data = await feeds.source(href, { maxLimit: () => settings.effective(this.currentProjectPath).maxLimit });
+                const total = data && typeof data._total === 'number' ? data._total : (Array.isArray(data) ? data.length : 1);
+                res.set('Cache-Control', 'no-store').json({ data, total });
+            })().catch((e) => {
+                this.logger(`[Feed] Error: ${e && e.message}`);
+                if (!res.headersSent) res.status(500).json({ error: 'Internal Server Error' });
             });
         });
 
@@ -989,6 +1007,7 @@ class EngineServer {
                             // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
                             maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
                             hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!user || this.dev }),
+                            feeds: this.feeds(),
                             logger: this.logger
                         });
                     }, this.logger, { beforeSerialize });
@@ -1051,6 +1070,21 @@ class EngineServer {
     // What the session signatures are bound to: changing or removing the password invalidates every cookie
     credentialId(cred) {
         return cred.kind === 'hash' ? cred.hash : 'env:' + crypto.createHash('sha256').update(cred.password).digest('hex');
+    }
+
+    // External feeds of the current project (#150): cached in <data folder>/feeds
+    feeds() {
+        if (!this.currentProjectPath) return null;
+        if (!this.feedsInstance || this.feedsInstance.projectDir !== path.resolve(this.currentProjectPath)) {
+            this.feedsInstance = new Feeds({
+                projectDir: this.currentProjectPath,
+                cacheDir: path.join(this.sessionKeyDir(), 'feeds'),
+                cacheMinutes: () => settings.effective(this.currentProjectPath).feedCacheMinutes,
+                logger: this.logger,
+                ...(this.feedOptions || {})
+            });
+        }
+        return this.feedsInstance;
     }
 
     // Folder of session.key: the data folder (BRACIFY_DATA_DIR), else <project>/_sys (never served: the underscore guard)

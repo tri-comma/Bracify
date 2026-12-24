@@ -48,6 +48,12 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   the CLI (the data edited in Studio included), lists what does not work on a static host before the export, and keeps
   the folder for the next time. A first export needs an empty folder; exporting again to the same folder removes only
   what the previous export wrote and this one does not.
+- External RSS / Atom feeds in `data-t-source` (#150): an `https://` feed URL gives a list of records with the same
+  fields for every feed (`title`, `link`, `published`, `updated`, `summary`, `image`, `author`; YouTube and note
+  included), with `_sort` / `_limit` and the other `_` conditions. The server and static builds fetch it (only URLs
+  written in the project's HTML, never internal addresses, 10 s / 5 MB / 3 redirects), cache it for "Feed cache
+  (minutes)" (30 by default) and fall back to the last content; the browser gets it from `/_sys/feeds.json`, local
+  mode shows an empty list. Studio lists feeds read-only with "Refresh now".
 
 #### Fixes
 
@@ -104,6 +110,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Studio から静的サイトとして書き出せます（#147）。新しい Export 画面で、CLI と同じ処理（Studio で編集したデータを含む）で
   フォルダに書き出します。書き出す前に静的では動かないものを一覧で表示し、フォルダを次回のために覚えます。初めての書き出しは空の
   フォルダが必要で、同じフォルダに書き出し直すときは、前回書き出して今回は出さなかったファイルだけを消します。
+- `data-t-source` で外部の RSS / Atom フィードを読めます（#150）。`https://` のフィードの URL を書くと、どのフィードでも同じ項目
+  （`title`・`link`・`published`・`updated`・`summary`・`image`・`author`。YouTube・note を含む）のレコードの一覧になり、`_sort`・`_limit`
+  などの `_` の条件も使えます。サーバーと静的なビルドが取得し（プロジェクトの HTML に書かれた URL だけ。内部のアドレスは取得しない。
+  10 秒・5 MB・転送 3 回まで）、「Feed cache (minutes)」（既定 30 分）の間キャッシュして、取得できないときは前回の内容を使います。
+  ブラウザは `/_sys/feeds.json` から受け取り、ローカルモードでは空の一覧です。Studio では読み取り専用で表示し、「Refresh now」で取り直せます。
 
 #### 修正
 

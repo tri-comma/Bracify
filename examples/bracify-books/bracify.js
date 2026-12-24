@@ -713,7 +713,29 @@ const factory = function () {
         } catch (e) { return null; }
     }
 
+    // An external RSS / Atom feed (#150): the browser never fetches another site's feed. The page's embedded data (SSR,
+    // static build) is used as it is; on a server, /_sys/feeds.json returns what the server fetched; in local mode
+    // (file://) the source is an empty list.
+    async function feedFetcher(href, name) {
+        const globalData = (typeof window !== 'undefined' ? window.__BRACIFY_DATA__ : null) || {};
+        const hydrated = typeof window !== 'undefined' && (window.__BRACIFY_SSR_DATA__ !== undefined ? window.__BRACIFY_SSR_DATA__ === true : window.__BRACIFY_SSR__ === true);
+        if (hydrated && name && globalData[name]) return globalData[name];
+        const empty = () => withTotal([], 0);
+        if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+            if (typeof console !== 'undefined') console.warn(`[Bracify] The feed ${href} cannot be fetched in local mode (file://): it is an empty list. Check it in the Studio preview.`);
+            return empty();
+        }
+        try {
+            const res = await fetch('/_sys/feeds.json?href=' + encodeURIComponent(href));
+            if (!res.ok) return empty();
+            const body = await res.json();
+            if (!body || body.data === undefined || body.data === null) return empty();
+            return withTotal(body.data, typeof body.total === 'number' ? body.total : (Array.isArray(body.data) ? body.data.length : 1));
+        } catch (e) { return empty(); }
+    }
+
     async function browserLocalFetcher(href, name) {
+        if (/^https?:\/\//i.test(String(href).trim())) return feedFetcher(String(href).trim(), name);
         // Security & Format Validation (CSR)
         const validHrefPattern = /^\/?_sys\/data\/([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
         if (!validHrefPattern.test(href)) return null;
