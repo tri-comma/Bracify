@@ -68,23 +68,51 @@ const EMPTY_SYS = () => ({ _sys: { query: {}, params: {} } });
 const compose = (html, resolveInclude) => processHTML(html, EMPTY_SYS(), async (p) => resolveInclude(p), async () => null, null, { processBindings: false });
 
 // The public files of a project in a stable order: "_"-prefixed segments (_parts, _sys) are not public, and neither is
-// mock-data.json at the top (#146).
+// mock-data.json at the top (#146). Symlinks (to a file or a folder) are never followed: they could publish files from
+// outside the project, or loop (#147). Returns { files, links } (links: the symlinks left out, as full paths).
 function listFiles(root) {
-    const out = [];
+    const files = [], links = [];
     const walk = (dir) => {
         for (const name of fs.readdirSync(dir).sort()) {
             if (name.startsWith('_')) continue;
             if (dir === root && name === 'mock-data.json') continue;
             const full = path.join(dir, name);
-            const st = fs.statSync(full);
-            if (st.isDirectory()) walk(full);
-            else if (st.isFile()) out.push(full);
+            const st = fs.lstatSync(full);
+            if (st.isSymbolicLink()) links.push(full);
+            else if (st.isDirectory()) walk(full);
+            else if (st.isFile()) files.push(full);
         }
     };
     walk(root);
-    return out;
+    return { files, links };
 }
 const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
+
+// login.html at the site root is never protected by the server (engine/server/index.cjs: a shared admin layout would
+// otherwise loop the login redirect), so the build does not skip it either
+const isRootLogin = (relative) => relative.toLowerCase() === 'login.html';
+
+// mock-data.json at the top of the project (optional, #146): its names replace the project data. Read by the build for
+// the CLI and the Studio export alike. Returns {} when there is none or it is not valid JSON (with a warning).
+function readMockData(projectDir, warn = () => { }) {
+    const mockPath = path.join(projectDir, 'mock-data.json');
+    if (!fs.existsSync(mockPath)) return {};
+    try {
+        const value = JSON.parse(fs.readFileSync(mockPath, 'utf-8'));
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch (e) {
+        warn(`[Bracify] mock-data.json is not valid JSON: ${e.message}`);
+        return {};
+    }
+}
+
+// The CLI's writer: plain writes into the output folder (other files there are left alone)
+const plainWriter = (outputDir) => (relative, content) => {
+    const dest = path.join(outputDir, relative);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content);
+    return null;
+};
 
 // The project's data, read like the server (#145): the data.db of dataDir (BRACIFY_DATA_DIR, else <project>/_sys). The
 // build reads a copy, so it never changes the project's data. Without a data.db, the data files are imported into a
@@ -106,18 +134,45 @@ async function openProjectData(projectDir, dataDir) {
 
 /**
  * Builds the project into outputDir.
- * options: { inputDir, outputDir, dataDir?, mockData?, log?(line), warn?(line) }
- * Returns { files: [relative paths written, bracify.js included], skipped: [admin-only pages], errors: [{ page, message }] }.
- * Other files already in outputDir are left alone.
+ * options: { inputDir, outputDir, dataDir?, mockData? (default: the project's mock-data.json), writer?, log?(line), warn?(line) }
+ * writer(relative, content) writes one file and returns null, or returns a reason string when it would not write it
+ * (the Studio export: a file of the user's is in the way, a symlink...). A writer that throws fails that file only.
+ * Returns {
+ *   files: [relative paths written, bracify.js included],
+ *   skipped: [admin-only pages], skippedRendered: [those of them found only once the data was applied],
+ *   errors: [{ page, message, code? }] (pages that could not be built; with the error code: files that could not be
+ *     read or written),
+ *   notWritten: [{ file, reason }] (refused by the writer), links: [symlinks in the project, left out]
+ * }.
  */
 async function build(options) {
     const inputDir = path.resolve(options.inputDir);
     const outputDir = path.resolve(options.outputDir);
     const log = options.log || (() => { });
     const warn = options.warn || log;
-    const mockData = options.mockData || {};
+    const mockData = options.mockData || readMockData(inputDir, warn);
+    const writer = options.writer || plainWriter(outputDir);
     const resolveInclude = includeResolver(inputDir, warn);
-    const result = { files: [], skipped: [], errors: [] };
+    const result = { files: [], skipped: [], skippedRendered: [], errors: [], notWritten: [], links: [] };
+
+    // One file: written, refused by the writer (with its reason), or failed (that file only)
+    const put = (relative, content, done) => {
+        let reason;
+        try {
+            reason = writer(relative, content);
+        } catch (e) {
+            result.errors.push({ page: relative, message: e.message, code: e.code });
+            warn(`Error writing ${relative}: ${e.message}`);
+            return;
+        }
+        if (reason) {
+            result.notWritten.push({ file: relative, reason });
+            warn(`Not written (${reason}): ${relative}`);
+            return;
+        }
+        if (!result.files.includes(relative)) result.files.push(relative);
+        log(`${done}: ${relative}`);
+    };
 
     let writeSchema = null;
     const hiddenFields = async (entity) => {
@@ -139,68 +194,96 @@ async function build(options) {
                 return value;
             };
             const data = { ...structuredClone(mockData), ...EMPTY_SYS() };
-            let out = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, { stripAttributes: true, markBound: true });
+            const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, { stripAttributes: true, markBound: true });
+            let out = rendered;
             if (Object.keys(resolved).length) out = ssrData.injectIntoHead(out, ssrData.stateElement(resolved) + STATE_SCRIPT);
-            return out;
+            return { rendered, out };
         };
 
         fs.mkdirSync(outputDir, { recursive: true });
-        for (const file of listFiles(inputDir)) {
+        const { files, links } = listFiles(inputDir);
+        for (const link of links) {
+            const relative = rel(inputDir, link);
+            result.links.push(relative);
+            warn(`Skipped (a symbolic link, which is never exported): ${relative}`);
+        }
+        for (const file of files) {
             const relative = rel(inputDir, file);
-            const dest = path.join(outputDir, relative);
             if (file.endsWith('.html')) {
+                let processed;
                 try {
                     const html = fs.readFileSync(file, 'utf-8');
                     const composed = await compose(html, resolveInclude);
+                    const adminOk = isRootLogin(relative);
                     // A page only the administrator may see is never written out: a static host has no login (#147)
-                    if (hasAccessMeta(composed)) {
+                    if (!adminOk && hasAccessMeta(composed)) {
                         result.skipped.push(relative);
                         warn(`Skipped (only the administrator can see it): ${relative}`);
                         continue;
                     }
-                    const processed = await renderPage(html, composed);
-                    fs.mkdirSync(path.dirname(dest), { recursive: true });
-                    fs.writeFileSync(dest, processed);
-                    result.files.push(relative);
-                    log(`Processed: ${relative}`);
+                    const page = await renderPage(html, composed);
+                    // A dynamic include (data-t-include="{...}") is resolved only with the data: check the rendered page
+                    // too, like the server does
+                    if (!adminOk && hasAccessMeta(page.rendered)) {
+                        result.skipped.push(relative);
+                        result.skippedRendered.push(relative);
+                        warn(`Skipped (only the administrator can see it): ${relative}`);
+                        continue;
+                    }
+                    processed = page.out;
                 } catch (e) {
+                    // The page could not be made (a missing or unreadable part...): no code, unlike a file that could not
+                    // be read or written
                     result.errors.push({ page: relative, message: e.message });
                     warn(`Error processing ${relative}: ${e.message}`);
+                    continue;
                 }
+                put(relative, processed, 'Processed');
             } else {
-                fs.mkdirSync(path.dirname(dest), { recursive: true });
-                fs.copyFileSync(file, dest);
-                result.files.push(relative);
-                log(`Copied: ${relative}`);
+                let content;
+                try {
+                    content = fs.readFileSync(file);
+                } catch (e) {
+                    result.errors.push({ page: relative, message: e.message, code: e.code });
+                    warn(`Error reading ${relative}: ${e.message}`);
+                    continue;
+                }
+                put(relative, content, 'Copied');
             }
         }
     } finally {
         await cleanup();
     }
     // The engine always ships as <output>/bracify.js (this version, replacing any stale project copy) so the pages work on file:///
-    fs.copyFileSync(path.join(__dirname, '../lib/engine.cjs'), path.join(outputDir, 'bracify.js'));
-    if (!result.files.includes('bracify.js')) result.files.push('bracify.js');
+    let engineCode = null;
+    try { engineCode = fs.readFileSync(path.join(__dirname, '../lib/engine.cjs')); } catch (e) {
+        result.errors.push({ page: 'bracify.js', message: e.message, code: e.code });
+        warn(`Error reading bracify.js: ${e.message}`);
+    }
+    if (engineCode) put('bracify.js', engineCode, 'Copied');
     return result;
 }
 
 /**
  * What does not work on a static host, page by page (docs/ja/deployment.md "静的では動かないもの"):
- * [{ page, kind: 'form' | 'query' | 'admin' }] in page order. Pages that cannot be read are left out.
+ * [{ page, kind: 'form' | 'query' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
+ * admin page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
+ * (skippedRendered).
  */
 async function warnings(projectDir) {
     const root = path.resolve(projectDir);
     const resolveInclude = includeResolver(root, () => { });
     const out = [];
-    for (const file of listFiles(root)) {
+    for (const file of listFiles(root).files) {
         if (!file.endsWith('.html')) continue;
         const page = rel(root, file);
         let composed;
         try { composed = await compose(fs.readFileSync(file, 'utf-8'), resolveInclude); } catch (e) { continue; }
-        if (hasAccessMeta(composed)) { out.push({ page, kind: 'admin' }); continue; }
+        if (!isRootLogin(page) && hasAccessMeta(composed)) { out.push({ page, kind: 'admin' }); continue; }
         if (hasDataForm(composed)) out.push({ page, kind: 'form' });
         if (queryDependentSources(composed).size) out.push({ page, kind: 'query' });
     }
     return out;
 }
 
-module.exports = { build, warnings };
+module.exports = { build, warnings, readMockData };

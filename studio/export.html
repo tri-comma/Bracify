@@ -41,11 +41,12 @@
             <form method="POST" action="/_sys/studio/export?project={?project}">
                 <div class="form-group">
                     <label>Folder</label>
-                    <input type="text" name="dir" value="{export.dir}" placeholder="/Users/me/site-export" required>
+                    <input type="text" name="dir" value="{export.dir}" placeholder="For example /Users/me/site-export or C:\Users\me\site-export" required>
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        The full path of a folder outside the project. The first export needs an empty folder. Exporting
-                        to the same folder again replaces the files and removes the ones the previous export wrote and
-                        this one does not; files you added yourself are kept.
+                        The full path of a folder outside the project (you can paste it with or without quotes). The first
+                        export needs an empty folder. Exporting to the same folder again replaces the files and removes
+                        the ones the previous export wrote and this one does not. Files you added or changed yourself are
+                        never replaced or removed.
                     </p>
                 </div>
                 <div style="margin-top: 1rem; display: flex; gap: 1rem;">

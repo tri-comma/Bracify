@@ -322,3 +322,311 @@ test('#147 the routes are 404 on a server that is not Studio', async () => {
         await server.setCurrentProjectPath(studioDir);
     }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Review follow-up (#147): rendered admin check, content hashes, kept failed pages, partial exports, symlinks, case,
+// mock-data.json, plain-language errors
+// ---------------------------------------------------------------------------------------------
+const StudioExport = require('../../server/studio-export.cjs');
+const crypto = require('crypto');
+const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const noSymlinks = process.platform === 'win32' ? 'symlinks need extra rights on Windows' : false;
+const read = (root, rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+// A page that includes an admin-only part chosen by the data (data-t-include="{cfg.part}")
+const addDynamicAdmin = (root) => {
+    write(root, '_parts/secret.html', '<meta name="bracify-access" content="admin"><p data-t-list="contacts">{contacts.email}</p>');
+    write(root, 'dyn.html', `<!DOCTYPE html><html><head><title>Dyn</title>
+<link data-t-source="cfg" href="_sys/data/cfg.json?_limit=1">
+<link data-t-source="contacts" href="_sys/data/contacts.json"></head><body><div data-t-include="{cfg.part}"></div></body></html>`);
+    write(root, '_sys/data/cfg.json', JSON.stringify([{ id: 'x', part: '_parts/secret.html' }]));
+};
+
+test('#147 build(): a page that is admin-only through a dynamic include is skipped after the data is applied', async () => {
+    const root = makeProject(mkTmp('bracify-exdyn-'));
+    addDynamicAdmin(root);
+    const out = mkTmp('bracify-exdyn-out-');
+    const lines = [];
+    const result = await staticBuild.build({ inputDir: root, outputDir: out, warn: (l) => lines.push(l) });
+    assert.ok(result.skipped.includes('dyn.html'));
+    assert.deepStrictEqual(result.skippedRendered, ['dyn.html']);
+    assert.ok(!fs.existsSync(path.join(out, 'dyn.html')));
+    assert.ok(!result.files.includes('dyn.html'));
+    assert.ok(lines.some(l => /Skipped \(only the administrator can see it\): dyn\.html/.test(l)));
+    for (const f of fs.readdirSync(out)) assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('SECRET-VISITOR'), f);
+});
+
+test('#147 build(): login.html at the root is exported even with an admin layout (the server never protects it)', async () => {
+    const root = makeProject(mkTmp('bracify-exlogin-'));
+    write(root, 'login.html', `<body data-t-include="_parts/admin-layout.html"><div data-t-content="main"><form method="POST" action="/_sys/auth/login"></form></div></body>`);
+    write(root, 'sub/login.html', `<body data-t-include="_parts/admin-layout.html"><div data-t-content="main">x</div></body>`);
+    const out = mkTmp('bracify-exlogin-out-');
+    const result = await staticBuild.build({ inputDir: root, outputDir: out });
+    assert.ok(result.files.includes('login.html'));
+    assert.ok(result.skipped.includes('sub/login.html'), 'only the root login.html');
+    const w = await staticBuild.warnings(root);
+    assert.ok(!w.some(x => x.page === 'login.html'));
+    assert.ok(w.some(x => x.page === 'sub/login.html' && x.kind === 'admin'));
+});
+
+test('#147 build(): symlinks in the project (file, folder, loop) are not exported and are warned about; the CLI too', { skip: noSymlinks }, async () => {
+    const root = makeProject(mkTmp('bracify-exlnk-'));
+    const outside = mkTmp('bracify-exlnk-outside-');
+    write(outside, 'private.html', '<html><body>OUTSIDE-PRIVATE</body></html>');
+    write(outside, 'dir/x.txt', 'OUTSIDE-DIR');
+    fs.symlinkSync(path.join(outside, 'private.html'), path.join(root, 'linked.html'));
+    fs.symlinkSync(path.join(outside, 'dir'), path.join(root, 'linkdir'));
+    fs.symlinkSync(root, path.join(root, 'loop'));
+    const out = mkTmp('bracify-exlnk-out-');
+    const lines = [];
+    const result = await staticBuild.build({ inputDir: root, outputDir: out, warn: (l) => lines.push(l) });
+    assert.deepStrictEqual(result.links.slice().sort(), ['linkdir', 'linked.html', 'loop']);
+    for (const name of ['linked.html', 'linkdir', 'loop']) assert.ok(!fs.existsSync(path.join(out, name)), name);
+    assert.ok(lines.some(l => /symbolic link.*linked\.html/.test(l)));
+    assert.ok(fs.existsSync(path.join(out, 'index.html')));
+
+    const out2 = mkTmp('bracify-exlnk-cli-');
+    const r = spawnSync(process.execPath, [cliPath, root, out2], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stderr, /Skipped \(a symbolic link, which is never exported\): linked\.html/);
+    assert.ok(!fs.existsSync(path.join(out2, 'linked.html')));
+    assert.ok(!fs.existsSync(path.join(out2, 'linkdir')));
+});
+
+test('#147 the Studio export reports a page that is admin-only through a dynamic include, and does not write it', async () => {
+    await setup();
+    const dir = await addProject('f1');
+    addDynamicAdmin(dir);
+    const out = path.join(tmpRoot, 'out-f1');
+    const r = await post('/_sys/studio/export?project=f1', { dir: out });
+    assert.strictEqual(r.status, 303);
+    const u = new URL(loc(r), 'http://x');
+    assert.strictEqual(u.searchParams.get('exported'), '5');
+    assert.match(u.searchParams.get('error'), /Only the administrator can see these pages.*dyn\.html/);
+    assert.ok(!fs.existsSync(path.join(out, 'dyn.html')));
+});
+
+test('#147 a file of the user\'s with the name of a new page is kept, the page is not written, and the reason is shown', async () => {
+    await setup();
+    const dir = await addProject('f2');
+    const out = path.join(tmpRoot, 'out-f2');
+    let r = await post('/_sys/studio/export?project=f2', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    write(out, 'news.html', 'MINE');
+    write(dir, 'news.html', '<html><body>NEW PAGE</body></html>');
+    r = await post('/_sys/studio/export?project=f2', { dir: out });
+    assert.match(errorOf(r), /added or changed by you.*news\.html/);
+    assert.strictEqual(read(out, 'news.html'), 'MINE');
+    const rec = await record('f2');
+    assert.ok(!rec.exportFiles.files.includes('news.html'));
+    // Removing the page later does not delete the user's file either
+    fs.rmSync(path.join(dir, 'news.html'));
+    r = await post('/_sys/studio/export?project=f2', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    assert.strictEqual(read(out, 'news.html'), 'MINE');
+});
+
+test('#147 an exported file the user changed is kept on re-export, and not deleted when its page goes; hashes are recorded', async () => {
+    await setup();
+    const dir = await addProject('f3');
+    const out = path.join(tmpRoot, 'out-f3');
+    let r = await post('/_sys/studio/export?project=f3', { dir: out });
+    let rec = await record('f3');
+    assert.strictEqual(rec.exportFiles.hashes['index.html'], sha(fs.readFileSync(path.join(out, 'index.html'))));
+    assert.deepStrictEqual(Object.keys(rec.exportFiles.hashes).sort(), rec.exportFiles.files.slice().sort());
+    fs.writeFileSync(path.join(out, 'index.html'), 'EDITED BY ME');
+    fs.writeFileSync(path.join(out, 'style.css'), 'mine{}');
+    fs.writeFileSync(path.join(dir, 'contact.html'), '<html><body>NEW CONTACT</body></html>');
+    r = await post('/_sys/studio/export?project=f3', { dir: out });
+    assert.match(errorOf(r), /added or changed by you.*: index\.html, style\.css\./);
+    assert.strictEqual(read(out, 'index.html'), 'EDITED BY ME');
+    assert.match(read(out, 'contact.html'), /NEW CONTACT/, 'unchanged files are still replaced');
+    fs.rmSync(path.join(dir, 'style.css'));
+    r = await post('/_sys/studio/export?project=f3', { dir: out });
+    assert.strictEqual(read(out, 'style.css'), 'mine{}', 'not deleted although its page is gone');
+});
+
+test('#147 a page that fails this time keeps its last copy, stays recorded with its old hash, and is listed', async () => {
+    await setup();
+    const dir = await addProject('f4');
+    const out = path.join(tmpRoot, 'out-f4');
+    await post('/_sys/studio/export?project=f4', { dir: out });
+    const before = read(out, 'index.html');
+    const oldHash = (await record('f4')).exportFiles.hashes['index.html'];
+    fs.mkdirSync(path.join(dir, '_parts', 'broken'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), '<html><body><div data-t-include="_parts/broken"></div></body></html>');
+    let r = await post('/_sys/studio/export?project=f4', { dir: out });
+    assert.match(errorOf(r), /could not be made.*index\.html/);
+    assert.strictEqual(read(out, 'index.html'), before, 'last copy kept');
+    let rec = await record('f4');
+    assert.ok(rec.exportFiles.files.includes('index.html'));
+    assert.strictEqual(rec.exportFiles.hashes['index.html'], oldHash);
+    // Fixed: replaced as an export's own file
+    fs.writeFileSync(path.join(dir, 'index.html'), '<html><body>FIXED</body></html>');
+    r = await post('/_sys/studio/export?project=f4', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    assert.match(read(out, 'index.html'), /FIXED/);
+});
+
+test('#147 a file that cannot be written fails alone (plain reason), what was written is recorded, and a retry works', async () => {
+    await setup();
+    await addProject('f5');
+    const out = path.join(tmpRoot, 'out-f5');
+    const realRename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+        if (path.basename(to) === 'style.css') { const e = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; }
+        return realRename(from, to);
+    };
+    let r;
+    try { r = await post('/_sys/studio/export?project=f5', { dir: out }); } finally { fs.renameSync = realRename; }
+    const u = new URL(loc(r), 'http://x');
+    assert.strictEqual(u.searchParams.get('exported'), '4');
+    assert.match(u.searchParams.get('error'), /could not be exported.*style\.css \(the disk is full\)/);
+    assert.ok(!fs.existsSync(path.join(out, 'style.css')));
+    assert.deepStrictEqual(fs.readdirSync(out).filter(f => f.includes('bracify-tmp')), [], 'no temporary file left');
+    assert.ok((await record('f5')).exportFiles.files.includes('index.html'));
+    r = await post('/_sys/studio/export?project=f5', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    assert.ok(fs.existsSync(path.join(out, 'style.css')));
+});
+
+test('#147 an export that stops partway records what it wrote (plain message), and the same folder works again', async () => {
+    await setup();
+    await addProject('f6');
+    const out = path.join(tmpRoot, 'out-f6');
+    const realBuild = staticBuild.build;
+    staticBuild.build = async (opts) => {
+        fs.mkdirSync(opts.outputDir, { recursive: true });
+        assert.strictEqual(opts.writer('index.html', 'PARTIAL'), null);
+        const e = new Error('EACCES: permission denied'); e.code = 'EACCES'; throw e;
+    };
+    let r;
+    try { r = await post('/_sys/studio/export?project=f6', { dir: out }); } finally { staticBuild.build = realBuild; }
+    assert.match(errorOf(r), /not allowed to write there.*written so far are kept and recorded/);
+    assert.doesNotMatch(errorOf(r), /Internal Server Error|EACCES/);
+    const rec = await record('f6');
+    assert.deepStrictEqual(rec.exportFiles.files, ['index.html']);
+    assert.strictEqual(rec.exportFiles.hashes['index.html'], sha('PARTIAL'));
+    r = await post('/_sys/studio/export?project=f6', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    assert.match(read(out, 'index.html'), /first[\s\S]*second/, 'the partial file is replaced');
+});
+
+test('#147 a file-system error outside the build is told in plain words, not "Internal Server Error"', async () => {
+    await setup();
+    await addProject('f7');
+    const out = path.join(tmpRoot, 'out-f7');
+    const realBuild = staticBuild.build;
+    staticBuild.build = async () => { const e = new Error('EROFS: read-only file system'); e.code = 'EROFS'; throw e; };
+    let r;
+    try { r = await post('/_sys/studio/export?project=f7', { dir: out }); } finally { staticBuild.build = realBuild; }
+    assert.match(errorOf(r), /read-only/);
+    assert.doesNotMatch(errorOf(r), /Internal Server Error/);
+});
+
+test('#147 symlinks inside the export folder are never followed (writes and deletes); nothing outside changes', { skip: noSymlinks }, async () => {
+    await setup();
+    const dir = await addProject('f8');
+    write(dir, 'sub/page.html', '<html><body>SUB</body></html>');
+    const out = path.join(tmpRoot, 'out-f8');
+    await post('/_sys/studio/export?project=f8', { dir: out });
+    const elsewhere = path.join(tmpRoot, 'elsewhere-f8');
+    // The exported folder moved away and replaced by a link to it; style.css replaced by a link to an outside file
+    fs.renameSync(path.join(out, 'sub'), elsewhere);
+    fs.symlinkSync(elsewhere, path.join(out, 'sub'));
+    const outsideCss = path.join(tmpRoot, 'outside-f8.css');
+    fs.writeFileSync(outsideCss, 'OUTSIDE');
+    fs.rmSync(path.join(out, 'style.css'));
+    fs.symlinkSync(outsideCss, path.join(out, 'style.css'));
+    const before = fs.readFileSync(path.join(elsewhere, 'page.html'), 'utf8');
+    fs.writeFileSync(path.join(dir, 'sub/page.html'), '<html><body>SUB CHANGED</body></html>');
+    let r = await post('/_sys/studio/export?project=f8', { dir: out });
+    assert.match(errorOf(r), /link to another place: (sub\/page\.html, style\.css|style\.css, sub\/page\.html)/);
+    assert.strictEqual(fs.readFileSync(path.join(elsewhere, 'page.html'), 'utf8'), before);
+    assert.strictEqual(fs.readFileSync(outsideCss, 'utf8'), 'OUTSIDE');
+    assert.ok(fs.lstatSync(path.join(out, 'style.css')).isSymbolicLink());
+    // The page goes: its old copy (same hash, behind the link) is not deleted through the link
+    fs.rmSync(path.join(dir, 'sub'), { recursive: true });
+    const rec = await record('f8');
+    await db.save('projects', 'f8', { ...rec, exportFiles: { ...rec.exportFiles, files: [...rec.exportFiles.files, 'sub/page.html'], hashes: { ...rec.exportFiles.hashes, 'sub/page.html': sha(before) } } });
+    r = await post('/_sys/studio/export?project=f8', { dir: out });
+    assert.ok(fs.existsSync(path.join(elsewhere, 'page.html')), 'nothing deleted through the link');
+    assert.ok(fs.existsSync(outsideCss));
+});
+
+test('#147 a case-only rename: the new name is written and the old one goes (case-sensitive); the same file is never deleted', async () => {
+    await setup();
+    const dir = await addProject('f9');
+    write(dir, 'About.html', '<html><body>ABOUT</body></html>');
+    const out = path.join(tmpRoot, 'out-f9');
+    await post('/_sys/studio/export?project=f9', { dir: out });
+    assert.ok(fs.existsSync(path.join(out, 'About.html')));
+    fs.renameSync(path.join(dir, 'About.html'), path.join(dir, 'about.tmp'));
+    fs.renameSync(path.join(dir, 'about.tmp'), path.join(dir, 'about.html'));
+    const r = await post('/_sys/studio/export?project=f9', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    const names = fs.readdirSync(out);
+    assert.ok(names.includes('about.html'));
+    const caseInsensitive = fs.existsSync(path.join(out, 'ABOUT.HTML'));
+    if (!caseInsensitive) assert.ok(!names.includes('About.html'), 'the old name is removed');
+
+    // prune never deletes a recorded name that is the same file on disk as a kept one (as on macOS / Windows, where
+    // About.html and about.html are one file); simulated with a hard link
+    const t = mkTmp('bracify-excase-');
+    fs.writeFileSync(path.join(t, 'about.html'), 'X');
+    fs.linkSync(path.join(t, 'about.html'), path.join(t, 'About.html'));
+    new StudioExport({ server: {}, logger: () => { } }).prune(t, new Map([['About.html', sha('X')]]), new Set(['about.html']));
+    assert.ok(fs.existsSync(path.join(t, 'About.html')) && fs.existsSync(path.join(t, 'about.html')));
+});
+
+test('#147 a folder whose path differs from the project only in case counts as the project, on every platform', async () => {
+    await setup();
+    const dir = await addProject('f10');
+    for (const d of [path.join(path.dirname(dir), path.basename(dir).toUpperCase(), 'dist'), dir.toUpperCase()]) {
+        const r = await post('/_sys/studio/export?project=f10', { dir: d });
+        assert.match(errorOf(r) || '', /outside the project/, d);
+    }
+});
+
+test('#147 the Studio export uses the project\'s mock-data.json like the CLI, and does not write it', async () => {
+    await setup();
+    const dir = await addProject('f11');
+    write(dir, 'mock-data.json', JSON.stringify({ items: [{ id: 'm', order: 1, name: 'FROM-MOCK-DATA' }] }));
+    const out = path.join(tmpRoot, 'out-f11');
+    const r = await post('/_sys/studio/export?project=f11', { dir: out });
+    assert.ok(!errorOf(r), errorOf(r));
+    assert.match(read(out, 'index.html'), /FROM-MOCK-DATA/);
+    assert.ok(!fs.existsSync(path.join(out, 'mock-data.json')));
+});
+
+test('#147 a record from before hashes were kept: its files are neither replaced nor deleted, and the screen says so', async () => {
+    await setup();
+    const dir = await addProject('f12');
+    const out = path.join(tmpRoot, 'out-f12');
+    await post('/_sys/studio/export?project=f12', { dir: out });
+    const rec = await record('f12');
+    const { hashes, ...oldStyle } = rec.exportFiles;
+    await db.save('projects', 'f12', { ...rec, exportFiles: oldStyle });
+    const before = read(out, 'index.html');
+    fs.writeFileSync(path.join(dir, 'index.html'), '<html><body>NEW HOME</body></html>');
+    fs.rmSync(path.join(dir, 'detail.html'));
+    write(dir, 'extra.html', '<html><body>EXTRA</body></html>');
+    const r = await post('/_sys/studio/export?project=f12', { dir: out });
+    assert.match(errorOf(r), /older version of Studio.*index\.html/);
+    assert.strictEqual(read(out, 'index.html'), before, 'not replaced');
+    assert.ok(fs.existsSync(path.join(out, 'detail.html')), 'not deleted');
+    assert.match(read(out, 'extra.html'), /EXTRA/, 'new files are written');
+    assert.ok((await record('f12')).exportFiles.hashes['extra.html']);
+});
+
+test('#147 a pasted path in quotes is accepted', async () => {
+    await setup();
+    await addProject('f13');
+    const out = path.join(tmpRoot, 'out-f13');
+    for (const q of ['"', "'"]) {
+        const r = await post('/_sys/studio/export?project=f13', { dir: ` ${q}${out}${q} ` });
+        assert.ok(!errorOf(r), errorOf(r));
+    }
+    assert.strictEqual((await record('f13')).exportDir, path.resolve(out));
+    assert.ok(fs.existsSync(path.join(out, 'index.html')));
+});
