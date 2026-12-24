@@ -28,12 +28,12 @@ const PROTECTION_LABELS = [
 ];
 
 // The data file of an entity (#148): sync.json without a file, and why Studio does not write a file (plain words, for the screen)
-const NO_DATA_FILE = { file: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
+const NO_DATA_FILE = { file: false, password: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
 const UNWRITABLE = {
     duplicateIds: 'Edits here are saved to the data only, because some records in the file have the same id. Give each record its own id in the file, and edits are saved to the file again.',
     notRecords: 'Edits here are saved to the data only, because the file has items that are not records (text or numbers, for example). Remove them from the file, and edits are saved to the file again.',
     singleObject: 'Edits here are saved to the data only, because the file holds one record and the data now has more than one. "Save to the file" writes them all as a list, and edits are saved to the file again. If there should be only one record (site settings, for example), then open the file and leave only the record you need, without [ ] and without its id. If you already did, press "Use the file".',
-    password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file.'
+    password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file. To keep the file and the data in step, fix the file and press "Use the file" (passwords that are not in the file are removed from the data too; enter them again with the form on your site).'
 };
 // What the screen says after an edit that could not be written to the file (the record itself is saved)
 const fileNotice = (entity, r) => {
@@ -248,9 +248,11 @@ class StudioData {
                     const st = await dbm.seedState(q.entity);
                     if (!st) return { ...NO_DATA_FILE };
                     let reason = st.unwritable;
-                    // Before singleObject too: its text suggests "Save to the file", which would write the passwords (#149)
-                    if (st.file && (!reason || reason === 'singleObject') && hasPassword(await this.schemaFor(dbm, projectPath, q.entity))) reason = 'password';
-                    return { ...st, unwritable: reason ? UNWRITABLE[reason] : '' };
+                    // Passwords are never written to the file, "Save to the file" included: the screen does not offer it
+                    const password = !!st.file && hasPassword(await this.schemaFor(dbm, projectPath, q.entity));
+                    // Before singleObject too: its text suggests "Save to the file" (#149)
+                    if (password && (!reason || reason === 'singleObject')) reason = 'password';
+                    return { ...st, password, unwritable: reason ? UNWRITABLE[reason] : '' };
                 }
                 const schema = await this.schemaFor(dbm, projectPath, q.entity);
                 const fields = schema ? schema.fields : [];
@@ -447,9 +449,13 @@ class StudioData {
             try {
                 this.checkEntity(q.entity);
                 if (use !== 'file' && use !== 'data') throw new UserError('Choose "Use the file" or "Save to the file".');
-                const notice = await this.withProjectDb(q.project, async (dbm) => {
+                const notice = await this.withProjectDb(q.project, async (dbm, projectPath) => {
                     const state = await dbm.seedState(q.entity);
                     if (!state || !state.file) throw new UserError(`There is no data file for ${q.entity}.`);
+                    // An entity with a password field is never written to its file, whoever asks (the file may go to Git or be published)
+                    if (use === 'data' && hasPassword(await this.schemaFor(dbm, projectPath, q.entity))) {
+                        throw new UserError(`${q.entity} has a password field, so it is never written to _sys/data/${q.entity}.json. To keep the file and the data in step, fix the file and press "Use the file".`);
+                    }
                     if (use === 'file') {
                         if (state.invalid) throw new UserError(`_sys/data/${q.entity}.json is not valid JSON. Fix the file first.`);
                         // The data changed since the screen was shown (a form, for example): nothing is changed, the screen shows it anew

@@ -96,6 +96,9 @@ const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
 // login.html at the site root is never protected by the server (engine/server/index.cjs: a shared admin layout would
 // otherwise loop the login redirect), so the build does not skip it either
 const isRootLogin = (relative) => relative.toLowerCase() === 'login.html';
+// A page is any .html file, whatever the case of the extension: the same rule as the server, which renders (and protects)
+// Page.HTML like page.html. Otherwise an admin page with an upper-case extension would be copied out as it is.
+const isPage = (file) => file.toLowerCase().endsWith('.html');
 
 // mock-data.json at the top of the project (optional, #146): its names replace the project data. Read by the build for
 // the CLI and the Studio export alike. Returns {} when there is none or it is not valid JSON (with a warning).
@@ -224,7 +227,7 @@ async function build(options) {
         }
         for (const file of files) {
             const relative = rel(inputDir, file);
-            if (file.endsWith('.html')) {
+            if (isPage(file)) {
                 let processed;
                 try {
                     const html = fs.readFileSync(file, 'utf-8');
@@ -290,7 +293,7 @@ async function warnings(projectDir) {
     const resolveInclude = includeResolver(root, () => { });
     const out = [];
     for (const file of listFiles(root).files) {
-        if (!file.endsWith('.html')) continue;
+        if (!isPage(file)) continue;
         const page = rel(root, file);
         let composed;
         try { composed = await compose(fs.readFileSync(file, 'utf-8'), resolveInclude); } catch (e) { continue; }

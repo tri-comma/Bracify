@@ -649,7 +649,7 @@ test('#148 Studio: a disagreement shows on the entity screen; edits go to the da
     writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
 
     let d = await server.studioData.fetch('_sys/studio/sync.json?project=s3&entity=list');
-    assert.deepStrictEqual(sync(d), { file: true, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '' });
+    assert.deepStrictEqual(sync(d), { file: true, password: false, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '' });
     let page = await (await fetch(`${base}/data/entity.html?project=s3&entity=list`)).text();
     assert.match(page, /The file and the data disagree/);
     assert.match(page, /2 records that are not in the file are deleted/);
@@ -705,7 +705,7 @@ test('#148 sync.json for an entity without a file', async () => {
     await setup();
     await addProject('s5');
     const d = await server.studioData.fetch('_sys/studio/sync.json?project=s5&entity=nothing');
-    assert.deepStrictEqual(sync(d), { ...NO_FILE, dataCount: 0 });
+    assert.deepStrictEqual(sync(d), { ...NO_FILE, password: false, dataCount: 0 });
 });
 
 test('#148 Studio screen: data with form changes (dataChanged), the Save to the file warning, and no write to the file', async () => {
@@ -747,6 +747,38 @@ test('#148 Studio screen: why a file is not written (duplicate ids, password fie
     assert.match(d.unwritable, /password/);
     page = await (await fetch(`${base}/data/entity.html?project=s7&entity=users`)).text();
     assert.match(page, /passwords are never written to the file/);
+});
+
+test('Save to the file never writes an entity with a password field: refused, and not offered on the screen', async () => {
+    await setup();
+    const dir = await addProject('s7p', {
+        'users.html': '<form method="POST" action="/_sys/data/users.json"><input name="name"><input type="password" name="pass"></form>'
+    });
+    writeSeed(dir, 'users', [{ id: 'u', name: 'N' }]);
+    // a password saved through a form (the Data API path), then an edit in Studio: the data now differs from the file
+    const m = await db.openProject(dir);
+    await m.save('users', 'u2', { name: 'Form user', pass: 'SECRET-VALUE' });
+    await m.close();
+    let r = await post('/_sys/studio/records/update?project=s7p&entity=users&id=u', { name: 'N2' });
+    assert.strictEqual(r.status, 303, loc(r));
+    const before = fs.readFileSync(seedFile(dir, 'users'), 'utf8');
+    const d = await server.studioData.fetch('_sys/studio/sync.json?project=s7p&entity=users');
+    assert.strictEqual(d.password, true);
+    assert.ok(d.dataChanged || d.conflict, JSON.stringify(d));
+    const page = await (await fetch(`${base}/data/entity.html?project=s7p&entity=users`)).text();
+    assert.doesNotMatch(page, /name="use" value="data"/, 'Save to the file is not offered');
+    assert.doesNotMatch(page, /Data received from forms goes into the file too/);
+    assert.match(page, /name="use" value="file"/, 'Use the file stays');
+    assert.match(page, /passwords are never written to the file/);
+    // a direct request is refused, and the file is untouched
+    r = await post('/_sys/studio/records/sync?project=s7p&entity=users', { use: 'data', 'data-t-redirect': '/data/entity.html?project=s7p&entity=users' });
+    assert.strictEqual(r.status, 303);
+    assert.match(new URL(loc(r), base).searchParams.get('error') || '', /password field/);
+    assert.strictEqual(fs.readFileSync(seedFile(dir, 'users'), 'utf8'), before);
+    assert.doesNotMatch(fs.readFileSync(seedFile(dir, 'users'), 'utf8'), /SECRET-VALUE/);
+    // an entity without a password field still offers it
+    const d2 = await server.studioData.fetch('_sys/studio/sync.json?project=s7p&entity=nothing');
+    assert.strictEqual(d2.password, false);
 });
 
 test('#148 Studio: Use the file with a stale or missing expect changes nothing and goes back with a note', async () => {
