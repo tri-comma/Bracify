@@ -37,6 +37,20 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   - If you collect many records with a `PUT` form anyone can send: before updating, look for a record with the `id`
     `__default__` that you do not recognize, and delete it. If it stays, later sends can overwrite that one record, and
     anyone can read it.
+- The `date` pipe shows dates and times in the site's time zone, not that of the server or the visitor's device (#122).
+  Choose it in "Time zone" on the Studio settings screen.
+  - Times with an offset (such as `2026-12-11T00:00:00Z`) are shown in the site's time zone. On a Japanese site published
+    to a server in UTC, this corrects a display that was 9 hours off. If you shifted the saved values to make them look
+    right, change them back.
+  - Values with only a date (`2026-12-11`) are always shown as the date written, with the time `00:00`. Before, they were
+    `09:00` in Japan and the day before in America.
+  - Times without an offset (such as `datetime-local` values) do not change.
+  - For a site you have already published, publish it again from Studio: the time zone of your computer is set
+    automatically.
+- The field names `_created_at` and `_updated_at` are used by Bracify (#122). Values sent for them by a form or as JSON are
+  not saved, even inside other fields. If JSON you bring in from elsewhere contains these names, rename them before you
+  send it. Sending a saved array again also removes the values with these names inside it. `created_at` and `updated_at`
+  can still be used freely.
 
 #### Features
 
@@ -74,6 +88,14 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   items directly under the feed), cache it for "Feed cache (minutes)" (30 by default) and fall back to the last
   content (a feed never fetched is tried again every minute); the browser gets it from `/_sys/feeds.json`, local
   mode shows an empty list. Studio lists feeds read-only, one row per feed URL, with "Refresh now".
+- Created and updated times (#122): every record saved through the Data API or Studio gets `_created_at` and `_updated_at`
+  from the server, for sorting (`_sort=_created_at`), showing and filtering by day, month or year
+  (`_created_at:gte={_sys.today}`). Existing records are not changed. Studio's record list shows both.
+- `{_sys.today}` and `{_sys.now}` (#122): today's date in the site's time zone and the current time, in text, `data-t-if`
+  and `data-t-source`. On static sites they stay at the time of the export, and the Export screen lists those pages.
+- The site's time zone (#122): "Time zone" on the Studio settings screen (`timeZone`). Studio saves the time zone of the
+  computer when a project is registered or published without one.
+- Local mode and `mock-data.json` support the operators `:ne`, `:gt`, `:gte`, `:lt` and `:lte` in `data-t-source` (#122).
 
 #### Fixes
 
@@ -106,6 +128,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   blanks the page, and "Save to the file" while the file is broken no longer turns it into a list (#149). Data already
   split is not changed; see "Fixing data that split into two records", which covers published sites too. For such data,
   Studio's entity screen now also says how to go back to one record (not for an entity with a password field).
+- Security: inside `data-t-scope`, the names of fields in data that was sent, or of URL parameters (such as `_sys` or
+  `_sys.user.role`), could replace the values of `{_sys...}` and `data-t-if="_sys.user.role"`. They no longer can (#122).
+- An update that changes nothing is not saved, so it neither rewrites the data file nor marks the data as changed (#122).
 
 ### 日本語
 
@@ -134,6 +159,17 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
     `{ "title": "" }` のように項目を 1 つ以上書いてください。
   - 誰でも送れる `PUT` フォームで何件も集めている場合: 更新の前に、`id` が `__default__` の見覚えの無いレコードが無いか
     確かめ、あれば消してください。残っていると、以後の送信がその 1 件に上書きされ、だれでも読めることがあります。
+- `date` パイプは、サーバーや見ている人の端末ではなく、サイトのタイムゾーンで表示するようになりました（#122）。Studio の設定画面の
+  「Time zone」で選べます。
+  - 時差の書いてある日時（`2026-12-11T00:00:00Z` など）は、サイトのタイムゾーンの日時になります。UTC のサーバーで公開していた
+    日本のサイトでは、9 時間ずれていた表示が直ります。表示を合わせるために値をずらして保存していた場合は、元に戻してください。
+  - 日付だけの値（`2026-12-11`）は、いつも書いたとおりの日付になり、時刻は `00:00` です。今までは、日本では `09:00`、アメリカでは
+    前の日になっていました。
+  - 時差の無い日時（`datetime-local` の値など）は変わりません。
+  - すでに公開しているサイトは、Studio からもう一度公開すると、PC のタイムゾーンが自動で設定されます。
+- 項目名 `_created_at` と `_updated_at` は Bracify が使います（#122）。フォームや JSON で送っても、入れ子の中でも保存されません。
+  外部から取り込んだ JSON の中にこの名前があるときは、別の名前にしてから送ってください。保存済みの配列を送り直すと、その中の同じ
+  名前の値も消えます。`created_at`・`updated_at` は今までどおり自由に使えます。
 
 #### 機能
 
@@ -168,6 +204,14 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   転送を含めて全体で 10 秒・5 MB・転送 3 回まで。フィードの直下の項目だけを読む）、「Feed cache (minutes)」（既定 30 分）の間キャッシュして、
   取得できないときは前回の内容を使います（一度も取得できていないフィードは 1 分ごとに取り直します）。ブラウザは `/_sys/feeds.json` から
   受け取り、ローカルモードでは空の一覧です。Studio ではフィードの URL ごとに 1 行で読み取り専用で表示し、「Refresh now」で取り直せます。
+- 作成日時と更新日時（#122）: Data API と Studio で保存するレコードに、サーバーが `_created_at` と `_updated_at` を付けます。並び替え
+  （`_sort=_created_at`）、表示、日・月・年での絞り込み（`_created_at:gte={_sys.today}`）に使えます。前からあるレコードは変えません。
+  Studio のレコードの一覧にも表示します。
+- `{_sys.today}` と `{_sys.now}`（#122）: サイトのタイムゾーンの今日の日付と、今の日時です。本文・`data-t-if`・`data-t-source` で
+  使えます。静的サイトでは書き出したときの日時のままになり、Export 画面にそのページを表示します。
+- サイトのタイムゾーン（#122）: Studio の設定画面の「Time zone」（`timeZone`）。未設定のプロジェクトを登録・公開するときに、Studio が PC の
+  タイムゾーンを保存します。
+- ローカルモードと `mock-data.json` で、`data-t-source` の演算子 `:ne`・`:gt`・`:gte`・`:lt`・`:lte` が使えるようになりました（#122）。
 
 #### 修正
 
@@ -198,6 +242,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   無くなりました。ファイルが壊れている間に「Save to the file」を押しても、一覧の形に変わりません（#149）。以前の版で分かれた
   データは自動では直しません。直し方（公開済みのサイトを含む）は「2 件に分かれたデータの直し方」を参照してください。
   分かれたデータの Studio の画面にも、1 件に戻す方法を表示します（パスワードの項目があるエンティティを除く）。
+- セキュリティ: `data-t-scope` の中で、送られたデータの項目や URL のパラメータの名前（`_sys`・`_sys.user.role` など）によって、`{_sys...}` や
+  `data-t-if="_sys.user.role"` の値が置き換わることがあったのを直しました（#122）。
+- 内容の変わらない更新は保存しなくなりました。データのファイルを書き直すことも、「変更あり」になることもありません（#122）。
 
 ## [0.2.0] - 2026-10-30
 

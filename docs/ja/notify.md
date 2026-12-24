@@ -26,7 +26,7 @@
 </form>
 ```
 
-- `data-t-notify` を付けたフォームの保存先（エンティティ）への作成（`POST`）は、送信のたびに受け付けた時刻を `received_at`（ISO 8601 の文字列。サーバーの時刻）に自動で記録します。フォームから `received_at` を送っても、サーバーの時刻で上書きします。
+- `data-t-notify` を付けたフォームの保存先（エンティティ）への作成（`POST`）は、送信のたびに受け付けた時刻を `received_at`（ISO 8601 の文字列。サーバーの時刻）に自動で記録します。フォームから `received_at` を送っても、サーバーの時刻で上書きします。`received_at` は、すべての作成に付く [`_created_at`](./data-api.md#作成日時と更新日時) と同じ時刻です。
 - メール通知と Webhook は、そのエンティティへの作成が保存できたときにだけ送ります。入力エラーやスパム対策で拒否された送信、更新（`PUT`）、削除では送りません。[確認画面](./data-api.md#確認画面)のあるフォームでは、確認ページで保存したときに 1 回だけ送ります。
 - 通知は保存の後に送ります。通知に失敗しても保存は成功のままで、失敗はサーバーのログに残します（`[Notify]`）。
 - `data-t-notify` はエンティティ単位です。同じエンティティに書き込むフォームのどれか 1 つに付いていれば、そのエンティティへの作成はすべて通知します。
@@ -98,5 +98,5 @@ Studio のプレビューでも、フォームを送ると本当にメール（�
 [コンセプト](./concept.md) の「エンジニア向け機能の扱い」に当たる機能です。Studio の画面はありません。
 
 - `_sys/settings.json` の `webhookUrl`、または環境変数 `BRACIFY_WEBHOOK_URL`（こちらが優先）に `http://` か `https://` の URL を書くと、`data-t-notify` のエンティティへの作成のたびに、その URL へ `POST` します。
-- 本文は JSON の `{ "text": "<通知メールの件名と同じ文>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` です（`Content-Type: application/json`）。`text` があるので Slack の Incoming Webhook にそのまま使え、Zapier などの受け口では `record` を使えます。
+- 本文は JSON の `{ "text": "<通知メールの件名と同じ文>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` です（`Content-Type: application/json`）。`text` があるので Slack の Incoming Webhook にそのまま使え、Zapier などの受け口では `record` を使えます。`record` には、`_created_at`・`_updated_at` も入ります。
 - 5 秒で応答が無いときや、2xx 以外の応答は失敗としてログに残します。再送はしません。

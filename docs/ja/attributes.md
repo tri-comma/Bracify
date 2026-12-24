@@ -400,9 +400,14 @@ Bracify のプレースホルダー `{ }` は、HTML 属性やテキストノー
     <a href="/edit">記事を編集</a>
   </div>
 
+  <!-- 公開日が来ていれば表示。最初の article.publish_on は「公開日が空でない」という条件 -->
+  <span data-t-if="article.publish_on article.publish_on:lte={_sys.today}">公開中</span>
+
   <!-- 次のページがある場合だけ「次へ」を表示。articles は _limit=10 付きのソースで、_total は _limit / _offset を適用する前の件数 (件数 > 現在のオフセット + 10) -->
   <a data-t-if="articles._total:gt={_sys.query._offset + 10}" href="?_offset={_sys.query._offset + 10}">次へ</a>
   ```
+
+  日付で出し分けるときの注意（空の日付は `:lte` に一致します）は、[日付の条件](./data-api.md#日付の条件)を見てください。`data-t-if` は表示を消すだけで、読み込んだデータはページのソースに入ります。見せてはいけないデータは、`data-t-source` の条件で読み込まないようにしてください。
 
 ### `data-t-redirect`
 

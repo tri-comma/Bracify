@@ -13,6 +13,29 @@ A reserved variable named `_sys` is provided to get the overall application cont
 | `_sys.form` | The input sent, for the confirmation page. Available only on the page named in `data-t-confirm`, empty elsewhere ([confirmation page](./data-api.md#confirmation-page); server (SSR) only). | `<dd>{_sys.form.name}</dd>` |
 | `_sys.formLabel` | The choices of `_sys.form` (`<select>`, radio buttons, checkboxes) as the text the visitor saw. Same as `_sys.form` for fields that are not choices ([confirmation page](./data-api.md#confirmation-page); server (SSR) only). | `<dd>{_sys.formLabel.pref}</dd>` |
 | `_sys.user.role` | The login state: `admin` when logged in as the administrator, otherwise empty ([admin login](./auth.md#using-the-login-state-_sysuserrole); server (SSR) only). | `<a data-t-if="_sys.user.role" href="/admin/">` |
+| `_sys.today` | Today's date (in the form `2026-12-11`; [the current date and time](#the-current-date-and-time)). | `?date:gte={_sys.today}` |
+| `_sys.now` | The current date and time (in the form `2026-12-11T00:30:00.000Z`; [the current date and time](#the-current-date-and-time)). | `{_sys.now \| date: 'yyyy/mm/dd HH:MM'}` |
+
+### The current date and time
+
+`{_sys.today}` is today's date and `{_sys.now}` is the current date and time. You can use them wherever placeholders work: text, attributes, `data-t-if`, `data-t-source` and so on.
+
+```html
+<p>Schedule for {_sys.today | date: 'yyyy/mm/dd'}</p>
+
+<!-- Events from today on -->
+<link data-t-source="events" href="_sys/data/events.json?date:gte={_sys.today}&_sort=date">
+
+<!-- Shown from December 24 -->
+<p data-t-if="_sys.today:gte=2026-12-24">Holiday notice</p>
+```
+
+- **Time zone**: `_sys.today` is the date in the [site's time zone](./settings.md#settings-the-user-decides). It does not depend on the country of the server or of the visitor. `_sys.now` is in UTC, so use the [`date` pipe](./pipes.md#date) to show it.
+- **Showing things by publish date**: take care with empty publish dates. Use the examples in [Date conditions](./data-api.md#date-conditions).
+- **When they change**: when a page is opened, when the visitor moves to another page, and on a reload. Within one page the value is always the same. A page left open does not change when the date changes.
+- **They cannot be faked**: adding `?today=...` or the like to the URL does not change `_sys.today` or `_sys.now`.
+- **In forms**: the value of `<input type="hidden" name="date" value="{_sys.today}">` can be changed by the sender. When you need a time you can rely on, use [`_created_at`](./data-api.md#created-and-updated-times), which is added automatically. `<input type="date" min="{_sys.today}">` is also checked only in the browser, not by the server.
+- **Static sites**: on pages exported as a static site, they stay at the time of the export ([what does not work on a static host](./deployment.md#what-does-not-work-on-a-static-host)).
 
 ### Shorthand `{?xxx}`
 
@@ -64,6 +87,8 @@ In `Bracify`, you can get this special information by adding a name starting wit
 | `_length` | Displays the number of items in a list (array) or the length of a string. | `{articles._length} articles` |
 | `_total` | The number of all records matching the filters, before `_limit` / `_offset` are applied. Use it for the total count and the "Next" check in pagination (equal to `_length` when there is no `_limit`). It is a meta property like `_length`, not a record field, and it is also available on the single object that a `_limit=1` source expands to. | `{articles._length} / {articles._total}` |
 
+`_created_at` and `_updated_at` also start with `_`, but they are fields saved with each record ([created and updated times](./data-api.md#created-and-updated-times)).
+
 ### Control Parameters (Sort & Pagination)
 
 To control the number of data items fetched and their order, use reserved parameters starting with an underscore `_`. This prevents conflicts with normal data items (e.g., a column named `limit`).
@@ -72,7 +97,7 @@ To control the number of data items fetched and their order, use reserved parame
 | :--- | :--- | :--- |
 | `_limit` | Maximum number of items to fetch | `?_limit=20` |
 | `_offset` | Number of items to skip (for pagination) | `?_offset=20` (starts from the 21st item) |
-| `_sort` | Item name to sort by | `?_sort=created_at` |
+| `_sort` | Item name to sort by. Use `_created_at` to sort by the created time ([created and updated times](./data-api.md#created-and-updated-times)) | `?_sort=created_at` |
 | `_order` | Sort order (`asc`: ascending, `desc`: descending) | `?_order=desc` (default is `asc`) |
 | `_fields` | Comma-separated list of the fields to return. `id` is always kept and unknown names are ignored. The list is applied literally, so a key used by a relation (such as `author_id` for `{book.author.name}`) must be listed too. The embedded page data (`window.__BRACIFY_DATA__`) is projected as well, so fields you do not show stay out of the response. | `?_fields=id,title,price` |
 

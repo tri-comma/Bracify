@@ -26,7 +26,7 @@ Add `data-t-notify` to the forms whose sends you want to be told about.
 </form>
 ```
 
-- Every create (`POST`) to the entity such a form saves to records the time it was received in `received_at` (an ISO 8601 string, server time). A `received_at` sent by the form is overwritten with the server time.
+- Every create (`POST`) to the entity such a form saves to records the time it was received in `received_at` (an ISO 8601 string, server time). A `received_at` sent by the form is overwritten with the server time. `received_at` is the same time as [`_created_at`](./data-api.md#created-and-updated-times), which every create gets.
 - Email notifications and the webhook are sent only when a create to that entity is saved. Sends refused by an input error or the spam protection, updates (`PUT`) and deletes send nothing. With a [confirmation page](./data-api.md#confirmation-page), they are sent once, when the confirmation page saves.
 - Notifications are sent after saving. A failed notification leaves the save as it is, and the failure is logged on the server (`[Notify]`).
 - `data-t-notify` works per entity: when any form writing to an entity has it, every create to that entity notifies.
@@ -98,5 +98,5 @@ At most 100 notifications to you (test mails included) and at most 50 auto-repli
 This is a feature under "Features for engineers" in the [concept](./concept.md). It has no Studio screen.
 
 - Put an `http://` or `https://` URL in `webhookUrl` in `_sys/settings.json`, or in the environment variable `BRACIFY_WEBHOOK_URL` (which wins), and every create to a `data-t-notify` entity is `POST`ed to it.
-- The body is JSON: `{ "text": "<the same sentence as the notification subject>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` (`Content-Type: application/json`). Thanks to `text` it works as is with a Slack incoming webhook; receivers such as Zapier can use `record`.
+- The body is JSON: `{ "text": "<the same sentence as the notification subject>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` (`Content-Type: application/json`). Thanks to `text` it works as is with a Slack incoming webhook; receivers such as Zapier can use `record`. `record` also has `_created_at` and `_updated_at`.
 - No response within 5 seconds, or a non-2xx response, is logged as a failure. Nothing is resent.
