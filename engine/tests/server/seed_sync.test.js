@@ -47,6 +47,9 @@ const writeSeed = (dir, entity, data, raw = false) => {
 };
 const readSeed = (dir, entity) => JSON.parse(fs.readFileSync(seedFile(dir, entity), 'utf8'));
 const values = (rows, k = 'v') => rows.map(r => r[k]).sort();
+// seedState() without its fingerprint (dataHash)
+const sync = (st) => { const { dataHash, ...rest } = st; assert.match(String(dataHash), /^[0-9a-f]{32}$/); return rest; };
+const NO_FILE = { file: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, removed: 0, replaced: 0, unwritable: '' };
 
 const opened = [];
 const start = async (dir, options = {}) => {
@@ -99,7 +102,7 @@ test('#148 a Data API write marks the entity; a later file edit is not imported 
     writeSeed(dir, 'list', [{ id: 'x', v: 'B' }]);
     assert.deepStrictEqual(values(await a.find('list')), ['A', 'FROM-FORM']);
     const st = await a.seedState('list');
-    assert.deepStrictEqual(st, { file: true, conflict: true, invalid: false, fileCount: 1, dataCount: 2, removed: 1 });
+    assert.deepStrictEqual(sync(st), { file: true, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 2, removed: 1, replaced: 1, unwritable: '' });
     // a remove through the API marks it too
     const dir2 = mkTmp('bracify-sync3b-');
     writeSeed(dir2, 'list', [{ id: 'x', v: 'A' }, { id: 'y', v: 'B' }]);
@@ -114,7 +117,7 @@ test('#148 a write without a file never creates a state; an entity without a fil
     const a = await start(dir);
     await a.save('contacts', null, { email: 'a@example.org' });
     assert.strictEqual(await a.getConfig('seed:contacts'), null);
-    assert.deepStrictEqual(await a.seedState('contacts'), { file: false, conflict: false, fileCount: 0, dataCount: 1, removed: 0 });
+    assert.deepStrictEqual(sync(await a.seedState('contacts')), { ...NO_FILE, dataCount: 1 });
 });
 
 test('#148 importSeedFile and writeSeedFile resolve a disagreement', async () => {
@@ -221,6 +224,305 @@ test('#148 a routed SQLite database never imports the data files', async () => {
     assert.deepStrictEqual(await a.find('list'), []);
     await a.save('list', 'y', { v: 'B' });
     assert.strictEqual(await a.getConfig('seed:list'), null);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Review follow-up: form data, races, routes, files Studio cannot write, counts, failures
+// ---------------------------------------------------------------------------------------------
+const stateOf = (a, entity) => a.getConfig(`seed:${entity}`);
+const tmpLeft = (dir) => fs.readdirSync(path.join(dir, '_sys', 'data')).filter(f => f.endsWith('.tmp'));
+
+test('#148 form data never reaches the file: after a Data API write, Studio edits go to the data only (dataChanged)', async () => {
+    const dir = mkTmp('bracify-sync-form-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const a = await start(dir);
+    // a Studio edit on an entity in step stays in step
+    let r = await a.studioSave('list', 'x', { v: 'A2' });
+    assert.strictEqual(r.written, true);
+    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'A2' }]);
+    assert.deepStrictEqual(await stateOf(a, 'list'), { hash: (await stateOf(a, 'list')).hash, changed: false });
+    // a form write, then Studio edits: never written to the file
+    await a.save('list', 'form1', { v: 'PERSONAL' });
+    const before = fs.readFileSync(seedFile(dir, 'list'), 'utf8');
+    r = await a.studioSave('list', 'x', { v: 'A3' });
+    assert.strictEqual(r.written, false);
+    r = await a.studioSave('list', null, { v: 'NEW' });
+    assert.strictEqual(r.written, false);
+    assert.strictEqual(typeof r.id, 'string');
+    await a.studioRemove('list', { id: r.id });
+    assert.strictEqual(fs.readFileSync(seedFile(dir, 'list'), 'utf8'), before, 'the file is untouched');
+    assert.doesNotMatch(fs.readFileSync(seedFile(dir, 'list'), 'utf8'), /PERSONAL/);
+    const st = await a.seedState('list');
+    assert.strictEqual(st.dataChanged, true);
+    assert.strictEqual(st.conflict, false);
+    assert.deepStrictEqual(values(await a.find('list')), ['A3', 'PERSONAL']);
+    // "Save to the file" writes everything, received data included, and they are in step again
+    assert.strictEqual((await a.writeSeedFile('list')).written, true);
+    assert.deepStrictEqual(readSeed(dir, 'list').map(i => i.v).sort(), ['A3', 'PERSONAL']);
+    assert.strictEqual((await a.seedState('list')).dataChanged, false);
+});
+
+test('#148 a form write from another process between the read and the state update is never lost (BEGIN IMMEDIATE)', async () => {
+    const dir = mkTmp('bracify-sync-race-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const studio = await start(dir);
+    const preview = await start(dir); // the project's server: its own connection
+    await studio.find('list'); await preview.find('list');
+    for (const run of [(e) => studio.studioSave(e, 'x', { v: 'A2' }), (e) => studio.writeSeedFile(e)]) {
+        let formSave = null;
+        // The rows are read and the file is written; before the state is set, a form is sent from the other process. It
+        // gets the time to finish unless the lock makes it wait.
+        studio._setState = async function (...args) {
+            delete studio._setState;
+            formSave = preview.save('list', null, { v: 'FORM' });
+            await Promise.race([formSave, sleep(300)]);
+            return SQLiteAdapter.prototype._setState.apply(this, args);
+        };
+        try { await run('list'); } finally { delete studio._setState; }
+        assert.ok(formSave, 'the form write was injected');
+        await formSave;
+        assert.ok(!readSeed(dir, 'list').some(i => i.v === 'FORM'), 'the form record waited for the lock, so it is not in the file');
+        assert.strictEqual((await stateOf(preview, 'list')).changed, true, 'and the data is marked');
+        // a later hand edit does not delete the form record
+        writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
+        assert.ok((await preview.find('list')).some(i => i.v === 'FORM'));
+        assert.strictEqual((await studio.seedState('list')).conflict, true);
+        // back in step for the second round
+        await studio.importSeedFile('list');
+        await preview.find('list');
+    }
+});
+
+test('#148 DbManager: a routed entity never imports its file, at start or later; other entities do', async () => {
+    const dir = mkTmp('bracify-sync-route-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    writeSeed(dir, 'local', [{ id: 'y', v: 'L' }]);
+    const other = path.join(dir, 'other.db');
+    const setupDb = await start(dir, { seeds: false });
+    await setupDb.saveConfig('db', [{ target_entity: 'li*', engine: 'sqlite', option: { storage: other } }]);
+    await setupDb.close();
+    db.setDriver(sqlite3);
+    const m = await db.openProject(dir);
+    try {
+        assert.deepStrictEqual(await m.find('list', {}), [], 'the routed database has no data from the file');
+        assert.strictEqual(await m.seedState('list'), null);
+        writeSeed(dir, 'list', [{ id: 'x', v: 'B' }]);
+        assert.deepStrictEqual(await m.find('list', {}), []);
+        // the built-in database never took the file either
+        const rows = await m.projectDB._all("SELECT id FROM data_records WHERE entity = 'list'");
+        assert.deepStrictEqual(rows, []);
+        assert.strictEqual(await m.projectDB.getConfig('seed:list'), null);
+        assert.deepStrictEqual(values(await m.find('local', {})), ['L']);
+    } finally {
+        await m.close();
+    }
+});
+
+test('#148 Studio does not write a file with duplicate ids or non-record items (data only, with the reason)', async () => {
+    const dir = mkTmp('bracify-sync-unwritable-');
+    writeSeed(dir, 'dup', [{ id: 'a', v: '1' }, { id: 'a', v: '2' }, { id: 'b', v: '3' }]);
+    writeSeed(dir, 'mixed', [{ id: 'a', v: 'A' }, 'text', 3]);
+    const a = await start(dir);
+    for (const [entity, reason] of [['dup', 'duplicateIds'], ['mixed', 'notRecords']]) {
+        const before = fs.readFileSync(seedFile(dir, entity), 'utf8');
+        assert.strictEqual((await a.seedState(entity)).unwritable, reason);
+        const r = await a.studioSave(entity, 'a', { v: 'EDIT' });
+        assert.strictEqual(r.written, false);
+        assert.strictEqual(r.unwritable, reason);
+        assert.strictEqual(fs.readFileSync(seedFile(dir, entity), 'utf8'), before, `${entity}: the file is untouched`);
+        assert.ok(values(await a.find(entity)).includes('EDIT'), `${entity}: saved to the data`);
+    }
+    // fixing the file: they are asked to choose (the edit is not lost), then Studio writes again
+    writeSeed(dir, 'mixed', [{ id: 'a', v: 'A' }]);
+    assert.strictEqual((await a.seedState('mixed')).conflict, true);
+    await a.importSeedFile('mixed');
+    assert.strictEqual((await a.studioSave('mixed', 'a', { v: 'OK' })).written, true);
+    assert.deepStrictEqual(readSeed(dir, 'mixed'), [{ id: 'a', v: 'OK' }]);
+});
+
+test('#148 numeric ids stay numbers in the file; new records keep their string ids', async () => {
+    const dir = mkTmp('bracify-sync-numid-');
+    writeSeed(dir, 'list', [{ id: 1, v: 'A' }, { id: 2, v: 'B' }, { id: '3', v: 'C' }]);
+    const a = await start(dir);
+    assert.strictEqual((await a.studioSave('list', '1', { v: 'A2' })).written, true);
+    let file = readSeed(dir, 'list');
+    assert.deepStrictEqual(file, [{ id: 1, v: 'A2' }, { id: 2, v: 'B' }, { id: '3', v: 'C' }]);
+    const r = await a.studioSave('list', null, { v: 'NEW' });
+    file = readSeed(dir, 'list');
+    assert.strictEqual(file.length, 4);
+    assert.strictEqual(file.find(i => i.v === 'NEW').id, r.id);
+    assert.strictEqual(typeof r.id, 'string');
+    assert.strictEqual(file.find(i => i.v === 'B').id, 2);
+    assert.strictEqual((await a.seedState('list')).dataChanged, false);
+});
+
+test('#148 a single-object file: an edit writes the object, adding a record does not write it (reason shown)', async () => {
+    const dir = mkTmp('bracify-sync-object-');
+    writeSeed(dir, 'site', { title: 'T' });
+    writeSeed(dir, 'conf', { id: 7, name: 'N' });
+    const a = await start(dir);
+    assert.strictEqual((await a.studioSave('site', '__default__', { title: 'T2' })).written, true);
+    assert.deepStrictEqual(readSeed(dir, 'site'), { title: 'T2' });
+    assert.strictEqual((await a.studioSave('conf', '7', { name: 'N2' })).written, true);
+    assert.deepStrictEqual(readSeed(dir, 'conf'), { id: 7, name: 'N2' });
+    const r = await a.studioSave('site', null, { title: 'SECOND' });
+    assert.strictEqual(r.written, false);
+    assert.strictEqual(r.unwritable, 'singleObject');
+    assert.deepStrictEqual(readSeed(dir, 'site'), { title: 'T2' }, 'still the object, no "__default__" array');
+    const st = await a.seedState('site');
+    assert.strictEqual(st.unwritable, 'singleObject');
+    assert.strictEqual(st.dataCount, 2);
+});
+
+test('#148 "Use the file" counts: id-less items are matched by content; removed and replaced', async () => {
+    const dir = mkTmp('bracify-sync-count-');
+    writeSeed(dir, 'list', [{ v: 'A' }, { v: 'B' }, { v: 'C' }]); // random ids on import
+    const a = await start(dir);
+    await a.find('list');
+    await a.save('list', 'f', { v: 'F' });
+    let st = await a.seedState('list');
+    assert.strictEqual(st.dataChanged, true);
+    assert.strictEqual(st.removed, 1, 'only the form record is not in the file');
+    assert.strictEqual(st.replaced, 0);
+    writeSeed(dir, 'list', [{ v: 'A' }, { v: 'B2' }, { id: 'f', v: 'F2' }]);
+    st = await a.seedState('list');
+    assert.strictEqual(st.conflict, true);
+    assert.strictEqual(st.removed, 2, 'B and C are not in the file');
+    assert.strictEqual(st.replaced, 1, 'f changes to F2');
+    assert.strictEqual(st.fileCount, 3);
+    assert.strictEqual(st.dataCount, 4);
+});
+
+test('#148 "Use the file" with an old fingerprint (expect) changes nothing', async () => {
+    const dir = mkTmp('bracify-sync-expect-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const a = await start(dir);
+    await a.save('list', 'f1', { v: 'FORM' });
+    writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
+    const shownState = await a.seedState('list');
+    await a.save('list', 'f2', { v: 'FORM2' }); // sent while the screen was open
+    assert.strictEqual(await a.importSeedFile('list', shownState.dataHash), false);
+    assert.deepStrictEqual(values(await a.find('list')), ['A', 'FORM', 'FORM2']);
+    assert.strictEqual(await a.importSeedFile('list', ''), false);
+    const now = await a.seedState('list');
+    assert.notStrictEqual(now.dataHash, shownState.dataHash);
+    assert.strictEqual(await a.importSeedFile('list', now.dataHash), true);
+    assert.deepStrictEqual(values(await a.find('list')), ['HAND']);
+});
+
+test('#148 a write that changes nothing does not mark the data', async () => {
+    const dir = mkTmp('bracify-sync-noop-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }, { id: 'y', v: 'B' }]);
+    const a = await start(dir);
+    await a.remove('list', { id: 'nope' });
+    assert.strictEqual((await stateOf(a, 'list')).changed, false, 'nothing deleted');
+    await a.save('list', 'x', { id: 'x', v: 'A' });
+    assert.strictEqual((await stateOf(a, 'list')).changed, false, 'the same content');
+    const before = fs.readFileSync(seedFile(dir, 'list'), 'utf8');
+    assert.strictEqual((await a.studioRemove('list', { id: 'nope' })).written, false);
+    assert.strictEqual(fs.readFileSync(seedFile(dir, 'list'), 'utf8'), before);
+    // still in step: a hand edit is imported
+    writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
+    assert.deepStrictEqual(values(await a.find('list')), ['HAND']);
+});
+
+test('#148 an edit of the same size within the same mtime is noticed', async () => {
+    const dir = mkTmp('bracify-sync-mtime-');
+    const f = seedFile(dir, 'list');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const t = new Date(Math.floor(Date.now() / 1000) * 1000);
+    fs.writeFileSync(f, JSON.stringify([{ id: 'x', v: 'A' }]));
+    fs.utimesSync(f, t, t);
+    const a = await start(dir);
+    assert.deepStrictEqual(values(await a.find('list')), ['A']);
+    const ino = fs.statSync(f).ino;
+    fs.writeFileSync(f, JSON.stringify([{ id: 'x', v: 'B' }]));
+    fs.utimesSync(f, t, t);
+    assert.strictEqual(fs.statSync(f).ino, ino, 'same size, mtime and inode');
+    assert.deepStrictEqual(values(await a.find('list')), ['B']);
+});
+
+test('#148 a hand edit just before Studio puts the file in place is kept; they disagree', async () => {
+    const dir = mkTmp('bracify-sync-handrace-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const a = await start(dir);
+    await a.find('list');
+    const real = fs.writeFileSync;
+    fs.writeFileSync = function (file, ...rest) {
+        const out = real.call(fs, file, ...rest);
+        if (String(file).endsWith('.tmp')) {
+            fs.writeFileSync = real;
+            real.call(fs, seedFile(dir, 'list'), JSON.stringify([{ id: 'x', v: 'HAND' }])); // the user saves in an editor now
+        }
+        return out;
+    };
+    let r;
+    try { r = await a.studioSave('list', 'x', { v: 'STUDIO' }); } finally { fs.writeFileSync = real; }
+    assert.strictEqual(r.written, false);
+    assert.strictEqual(r.raced, true);
+    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'HAND' }], 'the hand edit is not overwritten');
+    assert.deepStrictEqual(tmpLeft(dir), []);
+    assert.deepStrictEqual(values(await a.find('list')), ['STUDIO']);
+    assert.strictEqual((await a.seedState('list')).conflict, true);
+});
+
+test('#148 a write that fails (the file is open elsewhere) still saves the record; Save to the file writes it later', async () => {
+    const dir = mkTmp('bracify-sync-fail-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const a = await start(dir);
+    await a.find('list');
+    const real = fs.renameSync;
+    let tries = 0;
+    fs.renameSync = () => { tries++; const e = new Error('EPERM: operation not permitted'); e.code = 'EPERM'; throw e; };
+    let r;
+    try { r = await a.studioSave('list', 'x', { v: 'B' }); } finally { fs.renameSync = real; }
+    assert.strictEqual(r.written, false);
+    assert.ok(r.error && r.error.code === 'EPERM');
+    assert.ok(tries > 1, 'retried');
+    assert.deepStrictEqual(tmpLeft(dir), [], 'the temporary file is removed');
+    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'A' }]);
+    assert.deepStrictEqual(values(await a.find('list')), ['B']);
+    assert.strictEqual((await a.seedState('list')).dataChanged, true);
+    // the target is a directory: Save to the file fails too, and leaves nothing behind
+    const dir2 = mkTmp('bracify-sync-fail2-');
+    fs.mkdirSync(seedFile(dir2, 'list'), { recursive: true });
+    const b = await start(dir2);
+    await b.save('list', 'x', { v: 'X' });
+    const w = await b.writeSeedFile('list');
+    assert.strictEqual(w.written, false);
+    assert.ok(w.error);
+    assert.deepStrictEqual(tmpLeft(dir2), []);
+    // and later it works
+    assert.strictEqual((await a.writeSeedFile('list')).written, true);
+    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'B' }]);
+    assert.strictEqual((await a.seedState('list')).dataChanged, false);
+});
+
+test('#148 a deleted file made again is handled as a file created later (never replaces the data silently)', async () => {
+    const dir = mkTmp('bracify-sync-recreate-');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    writeSeed(dir, 'same', [{ id: 'x', v: 'S' }]);
+    const a = await start(dir);
+    await a.find('list'); await a.find('same');
+    fs.unlinkSync(seedFile(dir, 'list'));
+    fs.unlinkSync(seedFile(dir, 'same'));
+    assert.deepStrictEqual(values(await a.find('list')), ['A']);
+    await a.find('same');
+    assert.strictEqual((await stateOf(a, 'list')).hash, null, 'the deletion is recorded');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'OTHER' }]);
+    assert.deepStrictEqual(values(await a.find('list')), ['A'], 'not replaced');
+    assert.strictEqual((await a.seedState('list')).conflict, true);
+    // the same content: in step again
+    writeSeed(dir, 'same', [{ id: 'x', v: 'S' }]);
+    await a.find('same');
+    const st = await a.seedState('same');
+    assert.strictEqual(st.conflict || st.dataChanged, false);
+    // noticed by another process (a fresh adapter) too
+    fs.unlinkSync(seedFile(dir, 'same'));
+    const b = await start(dir);
+    await b.find('same');
+    writeSeed(dir, 'same', [{ id: 'x', v: 'NEW' }]);
+    assert.deepStrictEqual(values(await a.find('same')), ['S']);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -345,10 +647,13 @@ test('#148 Studio: a disagreement shows on the entity screen; edits go to the da
     writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
 
     let d = await server.studioData.fetch('_sys/studio/sync.json?project=s3&entity=list');
-    assert.deepStrictEqual(d, { file: true, conflict: true, invalid: false, fileCount: 1, dataCount: 3, removed: 2 });
+    assert.deepStrictEqual(sync(d), { file: true, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '' });
     let page = await (await fetch(`${base}/data/entity.html?project=s3&entity=list`)).text();
     assert.match(page, /The file and the data disagree/);
-    assert.match(page, /deletes 2 records/);
+    assert.match(page, /2 records that are not in the file are deleted/);
+    assert.match(page, /1 records change to what the file says/);
+    assert.match(page, new RegExp(`name="expect" value="${d.dataHash}"`));
+    assert.match(page, /Data received from forms goes into the file too/);
     assert.match(page, /name="use" value="file"/);
     assert.match(page, /name="use" value="data"/);
 
@@ -357,7 +662,8 @@ test('#148 Studio: a disagreement shows on the entity screen; edits go to the da
     assert.strictEqual(r.status, 303);
     assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'HAND' }]);
 
-    r = await post('/_sys/studio/records/sync?project=s3&entity=list', { use: 'file', 'data-t-redirect': '/data/entity.html?project=s3&entity=list' });
+    d = await server.studioData.fetch('_sys/studio/sync.json?project=s3&entity=list');
+    r = await post('/_sys/studio/records/sync?project=s3&entity=list', { use: 'file', expect: d.dataHash, 'data-t-redirect': '/data/entity.html?project=s3&entity=list' });
     assert.strictEqual(r.status, 303);
     assert.strictEqual(loc(r), '/data/entity.html?project=s3&entity=list');
     assert.deepStrictEqual(values(await projectRows(dir, 'list')), ['HAND']);
@@ -397,5 +703,91 @@ test('#148 sync.json for an entity without a file', async () => {
     await setup();
     await addProject('s5');
     const d = await server.studioData.fetch('_sys/studio/sync.json?project=s5&entity=nothing');
-    assert.deepStrictEqual(d, { file: false, conflict: false, fileCount: 0, dataCount: 0, removed: 0 });
+    assert.deepStrictEqual(sync(d), { ...NO_FILE, dataCount: 0 });
+});
+
+test('#148 Studio screen: data with form changes (dataChanged), the Save to the file warning, and no write to the file', async () => {
+    await setup();
+    const dir = await addProject('s6');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const m = await db.openProject(dir);
+    await m.save('list', 'f1', { v: 'FROM-FORM' });
+    await m.close();
+    const before = fs.readFileSync(seedFile(dir, 'list'), 'utf8');
+    const r = await post('/_sys/studio/records/update?project=s6&entity=list&id=x', { v: 'A2', 'data-t-redirect': '/data/entity.html?project=s6&entity=list' });
+    assert.strictEqual(r.status, 303);
+    assert.strictEqual(loc(r), '/data/entity.html?project=s6&entity=list');
+    assert.strictEqual(fs.readFileSync(seedFile(dir, 'list'), 'utf8'), before);
+    const d = await server.studioData.fetch('_sys/studio/sync.json?project=s6&entity=list');
+    assert.strictEqual(d.dataChanged, true);
+    const page = await (await fetch(`${base}/data/entity.html?project=s6&entity=list`)).text();
+    assert.match(page, /The data has changes that are not in the file/);
+    assert.doesNotMatch(page, /The file and the data disagree/);
+    assert.doesNotMatch(page, /Kept in step with/);
+    assert.match(page, /Data received from forms goes into the file too/);
+    assert.match(page, new RegExp(`name="expect" value="${d.dataHash}"`));
+    assert.match(page, /1 records that are not in the file are deleted/);
+});
+
+test('#148 Studio screen: why a file is not written (duplicate ids, password field)', async () => {
+    await setup();
+    const dir = await addProject('s7', {
+        'users.html': '<form method="POST" action="/_sys/data/users.json"><input name="name"><input type="password" name="pass"></form>'
+    });
+    writeSeed(dir, 'list', [{ id: 'a', v: '1' }, { id: 'a', v: '2' }]);
+    writeSeed(dir, 'users', [{ id: 'u', name: 'N' }]);
+    let d = await server.studioData.fetch('_sys/studio/sync.json?project=s7&entity=list');
+    assert.match(d.unwritable, /same id/);
+    let page = await (await fetch(`${base}/data/entity.html?project=s7&entity=list`)).text();
+    assert.match(page, /some records in the file have the same id/);
+    assert.doesNotMatch(page, /Kept in step with/);
+    d = await server.studioData.fetch('_sys/studio/sync.json?project=s7&entity=users');
+    assert.match(d.unwritable, /password/);
+    page = await (await fetch(`${base}/data/entity.html?project=s7&entity=users`)).text();
+    assert.match(page, /passwords are never written to the file/);
+});
+
+test('#148 Studio: Use the file with a stale or missing expect changes nothing and goes back with a note', async () => {
+    await setup();
+    const dir = await addProject('s8');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    let m = await db.openProject(dir);
+    await m.save('list', 'f1', { v: 'FORM' });
+    await m.close();
+    const shownState = await server.studioData.fetch('_sys/studio/sync.json?project=s8&entity=list');
+    m = await db.openProject(dir);
+    await m.save('list', 'f2', { v: 'FORM2' });
+    await m.close();
+    for (const expect of [shownState.dataHash, undefined]) {
+        const fields = { use: 'file', 'data-t-redirect': '/data/entity.html?project=s8&entity=list' };
+        if (expect) fields.expect = expect;
+        const r = await post('/_sys/studio/records/sync?project=s8&entity=list', fields);
+        assert.strictEqual(r.status, 303);
+        const u = new URL(loc(r), base);
+        assert.strictEqual(u.pathname, '/data/entity.html');
+        assert.match(u.searchParams.get('error') || '', /data changed after this screen was shown/);
+        assert.deepStrictEqual(values(await projectRows(dir, 'list')), ['A', 'FORM', 'FORM2']);
+    }
+});
+
+test('#148 Studio: a file that cannot be written still saves the record and says why', async () => {
+    await setup();
+    const dir = await addProject('s9');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    await server.studioData.fetch('_sys/studio/sync.json?project=s9&entity=list');
+    const real = fs.renameSync;
+    fs.renameSync = () => { const e = new Error('EBUSY: resource busy or locked'); e.code = 'EBUSY'; throw e; };
+    let r;
+    try {
+        r = await post('/_sys/studio/records/update?project=s9&entity=list&id=x', { v: 'B', 'data-t-redirect': '/data/entity.html?project=s9&entity=list' });
+    } finally { fs.renameSync = real; }
+    assert.strictEqual(r.status, 303);
+    assert.match(new URL(loc(r), base).searchParams.get('error') || '', /could not be written/);
+    assert.deepStrictEqual(values(await projectRows(dir, 'list')), ['B']);
+    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'A' }]);
+    const page = await (await fetch(`${base}/data/entity.html?project=s9&entity=list`)).text();
+    assert.match(page, /The data has changes that are not in the file/);
+    r = await post('/_sys/studio/records/sync?project=s9&entity=list', { use: 'data' });
+    assert.strictEqual(r.status, 303);
+    assert.deepStrictEqual(readSeed(dir, 'list'), [{ id: 'x', v: 'B' }]);
 });

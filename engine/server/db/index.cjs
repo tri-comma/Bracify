@@ -55,26 +55,16 @@ class DbManager {
         }));
     }
 
-    async getAdapterForEntity(entity) {
-        const projectDB = this.projectDB;
-        if (!projectDB) throw new Error('DB not initialized');
-
-        // Security: Block invalid entity names
-        if (!/^[a-zA-Z0-9_-]+$/.test(entity)) {
-            throw new Error(`Invalid entity name: ${entity}`);
-        }
-
-        // Resolve route based on priority:
-        // 1. Exact match
-        // 2. Longest pattern match (wildcard *)
-        // 3. Definition order (priority)
-
+    // The route of an entity (null: the built-in database). Priority: 1. exact match, 2. longest pattern match
+    // (wildcard *), 3. definition order.
+    routeFor(entity) {
         let bestRoute = null;
         let maxPatternLength = -1;
 
         for (let i = 0; i < this.config.length; i++) {
             const route = this.config[i];
             const pattern = route.target_entity;
+            if (typeof pattern !== 'string') continue;
 
             if (pattern === entity) {
                 // Exact match - highest priority
@@ -95,11 +85,24 @@ class DbManager {
                 }
             }
         }
+        // A sqlite route with no storage of its own is the built-in database
+        if (bestRoute && bestRoute.engine === 'sqlite' && !bestRoute.option?.storage) return null;
+        return bestRoute;
+    }
 
-        const route = bestRoute;
+    async getAdapterForEntity(entity) {
+        const projectDB = this.projectDB;
+        if (!projectDB) throw new Error('DB not initialized');
 
-        // Default to projectDB if no route or if route is sqlite with no custom storage
-        if (!route || (route.engine === 'sqlite' && !route.option?.storage)) {
+        // Security: Block invalid entity names
+        if (!/^[a-zA-Z0-9_-]+$/.test(entity)) {
+            throw new Error(`Invalid entity name: ${entity}`);
+        }
+
+        const route = this.routeFor(entity);
+
+        // Default to projectDB if no route
+        if (!route) {
             return projectDB;
         }
 
@@ -141,11 +144,14 @@ class DbManager {
         const adapterOpts = { sqlite3: sqlite3Driver, projectPath };
         if (options && options.storage) adapterOpts.storage = options.storage;
         else if (options && options.dataDir) adapterOpts.storage = path.join(path.resolve(options.dataDir), 'data.db');
-        this.projectDB = new SQLiteAdapter(adapterOpts);
+        // The data files are synced only once the routes are known: a routed entity never imports its file (#148)
+        this.projectDB = new SQLiteAdapter({ ...adapterOpts, syncSeedsOnInit: false });
+        this.projectDB.seedFilter = (entity) => !this.routeFor(entity);
         await this.projectDB.init();
 
         // Load dynamic configuration
         await this.loadConfig();
+        await this.projectDB._syncAllSeeds();
     }
 
     async close() {
@@ -195,12 +201,26 @@ class DbManager {
 
     async writeSeedFile(entity) {
         const adapter = await this.getAdapterForEntity(entity);
-        return adapter === this.projectDB ? adapter.writeSeedFile(entity) : false;
+        return adapter === this.projectDB ? adapter.writeSeedFile(entity) : { written: false };
     }
 
-    async importSeedFile(entity) {
+    async importSeedFile(entity, expect) {
         const adapter = await this.getAdapterForEntity(entity);
-        return adapter === this.projectDB ? adapter.importSeedFile(entity) : false;
+        return adapter === this.projectDB ? adapter.importSeedFile(entity, expect) : false;
+    }
+
+    // Studio's edits: written to the data file too when it is in step (#148); { id, written, unwritable, raced, error }
+    async studioSave(entity, id, data, options) {
+        const adapter = await this.getAdapterForEntity(entity);
+        if (adapter === this.projectDB) return adapter.studioSave(entity, id, data, options);
+        return { id: await adapter.save(entity, id, data), written: false };
+    }
+
+    async studioRemove(entity, filters, options) {
+        const adapter = await this.getAdapterForEntity(entity);
+        if (adapter === this.projectDB) return adapter.studioRemove(entity, filters, options);
+        await adapter.remove(entity, filters);
+        return { written: false };
     }
 
     async get(name) {
