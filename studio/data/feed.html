@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Feed | Bracify Studio</title>
-    <link data-t-source="feed" href="_sys/studio/feed.json?project={?project}&entity={?entity}">
+    <link data-t-source="feed" href="_sys/studio/feed.json?project={?project}&url={?url}">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -18,7 +18,7 @@
             Entities</a>
 
         <span class="section-label">Feed</span>
-        <h1>{?entity}</h1>
+        <h1 data-t-if="feed">{feed.name}</h1>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
         <p data-t-if="!feed" style="color: var(--text-muted);">This is not a feed of the project.</p>
@@ -30,8 +30,8 @@
             <p data-t-if="feed.hasError" style="color: #ef4444; overflow-wrap: anywhere;">The last fetch failed: {feed.error}</p>
             <p style="font-size: 0.85rem; color: var(--text-muted);">Read-only: the items come from the feed. Pages show them with the
                 fields title, link, published, updated, summary, image and author.</p>
-            <form method="POST" action="/_sys/studio/feeds/refresh?project={?project}&entity={?entity}">
-                <input type="hidden" name="data-t-redirect" value="/data/feed.html?project={?project}&entity={?entity}">
+            <form method="POST" action="/_sys/studio/feeds/refresh?project={?project}&url={feed.urlParam}">
+                <input type="hidden" name="data-t-redirect" value="/data/feed.html?project={?project}&url={feed.urlParam}">
                 <button type="submit" class="btn-secondary">Refresh now</button>
             </form>
         </div>

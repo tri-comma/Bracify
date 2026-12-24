@@ -51,9 +51,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - External RSS / Atom feeds in `data-t-source` (#150): an `https://` feed URL gives a list of records with the same
   fields for every feed (`title`, `link`, `published`, `updated`, `summary`, `image`, `author`; YouTube and note
   included), with `_sort` / `_limit` and the other `_` conditions. The server and static builds fetch it (only URLs
-  written in the project's HTML, never internal addresses, 10 s / 5 MB / 3 redirects), cache it for "Feed cache
-  (minutes)" (30 by default) and fall back to the last content; the browser gets it from `/_sys/feeds.json`, local
-  mode shows an empty list. Studio lists feeds read-only with "Refresh now".
+  written in the project's HTML, never internal addresses, 10 s for the whole fetch / 5 MB / 3 redirects; only the
+  items directly under the feed), cache it for "Feed cache (minutes)" (30 by default) and fall back to the last
+  content (a feed never fetched is tried again every minute); the browser gets it from `/_sys/feeds.json`, local
+  mode shows an empty list. Studio lists feeds read-only, one row per feed URL, with "Refresh now".
 
 #### Fixes
 
@@ -113,8 +114,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - `data-t-source` で外部の RSS / Atom フィードを読めます（#150）。`https://` のフィードの URL を書くと、どのフィードでも同じ項目
   （`title`・`link`・`published`・`updated`・`summary`・`image`・`author`。YouTube・note を含む）のレコードの一覧になり、`_sort`・`_limit`
   などの `_` の条件も使えます。サーバーと静的なビルドが取得し（プロジェクトの HTML に書かれた URL だけ。内部のアドレスは取得しない。
-  10 秒・5 MB・転送 3 回まで）、「Feed cache (minutes)」（既定 30 分）の間キャッシュして、取得できないときは前回の内容を使います。
-  ブラウザは `/_sys/feeds.json` から受け取り、ローカルモードでは空の一覧です。Studio では読み取り専用で表示し、「Refresh now」で取り直せます。
+  転送を含めて全体で 10 秒・5 MB・転送 3 回まで。フィードの直下の項目だけを読む）、「Feed cache (minutes)」（既定 30 分）の間キャッシュして、
+  取得できないときは前回の内容を使います（一度も取得できていないフィードは 1 分ごとに取り直します）。ブラウザは `/_sys/feeds.json` から
+  受け取り、ローカルモードでは空の一覧です。Studio ではフィードの URL ごとに 1 行で読み取り専用で表示し、「Refresh now」で取り直せます。
 
 #### 修正
 

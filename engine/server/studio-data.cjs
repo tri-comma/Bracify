@@ -106,11 +106,13 @@ class StudioData {
         return this.feedsByPath.get(key);
     }
 
-    async describeFeed(id, name) {
-        if (typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) throw new UserError('Invalid feed name');
-        const feed = this.feedsFor(await this.resolveProjectPath(id)).describe(name);
+    // A feed is identified by its URL (the href without the `_` conditions); only a feed of the project's HTML is
+    // described (null otherwise). urlParam is the URL encoded for a query (links and forms of the Studio pages).
+    async describeFeed(id, url) {
+        if (typeof url !== 'string' || !url) throw new UserError('Invalid feed URL');
+        const feed = this.feedsFor(await this.resolveProjectPath(id)).describe(url);
         if (!feed) return null;
-        return { ...feed, count: feed.items.length, hasError: !!feed.error, fetched: !!feed.fetchedAt };
+        return { ...feed, urlParam: encodeURIComponent(feed.url), count: feed.items.length, hasError: !!feed.error, fetched: !!feed.fetchedAt };
     }
 
     checkEntity(entity) {
@@ -203,7 +205,7 @@ class StudioData {
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             if (kind === 'publish') return await this.publish.describe(q.project);
             if (kind === 'export') return await this.exporter.describe(q.project);
-            if (kind === 'feed') return await this.describeFeed(q.project, q.entity);
+            if (kind === 'feed') return await this.describeFeed(q.project, q.url);
             if (kind === 'protection') return await this.describeProtection(q.project);
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
@@ -213,12 +215,12 @@ class StudioData {
                         fieldCount: e.fields.length,
                         fileCount: e.files.length
                     }));
-                    // External feeds (#150): read-only rows
+                    // External feeds (#150): read-only rows, one per feed URL (a name shared with an entity or another
+                    // feed is still its own row)
                     const feeds = this.feedsFor(projectPath);
-                    for (const name of new Set(feeds.allowed().values())) {
-                        if (list.some(e => e.entity === name)) continue;
-                        const f = feeds.describe(name);
-                        list.push({ entity: name, isFeed: true, url: f.url, count: f.items.length, fieldCount: 8, fileCount: 0, fields: [], files: [] });
+                    for (const { name, url } of feeds.list()) {
+                        const f = feeds.describe(url);
+                        list.push({ entity: name, isFeed: true, url, urlParam: encodeURIComponent(url), count: f ? f.items.length : 0, fieldCount: 8, fileCount: 0, fields: [], files: [] });
                     }
                     return list;
                 }
@@ -396,10 +398,10 @@ class StudioData {
             if (!this.server.checkOrigin(req, res)) return;
             const q = req.query || {};
             try {
-                if (typeof q.entity !== 'string' || !/^[A-Za-z0-9_-]+$/.test(q.entity)) throw new UserError('Invalid feed name');
+                if (typeof q.url !== 'string' || !q.url) throw new UserError('Invalid feed URL');
                 const feeds = this.feedsFor(await this.resolveProjectPath(q.project));
-                const feed = feeds.describe(q.entity);
-                if (!feed) throw new UserError(`Not a feed: ${q.entity}`);
+                const feed = feeds.describe(q.url);
+                if (!feed) throw new UserError(`Not a feed of the project: ${q.url.slice(0, 200)}`);
                 const entry = await feeds.refresh(feed.url);
                 this.server.redirectBack(req, res, entry.error ? `Could not fetch the feed: ${entry.error}` : null);
             } catch (e) {

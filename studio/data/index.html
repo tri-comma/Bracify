@@ -41,7 +41,7 @@
                         <td>
                             <a data-t-if="!entities.isFeed" href="/data/entity.html?project={?project}&entity={entities.entity}"
                                 style="color: var(--accent); font-weight: 500;">{entities.entity}</a>
-                            <a data-t-if="entities.isFeed" href="/data/feed.html?project={?project}&entity={entities.entity}"
+                            <a data-t-if="entities.isFeed" href="/data/feed.html?project={?project}&url={entities.urlParam}"
                                 style="color: var(--accent); font-weight: 500;">{entities.entity}</a>
                             <span data-t-if="entities.isFeed" style="font-size: 0.8rem; color: var(--text-muted);">Feed</span>
                         </td>
