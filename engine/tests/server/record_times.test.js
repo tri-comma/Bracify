@@ -487,8 +487,8 @@ test('#122 Studio: registering and publishing save the time zone; the screens; e
             assert.deepStrictEqual(await source('records', '&_created_at:lte=2026-12-10'), []);
             const doc = docOf(await get('/data/entity.html?project=p&entity=n'));
             const table = Array.from(doc.querySelectorAll('table')).pop();
-            assert.deepStrictEqual(Array.from(table.querySelectorAll('thead th'), e => e.textContent), ['id', 'title', 'list', 'Created', 'Updated', '']);
-            const cells = Array.from(table.tBodies[0].rows, r => [1, 3, 4].map(i => r.cells[i].textContent)).sort(); // the order follows the id, which the server made
+            assert.deepStrictEqual(Array.from(table.querySelectorAll('thead th'), e => e.textContent), ['', 'id', 'title', 'list', 'Created', 'Updated']);
+            const cells = Array.from(table.tBodies[0].rows, r => [2, 4, 5].map(i => r.cells[i].textContent)).sort(); // the order follows the id, which the server made
             assert.deepStrictEqual(cells, [['A2', '', '2026/12/11 00:01'], ['NEW', '2026/12/11 00:00', '2026/12/11 00:00'], ['no id', '', '']]);
             assert.strictEqual(doc.querySelector('[name=_created_at]'), null);
             const pages = Object.values(scanner.scaffoldFiles(await source('schema'))).join('') + scanner.inboxFile(await source('schema'));

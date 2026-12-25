@@ -62,3 +62,7 @@ Every saved record gets the created and updated times (`_created_at` and `_updat
 ### Keyword search
 
 The [keyword search](./data-api.md#keyword-search-_q-_q_in) (`_q`) works with data in SQLite. For data in a database that does not support it, a source with `_q` gives no result and the reason is written to the server log (the condition is never ignored to return all records).
+
+### Export, import and backups
+
+From the Data screen of Studio, this data can only be [exported](./data-transfer.md#exporting-data). Imports, backups and restores cover only the data in the built-in SQLite (`_sys/data.db`). A backup does not contain the `config` table (the connection settings) either: a restore keeps the current connection settings.

@@ -6,8 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Entity | Bracify Studio</title>
     <link data-t-source="schema" href="_sys/studio/schema.json?project={?project}&entity={?entity}">
-    <link data-t-source="records" href="_sys/studio/records.json?project={?project}&entity={?entity}">
+    <link data-t-source="browse" href="_sys/studio/browse.json?project={?project}&entity={?entity}&q={?q}&sort={?sort}&order={?order}&page={?page}">
     <link data-t-source="sync" href="_sys/studio/sync.json?project={?project}&entity={?entity}">
+    <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -26,7 +27,9 @@
         <p data-t-if="_sys.query.scaffolded !_sys.query.error" style="color: #22c55e;">Scaffold created for {?scaffolded}.</p>
         <p data-t-if="_sys.query.inbox !_sys.query.error" style="color: #22c55e;">Inbox page created: {?entity}/inbox.html</p>
 
-        <div class="card" data-t-if="sync.conflict" style="margin-bottom: 2rem; border-color: #f59e0b;">
+        <div class="stack" data-t-include="_parts/data-file.html"></div>
+
+        <div class="card" data-t-if="sync.conflict !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
             <span class="section-label">Data file</span>
             <p style="color: #f59e0b;">The file and the data disagree.</p>
             <p style="font-size: 0.9rem; color: var(--text-muted);">
@@ -53,8 +56,13 @@
                 {sync.replaced} records change to what the file says.
             </p>
             <p data-t-if="sync.password" style="font-size: 0.85rem; color: #f59e0b;">
-                Passwords that are not in the file are removed from the data too, and cannot be brought back. To change the data
-                and keep them, use "Edit" below or a form on a page of the project.
+                Passwords that are not in the file are removed from the data too. A backup is made just before ("Before using the
+                file" under <a href="/data/backups.html?project={?project}" style="text-decoration: underline;">Backups</a>). To change
+                the data and keep them, use "Edit" below or a form on a page of the project.
+            </p>
+            <p data-t-if="!sync.password" style="font-size: 0.85rem; color: var(--text-muted);">
+                A backup is made just before "Use the file" ("Before using the file" under
+                <a href="/data/backups.html?project={?project}" style="text-decoration: underline;">Backups</a>).
             </p>
             <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
                 "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
@@ -62,7 +70,7 @@
             </p>
         </div>
 
-        <div class="card" data-t-if="sync.dataChanged" style="margin-bottom: 2rem; border-color: #f59e0b;">
+        <div class="card" data-t-if="sync.dataChanged !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
             <span class="section-label">Data file</span>
             <p style="color: #f59e0b;">The data has changes that are not in the file.</p>
             <p style="font-size: 0.9rem; color: var(--text-muted);">
@@ -91,8 +99,13 @@
                 {sync.replaced} records change to what the file says.
             </p>
             <p data-t-if="sync.password" style="font-size: 0.85rem; color: #f59e0b;">
-                Passwords that are not in the file are removed from the data too, and cannot be brought back. To change the data
-                and keep them, use "Edit" below or a form on a page of the project.
+                Passwords that are not in the file are removed from the data too. A backup is made just before ("Before using the
+                file" under <a href="/data/backups.html?project={?project}" style="text-decoration: underline;">Backups</a>). To change
+                the data and keep them, use "Edit" below or a form on a page of the project.
+            </p>
+            <p data-t-if="!sync.password" style="font-size: 0.85rem; color: var(--text-muted);">
+                A backup is made just before "Use the file" ("Before using the file" under
+                <a href="/data/backups.html?project={?project}" style="text-decoration: underline;">Backups</a>).
             </p>
             <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
                 "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
@@ -100,7 +113,7 @@
             </p>
         </div>
 
-        <div class="card" data-t-if="sync.file !sync.conflict !sync.dataChanged" style="margin-bottom: 2rem;">
+        <div class="card" data-t-if="sync.file !sync.conflict !sync.dataChanged !datafile.isDamaged" style="margin-bottom: 2rem;">
             <span class="section-label">Data file</span>
             <p data-t-if="!sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">
                 Kept in step with <code>_sys/data/{?entity}.json</code>: edits here are saved to the file too, and edits to the
@@ -111,7 +124,25 @@
             </p>
         </div>
 
-        <div class="card" style="margin-bottom: 2rem;">
+        <div class="card" data-t-if="browse" style="margin-bottom: 2rem;">
+            <span class="section-label">Export and import</span>
+            <p class="hint">CSV opens in Excel and Google Sheets. All records are exported, without passwords; check the file for personal data before you give it to somebody.</p>
+            <form method="POST" action="/_sys/studio/transfer/export?project={?project}&entity={?entity}" class="actions">
+                <button type="submit" name="format" value="csv" class="btn-secondary">Export CSV</button>
+                <button type="submit" name="format" value="json" class="btn-secondary">Export JSON</button>
+            </form>
+            <form data-t-if="browse.canImport !datafile.isDamaged" method="POST" enctype="multipart/form-data" action="/_sys/studio/transfer/import?project={?project}&entity={?entity}">
+                <div class="form-group">
+                    <label for="import-file">A CSV or JSON file to import</label>
+                    <input id="import-file" type="file" name="file" accept=".csv,.tsv,.txt,.json" required>
+                    <p class="hint">Nothing changes yet: the next screen shows what the import would do.</p>
+                </div>
+                <button type="submit" class="btn-secondary">Check the file</button>
+            </form>
+            <p data-t-if="browse.isExternal" class="hint">This data is in an external database, so it can only be exported here.</p>
+        </div>
+
+        <div class="card" data-t-if="!datafile.cannotOpen" style="margin-bottom: 2rem;">
             <span class="section-label">Pages</span>
             <p style="font-size: 0.85rem; color: var(--text-muted);">
                 Create pages for this entity in the project. An existing file is never overwritten.
@@ -131,7 +162,7 @@
             </div>
         </div>
 
-        <div class="card" style="margin-bottom: 2rem;">
+        <div class="card" data-t-if="!datafile.cannotOpen" style="margin-bottom: 2rem;">
             <span class="section-label">Schema</span>
             <table class="data-table">
                 <thead>
@@ -161,60 +192,81 @@
             </table>
         </div>
 
-        <div class="card" style="margin-bottom: 2rem;">
+        <div class="card" data-t-if="!datafile.cannotOpen" style="margin-bottom: 2rem;">
             <span class="section-label">Records</span>
-            <table class="data-table">
+            <form data-t-if="browse" method="GET" action="/data/entity.html" class="search">
+                <input type="hidden" name="project" value="{?project}">
+                <input type="hidden" name="entity" value="{?entity}">
+                <input type="hidden" name="sort" value="{browse.sort}">
+                <input type="hidden" name="order" value="{browse.order}">
+                <input type="search" name="q" value="{browse.q}" maxlength="200" aria-label="Search">
+                <button type="submit" class="btn-secondary">Search</button>
+                <a data-t-if="browse.hasSearch" href="{browse.clear}" class="hint">Show all</a>
+            </form>
+            <p data-t-if="browse.notice" class="message-warning">{browse.notice}</p>
+            <p data-t-if="browse.extraNotice !browse.isEmpty" class="hint">{browse.extraNotice}</p>
+            <p data-t-if="!browse datafile.isDamaged" class="message-error">These records cannot be read.</p>
+            <p data-t-if="!browse !datafile.isDamaged" class="message-error">The records could not be read. Try again.</p>
+        </div>
+
+        <div class="card" data-t-if="browse" style="margin-bottom: 2rem;">
+            <table class="data-table records" data-t-if="!browse.isEmpty">
                 <thead>
                     <tr>
-                        <th>id</th>
-                        <th data-t-list="schema.fields">{schema.fields.name}</th>
-                        <th>Created</th>
-                        <th>Updated</th>
                         <th></th>
+                        <th data-t-list="browse.columns"><a data-t-if="browse.columns.canSort" href="{browse.columns.href}">{browse.columns.label}<span>{browse.columns.mark}</span></a><span data-t-if="browse.columns.fixed">{browse.columns.label}</span></th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr data-t-list="records">
-                        <td>{records.id}</td>
-                        <td data-t-list="records.cells"><span data-t-if="records.cells.isNotFileLink">{records.cells.value}</span><a data-t-if="records.cells.isFileLink" href="{records.cells.fileUrl}">{records.cells.value}</a></td>
-                        <td>{records.createdText}</td>
-                        <td>{records.updatedText}</td>
+                    <tr data-t-list="browse.rows">
                         <td>
-                            <details>
+                            <details data-t-if="!datafile.isDamaged">
                                 <summary>Edit</summary>
                                 <form method="POST"
-                                    action="/_sys/studio/records/update?project={?project}&entity={?entity}&id={records.id}">
+                                    action="/_sys/studio/records/update?project={?project}&entity={?entity}&id={browse.rows.id}">
                                     <input type="hidden" name="data-t-redirect"
-                                        value="/data/entity.html?project={?project}&entity={?entity}">
-                                    <div class="form-group" data-t-list="records.cells">
-                                        <label>{records.cells.name}</label>
-                                        <select data-t-if="records.cells.isEnum" name="{records.cells.name}">
-                                            <option data-t-list="records.cells.options" data-t-if="records.cells.options.isSelected" value="{records.cells.options.value}" selected>{records.cells.options.value}</option>
-                                            <option data-t-list="records.cells.options" data-t-if="!records.cells.options.isSelected" value="{records.cells.options.value}">{records.cells.options.value}</option>
+                                        value="{browse.self}">
+                                    <div class="form-group" data-t-list="browse.rows.cells">
+                                        <label>{browse.rows.cells.name}</label>
+                                        <select data-t-if="browse.rows.cells.isEnum" name="{browse.rows.cells.name}">
+                                            <option data-t-list="browse.rows.cells.options" data-t-if="browse.rows.cells.options.isSelected" value="{browse.rows.cells.options.value}" selected>{browse.rows.cells.options.value}</option>
+                                            <option data-t-list="browse.rows.cells.options" data-t-if="!browse.rows.cells.options.isSelected" value="{browse.rows.cells.options.value}">{browse.rows.cells.options.value}</option>
                                         </select>
-                                        <input data-t-if="records.cells.isChecked" type="checkbox" name="{records.cells.name}" checked>
-                                        <input data-t-if="records.cells.isUnchecked" type="checkbox" name="{records.cells.name}">
-                                        <textarea data-t-if="records.cells.isTextarea" name="{records.cells.name}">{records.cells.value}</textarea>
-                                        <p data-t-if="records.cells.isFixed" style="font-size: 0.85rem; color: var(--text-muted);">{records.cells.value}<br>A list or a group of values cannot be edited here. Saving keeps it as it is. Edit it with a form on a page of the project.</p>
-                                        <input data-t-if="records.cells.isPlain" type="{records.cells.inputType}" name="{records.cells.name}" value="{records.cells.value}">
+                                        <input data-t-if="browse.rows.cells.isChecked" type="checkbox" name="{browse.rows.cells.name}" checked>
+                                        <input data-t-if="browse.rows.cells.isUnchecked" type="checkbox" name="{browse.rows.cells.name}">
+                                        <textarea data-t-if="browse.rows.cells.isTextarea" name="{browse.rows.cells.name}">{browse.rows.cells.value}</textarea>
+                                        <p data-t-if="browse.rows.cells.isFixed" style="font-size: 0.85rem; color: var(--text-muted);">{browse.rows.cells.value}<br>A list or a group of values cannot be edited here. Saving keeps it as it is. Edit it with a form on a page of the project.</p>
+                                        <input data-t-if="browse.rows.cells.isPlain" type="{browse.rows.cells.inputType}" name="{browse.rows.cells.name}" value="{browse.rows.cells.value}">
                                     </div>
+                                    <p data-t-if="browse.notEditable" class="hint">{browse.notEditable}</p>
                                     <button type="submit" class="btn-primary">Save</button>
                                 </form>
                             </details>
-                            <form method="POST"
-                                action="/_sys/studio/records/delete?project={?project}&entity={?entity}&id={records.id}">
+                            <form data-t-if="!datafile.isDamaged" method="POST"
+                                action="/_sys/studio/records/delete?project={?project}&entity={?entity}&id={browse.rows.id}">
                                 <input type="hidden" name="data-t-redirect"
-                                    value="/data/entity.html?project={?project}&entity={?entity}">
+                                    value="{browse.self}">
                                 <button type="submit" class="btn-secondary">Delete</button>
                             </form>
                         </td>
+                        <td>{browse.rows.id}</td>
+                        <td data-t-list="browse.rows.cells"><span data-t-if="browse.rows.cells.isNotFileLink">{browse.rows.cells.value}</span><a data-t-if="browse.rows.cells.isFileLink" href="{browse.rows.cells.fileUrl}">{browse.rows.cells.value}</a></td>
+                        <td data-t-list="browse.rows.extras"><span data-t-if="browse.rows.extras.isNotFileLink">{browse.rows.extras.value}</span><a data-t-if="browse.rows.extras.isFileLink" href="{browse.rows.extras.fileUrl}">{browse.rows.extras.value}</a></td>
+                        <td>{browse.rows.createdText}</td>
+                        <td>{browse.rows.updatedText}</td>
                     </tr>
                 </tbody>
             </table>
-            <p data-t-if="!records" style="color: var(--text-muted);">No records.</p>
+            <p data-t-if="browse.isEmpty !browse.hasSearch" class="hint">No records.</p>
+            <p data-t-if="browse.isEmpty browse.hasSearch" class="hint">No records with these words.</p>
+        </div>
+        <div class="actions" style="margin-bottom: 2rem;" data-t-if="browse.range">
+            <span class="hint">{browse.range}</span>
+            <a data-t-if="browse.previous" href="{browse.previous}" class="btn-secondary">Previous</a>
+            <a data-t-if="browse.next" href="{browse.next}" class="btn-secondary">Next</a>
         </div>
 
-        <div class="card">
+        <div class="card" data-t-if="!datafile.cannotOpen !datafile.isDamaged">
             <span class="section-label">Create Record</span>
             <form method="POST" action="/_sys/studio/records?project={?project}&entity={?entity}">
                 <input type="hidden" name="data-t-redirect"

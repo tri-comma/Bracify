@@ -175,7 +175,7 @@ test('an entity with a password field is never written to its data file, whateve
     for (const [what, files, secret] of SHAPES) await writes(what, files, secret, ({ notes, save, error, saved, wrote }) => {
         assert.deepStrictEqual([save, wrote, saved.includes('SEC')], [false, false, false], what);
         assert.match(error, /t has a password field, so it is never written to _sys\/data\/t\.json\. Change the data with "Edit"/, what);
-        assert.match(notes, /Passwords that are not in the file are removed from the data too, and cannot be brought back\./, what);
+        assert.match(notes, /Passwords that are not in the file are removed from the data too\. A backup is made just before \("Before using the file" under Backups\)\./, what);
     });
     await writes('no password field', { 'a.html': write(NAME) }, { memo: 'SEC' }, ({ save, error, saved, wrote }) => {
         assert.deepStrictEqual([save, error, saved.includes('SEC'), wrote], [true, null, true, true]);

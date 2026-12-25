@@ -20,3 +20,4 @@ Bracify のリファレンスです。日本語版が原本で、英語版は [d
 - [管理者ログインと書き込みの保護](./auth.md): 管理者パスワード、ログイン・ログアウト、誰でも送れるフォーム（`data-t-access`）、ページの保護、`{_sys.user.role}`
 - [受信一覧と通知](./notify.md): フォームの送信を受け取る受信一覧、メール通知と自動返信（`data-t-notify`・`data-t-autoreply`）、Webhook
 - [ファイルのアップロード](./files.md): `<input type="file">` で画像や書類を保存する、ファイルの検証・配信・見られる人
+- [データの書き出し・取り込み・バックアップ](./data-transfer.md): Studio でデータを CSV・JSON に書き出す、Excel などの表を取り込む、バックアップを作って戻す、レコードの検索

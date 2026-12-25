@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restore | Bracify Studio</title>
+    <link data-t-source="restore" href="_sys/studio/restore.json?project={?project}&backup={?backup}">
+    <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="../bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content" class="stack">
+        <a href="/data/backups.html?project={?project}" class="back">&larr; Back to Backups</a>
+
+        <span class="section-label">Restore</span>
+        <h1 data-t-if="restore.found">{restore.createdText}</h1>
+        <p data-t-if="restore.found" class="hint">{restore.label}</p>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+        <div class="stack" data-t-include="_parts/data-file.html"></div>
+        <p data-t-if="!restore !datafile.cannotOpen !datafile.isDamaged !_sys.query.error" class="message-error">The backup or the data could not be read. Go back and try again.</p>
+        <p data-t-if="restore !restore.found" class="message-warning">This backup is not in the list any more.</p>
+        <p data-t-if="restore.damaged" class="message-error">Damaged: this backup cannot be restored, because its file is broken or its content is not right.</p>
+        <p data-t-if="restore.isSame" class="message-ok">The data is the same as in this backup, so there is nothing to restore.</p>
+
+        <form data-t-if="restore.canRestore !datafile.isDamaged" method="POST" action="/_sys/studio/backups/restore?project={?project}" class="stack">
+            <input type="hidden" name="backup" value="{restore.name}">
+            <input type="hidden" name="expect" value="{restore.expect}">
+            <div class="card">
+                <p>Choose the kinds of data to put back. They become what they were when the backup was made: <strong>what was added or changed since then is lost.</strong></p>
+                <table class="data-table">
+                    <thead>
+                        <tr><th>Data</th><th>Records now</th><th>After</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr data-t-list="restore.rows">
+                            <td>
+                                <label class="check">
+                                    <input data-t-if="restore.rows.isChecked" type="checkbox" name="entity" value="{restore.rows.entity}" checked>
+                                    <input data-t-if="restore.rows.isUnchecked" type="checkbox" name="entity" value="{restore.rows.entity}">
+                                    <span>{restore.rows.entity}</span>
+                                </label>
+                                <span data-t-if="restore.rows.isExternal" class="hint">In an external database now: not restored</span>
+                                <span data-t-if="restore.rows.isSame" class="hint">The same</span>
+                                <span data-t-if="restore.rows.onlyNow" class="hint">Not in the backup. </span>
+                                <span data-t-if="restore.rows.lost" class="message-warning">{restore.rows.lostText}</span>
+                            </td>
+                            <td><span data-t-if="!restore.rows.isExternal">{restore.rows.now}</span></td>
+                            <td><span data-t-if="!restore.rows.isExternal">{restore.rows.after}</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="card">
+                <p data-t-if="restore.missingFiles" class="message-warning">{restore.missingFilesText}</p>
+                <p class="hint">A backup of the data as it is now is made first ("Before a restore"). The data files (<code>_sys/data/*.json</code>) are not changed.</p>
+                <div class="actions">
+                    <button type="submit" class="btn-primary">Restore</button>
+                    <a href="/data/backups.html?project={?project}" class="btn-secondary">Cancel</a>
+                </div>
+            </div>
+        </form>
+    </div>
+
+</body>
+
+</html>

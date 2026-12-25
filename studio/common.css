@@ -341,3 +341,88 @@ button.btn-secondary {
     color: var(--text-muted);
     font-weight: 500;
 }
+
+.data-table th a {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+/* The records: the column of the buttons comes first, so that it is seen without scrolling, however many fields there are */
+.records td:not(:first-child) {
+    min-width: 6rem;
+    max-width: 20rem;
+    overflow-wrap: anywhere;
+}
+
+.records td:first-child {
+    min-width: 7rem;
+}
+
+.records td:first-child .btn-secondary {
+    padding: 0.4rem 0.9rem;
+}
+
+.records details[open] {
+    min-width: 16rem;
+}
+
+.wrap {
+    overflow-wrap: anywhere;
+}
+
+.data-table .wrap {
+    min-width: 6rem;
+}
+
+/* A box to check with its text beside it */
+.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: inherit;
+}
+
+.check input {
+    width: auto;
+}
+
+.check input:focus-visible {
+    outline: 3px solid var(--text-main);
+    outline-offset: 2px;
+}
+
+/* The columns of a file to import: on a narrow screen, the choice goes below the name of its column */
+@media (max-width: 40rem) {
+    .mapping thead {
+        display: none;
+    }
+
+    .mapping tr,
+    .mapping td {
+        display: block;
+    }
+
+    .mapping tr {
+        border-bottom: 1px solid var(--card-border);
+    }
+
+    .mapping td {
+        padding: 0.4rem 0;
+        border: 0;
+    }
+}
+
+/* Search of the Data Manager */
+.search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.search input {
+    flex: 1 1 12rem;
+    width: auto;
+    min-width: 0;
+}

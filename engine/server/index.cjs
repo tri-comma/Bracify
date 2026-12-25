@@ -23,6 +23,7 @@ const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
 const { isPublicPath, locate, readInclude } = require('./public-path.cjs');
 const { secretNames, normalName } = require('./secret-names.cjs');
+const { logUrl } = require('./log-text.cjs');
 const qs = require('qs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
@@ -303,6 +304,11 @@ class EngineServer {
         res.send(entry.src);
     }
 
+    // Studio's Data screens have what was searched for in their address (#131)
+    urlForLog(req) {
+        return this.manageProjects ? logUrl(req.url) : req.url;
+    }
+
     // Reads an include file confined to the project (no traversal, no _sys, no symlink escape).
     // Returns '' (empty include) for rejected paths, null when the file does not exist.
     resolveInclude(includePath, folder) {
@@ -344,7 +350,7 @@ class EngineServer {
 
         // Logger middleware
         this.app.use((req, res, next) => {
-            if (this.logger) this.logger(`[Engine] ${req.method} ${req.url}`);
+            if (this.logger) this.logger(`[Engine] ${req.method} ${this.urlForLog(req)}`);
             next();
         });
 
@@ -406,7 +412,7 @@ class EngineServer {
         this.app.use((req, res, next) => {
             // (.well-known is a public folder: what starts with "_" in it is answered as a file that is not there, see isPublicPath)
             if (req.method === 'GET' && !req.path.startsWith('/.well-known/') && req.path.split('/').some(p => p.startsWith('_'))) {
-                this.logger(`[Security] Blocked direct GET access to system resource: ${req.url}`);
+                this.logger(`[Security] Blocked direct GET access to system resource: ${this.urlForLog(req)}`);
                 return res.status(403).send('Access Denied');
             }
             next();
@@ -1017,7 +1023,7 @@ class EngineServer {
             const loc = this.locateProjectFile(reqPath);
             if (!loc) return next();
             if (loc.segments.some(seg => seg.startsWith('_'))) {
-                this.logger(`[Security] Blocked link to system resource: ${req.url}`);
+                this.logger(`[Security] Blocked link to system resource: ${this.urlForLog(req)}`);
                 return next();
             }
             if (!isPublicPath(loc.segments)) return next(); // the answer of a file that is not there
@@ -1093,7 +1099,7 @@ class EngineServer {
 
                     // Prepare full data context for SSR
                     const data = { _sys: _sysData };
-                    this.logger(`[Bracify] SSR Start: ${req.url}`);
+                    this.logger(`[Bracify] SSR Start: ${this.urlForLog(req)}`);
 
                     const sources = [], failedEntities = new Set();
                     const { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities, protectedPage });
@@ -1111,15 +1117,15 @@ class EngineServer {
                     // Judged last (#127): a visitor who is not logged in never learns whether a protected page has its data
                     const judged = await ssrData.judgeRequired(sources, { db, failedEntities, warned: this.feedWarned, logger: this.logger });
                     if (judged.result === 'missing') {
-                        this.logger(`[Bracify] 404: ${req.url} - no data for "${judged.name}" (data-t-required)`);
+                        this.logger(`[Bracify] 404: ${this.urlForLog(req)} - no data for "${judged.name}" (data-t-required)`);
                         return await this.notFound(req, res, { page: true });
                     }
                     if (judged.result === 'failed') {
-                        this.logger(`[Bracify] 500: ${req.url} - "${judged.name}" could not be read`);
+                        this.logger(`[Bracify] 500: ${this.urlForLog(req)} - "${judged.name}" could not be read`);
                         return await this.serverError(req, res, { page: true });
                     }
 
-                    this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
+                    this.logger(`[Bracify] SSR Done: ${this.urlForLog(req)} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
                     if (hasProtectedForm) res.set('Cache-Control', 'no-cache');
                     if (flashEntry || confirmView) res.set('Cache-Control', 'no-store');
