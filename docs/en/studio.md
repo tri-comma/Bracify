@@ -8,7 +8,7 @@ Studio is a desktop app (built on Electron), and its screens are made with `Brac
 ## 1. Starting and quitting
 
 - **Start**: When you start Studio, the list of your projects (Projects) appears in the Studio window. There is nothing else to start and no port to choose.
-- **Starting it twice**: No second window opens. The window that is already open comes to the front.
+- **Starting it twice**: No second window opens. The window that is already open comes to the front. If Studio is just quitting, it opens again after it has quit.
 - **Quit**: Closing the window ends Studio and stops every running preview. While a publish or an export is in progress, Studio asks before it quits.
 - **When it cannot start**: Studio shows the reason, with "Try again", "Show log" and "Quit".
 - **Outside links**: Pages outside Studio, such as previews, published sites and the documentation, open in your usual browser.
@@ -18,7 +18,7 @@ Studio is a desktop app (built on Electron), and its screens are made with `Brac
 
 The project list is stored in `.bracify/studio/data.db` in your home folder. It is not stored in Studio's own app folder, so the list stays when you replace Studio with a new version.
 
-The list of an earlier version, and the folders you opened in the Launcher, are brought over automatically the first time you start the new version. The original files are not changed. If they cannot be brought over, Studio tells you at startup, and you can try again or start without them. If you start without them, Studio tries again the next time it starts (it tells you only the first time). Folders that were not found because they are on an external disk are also brought over once you connect the disk and start Studio.
+The list of an earlier version, and the folders you opened in the Launcher, are brought over automatically the first time you start the new version. The original files are not changed. If they cannot be brought over, Studio tells you at startup, and you can try again or start without them. If you start without them, Studio tries again the next time it starts (it tells you only the first time). Folders that were not found because they are on an external disk are also brought over once you connect the disk and start Studio. Damaged records are skipped and written to the log, and your home folder or a whole disk in the history is not brought over.
 
 If the list file is damaged and cannot be opened, you can choose "Start with a new list" at startup. The damaged file is renamed and kept, and Studio brings over the list of the earlier version again. Open the projects you added after that with "Open project". A project opened again this way has no record of where it was published, so the next publish creates it on the server as a new site. The earlier site stays on the server, and the data collected there does not move to the new site. A domain used by the earlier site also stays with it: publishing with the same domain ends with an error, and the domain keeps showing the earlier site.
 
