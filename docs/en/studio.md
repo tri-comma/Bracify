@@ -19,7 +19,7 @@ An integrated management screen that consolidates all operations.
 - **Project Control**:
   - **Open Project**: Opens a folder selection dialog via the system API to load projects.
   - **Start/Stop Server**: Specifies a port number to start the preview server for the target project.
-  - **Concurrent multi-project execution**: Each project runs as an independent child process (`node engine/start.cjs <path> <port> --dev`, in development mode, so HTML changes apply automatically), so several can run at the same time.
+  - **Concurrent multi-project execution**: Each project runs as an independent child process (`node engine/start.cjs <path> <port> --dev`, in development mode, so [the preview updates by itself](#3-automatic-preview-updates) when you save), so several can run at the same time.
     - Start/stop uses plain `<form method="POST">` (SSR), no JavaScript required.
       - `POST /_sys/server/start` (field: `id` = project ID)
       - `POST /_sys/server/stop` (field: `id`)
@@ -79,3 +79,38 @@ An integrated management screen that consolidates all operations.
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
 - **API Monitor**:
   - Check communication logs.
+
+## 3. Automatic preview updates
+
+Keep a preview started from Studio open in your browser, and it shows your changes as soon as you save. You do not need to reload the page (F5), and there is nothing to set up.
+
+The preview updates when you change:
+
+- Pages (HTML) and parts (`_parts/`)
+- CSS, JavaScript and images
+- Data files (`_sys/data/*.json`)
+- Data in Studio's data screens (create, update, delete)
+
+How it works:
+
+- **When only CSS changes**: the look changes without loading the page again, so what you have typed stays. Pages that read CSS of the site with `@import`, and pages that show a page of the site in an `<iframe>`, are loaded again.
+- **While you are filling in a form**: the page is not loaded again by itself, so your input is not lost. "Files have changed." appears at the bottom right; press "Update" when you are ready. Updating clears what you have typed. The same happens on a screen that shows input errors.
+- **When you save several times in a row**: the page updates once.
+- **Several tabs**: each open tab updates. A tab in the background updates when you go back to it.
+- **When you stop the preview and start it again**: open pages update once when they reconnect.
+
+None of this is included in published sites or exported files.
+
+### When it does not update by itself
+
+Reload the page yourself in these cases:
+
+- **Data sent from a form in the preview**: it appears on the screen after sending, but other tabs do not update.
+- **When there is data received from forms and the like**: editing and saving the data file of the same data (`_sys/data/*.json`) may not change what is shown. Choose in Studio which data to use ([data files](./data-api.md#data-files-_sysdatajson)).
+- **When you move or rename a whole folder**: changes to the files in it may not be noticed.
+- **When you open the preview by anything other than `localhost` or an IP address**: for safety, a preview opened by a name such as `http://my-pc:3000/` does not update by itself. To check on a phone, open it by IP address, such as `http://192.168.1.10:3000/`.
+- **When the page has a strict CSP (limits on what it may load)**: a page that does not allow scripts and connections of its own site does not update by itself.
+- **Data in an external database**: changing it in Studio does not update the preview.
+- **When you open the files directly from the folder (`file://`)**: pages do not update by themselves in [local development mode](./local-mode.md#updates-when-you-save).
+
+Loading the page again resets things you had open on it, such as menus and dialogs.

@@ -25,6 +25,10 @@ The selected folder handle is stored in the browser's IndexedDB and restored aut
 
 None of this UI is included in SSR (server) output.
 
+### Updates when you save
+
+In local mode, open pages do not update by themselves when you save a file, because browsers do not yet have a reliable way to notice that a file in the folder has changed. Reload the page, or open it in the [Studio preview](./studio.md#3-automatic-preview-updates).
+
 ### Page Transitions and SPA Routing
 
 As described in [Page Transitions and SPA Routing (Unified SPA)](project-structure.md#3-page-transitions-and-spa-routing-unified-spa), all transitions in CSR mode are handled as SPA. This solves the major challenge of losing folder access permissions upon reload in a `file://` environment.
