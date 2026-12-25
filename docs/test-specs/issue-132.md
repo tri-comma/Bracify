@@ -667,7 +667,7 @@ const ch2 = (s) => () => write(s.dir, 'o.html', 'x' + Math.random());
 async function docs() {
   const slug = (f) => new Set(fs.readFileSync(f, 'utf8').replace(/^```[^]*?^```/gm, '').split('\n').map((l) => /^#+\s+(.*)/.exec(l)).filter(Boolean).map((m) => m[1].trim().replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase().replace(/[^\p{L}\p{N}\p{M}\p{Pc} -]/gu, '').replace(/ /g, '-')));
   for (const l of ['ja', 'en']) {
-    const D = `${R}/docs/${l}/`, bad = []; let c = 0; for (const f of fs.readdirSync(D)) for (const m of fs.readFileSync(D + f, 'utf8').matchAll(/\]\((?!https?:|mailto:)([^)\s]+)\)/g)) { const [a, h] = m[1].split('#'), q = a ? path.resolve(D, a) : D + f; c++; if (!fs.existsSync(q) || h && q.endsWith('.md') && !slug(q).has(decodeURIComponent(h)) && !/-\d+$/.test(h)) bad.push(f + ' ' + m[1]); }
+    const D = `${R}/docs/${l}/`, bad = []; let c = 0; for (const f of fs.readdirSync(D)) for (const m of fs.readFileSync(D + f, 'utf8').replace(/^```[^]*?^```/gm, '').replace(/`[^`\n]*`/g, '').matchAll(/\]\((?!https?:|mailto:)([^)\s]+)\)/g)) { const [a, h] = m[1].split('#'), q = a ? path.resolve(D, a) : D + f; c++; if (!fs.existsSync(q) || h && q.endsWith('.md') && !slug(q).has(decodeURIComponent(h)) && !/-\d+$/.test(h)) bad.push(f + ' ' + m[1]); }
       ok('U-01', c > 50 && !bad.length, bad, `docs/${l} のリンク ${c} 個`);
     const st = fs.readFileSync(D + 'studio.md', 'utf8'), sec = st.slice(st.search(l === 'ja' ? /^## 3\. プレビューの自動更新/m : /^## 3\. Automatic preview updates/m));
       ok('U-02', sec.length > 500 && sec.length < st.length && !/SSE|EventSource|data_version|live-reload/i.test(sec), sec.length, `docs/${l}/studio.md の 3 に、内部の言葉が無い`);
@@ -977,7 +977,7 @@ A-09〜A-11 は、同じファイルを続けて保存したとき、2 回目以
 
 | ID | 確かめること | 期待結果 |
 |---|---|---|
-| U-01 | `docs/ja`・`docs/en` の中のリンク | ファイルと見出しがある |
+| U-01 | `docs/ja`・`docs/en` の中のリンク（書き方の例のコードは除く） | ファイルと見出しがある |
 | U-02 | `studio.md` の 3（日英） | 節があり、内部の言葉（SSE など）が無い |
 | U-03 | `deployment.md`・`project-structure.md`・`local-mode.md`・`security.md`（日英） | 3 へのリンクがある |
 | U-04 | `CHANGELOG.md` の Unreleased | 日本語と英語に #132 がある |
