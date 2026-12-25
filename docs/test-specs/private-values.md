@@ -2,7 +2,7 @@
 
 ## 1. 目的と対象
 
-「.」で始まるファイルがどの経路でも公開されないこと、パスワードの項目の値が、管理者だけが見られるページのほかに渡らないこと、更新フォームで保存済みのパスワードを失わないこと、ふつうのサイトの表示が変わらないことを確かめる。
+「.」で始まるファイルがどの経路でも公開されないこと、パスワードの項目の値が、管理者だけが見られるページのほかに渡らないこと、更新フォームと Studio で保存済みのパスワードを失わず、パスワードがデータのファイルに入らないこと、リリース案内の手順を行えること、ふつうのサイトの表示が変わらないことを確かめる。
 
 - 期待結果のもと: 合意済みの仕様と、この PR の `docs/ja/`・`CHANGELOG.md`。実装からは作っていない。
 - 対象外: 9 章に書いたもの。
@@ -11,33 +11,36 @@
 
 ### 2.1 環境と準備
 
-Node.js 20 以上、`npm install` 済み、bash、Playwright（Chromium。画面の項目だけで使う）。プロジェクトはリポジトリの外の一時フォルダに作り、ポートは空きを自動で選ぶ。
+Node.js 20 以上、`npm install` 済み、bash、Playwright（Chromium。`forms` と、画面の項目で使う。どのフォルダからでも読めるように、下の `NODE_PATH` を設定する）。プロジェクトはリポジトリの外の一時フォルダに作り、ポートは空きを自動で選ぶ。
 
 ```bash
 export R=/home/user/bracify-private-values      # 確かめる版
 export MD=$R/docs/test-specs/private-values.md
-export W=$(mktemp -d) BASE; BASE=$W/base; mkdir $BASE    # 変更前の版（61478ea）
-git -C $R archive 61478ea | tar x -C $BASE
+export W=$(mktemp -d) BASE; BASE=$W/base; mkdir $BASE    # 変更前の版（0c31a63）
+git -C $R archive 0c31a63 | tar x -C $BASE
 mkdir $BASE/node_modules && ln -s $R/node_modules/* $BASE/node_modules/ && rm $BASE/node_modules/@bracify    # 外のパッケージだけを共有する（消すのはリンク）
 mkdir $BASE/node_modules/@bracify && ln -s $BASE/{cli,engine,gui} $BASE/node_modules/@bracify/
 [ "$(readlink -f $BASE/node_modules/@bracify/engine)" = "$(readlink -f $BASE/engine)" ] && echo "変更前の版: OK"
 awk '/^```js pv.cjs$/{f=1;next} /^```$/{f=0} f' $MD > $W/pv.cjs; node --check $W/pv.cjs
+export NODE_PATH=$(npm root -g)      # Playwright を入れたフォルダ（npm install -g playwright のとき）。別の場所なら、その node_modules
+(cd / && node -e "require('playwright')") && echo "Playwright: OK"
 ```
 
-`変更前の版: OK` と出なければ、始めない（変更前の版の CLI が、今の版のエンジンを読む）。
+`変更前の版: OK` と `Playwright: OK` が出なければ、始めない（前者が出ないときは、変更前の版の CLI が今の版のエンジンを読んでいる。後者が出ないときは、`forms` が動かない）。
 
 ### 2.2 動かし方
 
-2.4 の `pv.cjs` は、3〜6 章の表の期待結果と実際の値を比べて `ok` / `NG` を出す。モードごとにフォルダとポートが分かれていて、同時に動かせる（全体で 1 分以内）。サーバーは自分で起動して自分で止める。
+2.4 の `pv.cjs` は、3〜6 章の表の期待結果と実際の値を比べて `ok` / `NG` を出す。モードごとにフォルダとポートが分かれていて、同時に動かせる（1 つのモードは 1 分以内。込み合う計算機では、`run` を 2 回に分ける）。サーバーは自分で起動して自分で止める。
 
 ```bash
 run() { for m in "$@"; do timeout 240 node $W/pv.cjs $m > $W/$m.log 2>&1 & done; wait; for m in "$@"; do grep -A2 -E '^NG|^ERR| (OK|NG)$' $W/$m.log || echo "ERR $m"; done; }
 run files pages route studio update limit notify error compat
+run lists forms editor changelog
 E=$BASE node $W/pv.cjs pages K-     # 4.3 が、変更前の版でも OK になること
 rm -rf "${W:?}"                      # すべて終わってから
 ```
 
-- 合格: どのモードも、最後の行が `files: 140 / 140 OK` のように `OK` になり、`NG` と `ERR` の行が無い。回数が `pv.cjs` の `COUNT` と違うときも NG になる。
+- 合格: どのモードも、最後の行が `files: 140 / 140 OK` のように `OK` になり、`NG` と `ERR` の行が無い。回数が `pv.cjs` の `COUNT` と違うときも NG になる（表の行を足したら、`COUNT` も直す）。
 - 1 項目だけ動かすときは、ID の先頭を付ける: `node $W/pv.cjs pages C-05`。`E=$BASE` を付けると、変更前の版に対して動く。
 - `node $W/pv.cjs keep` は、画面の項目（W）で使うサイトを本番・開発モードで、Studio も一緒に起動し、URL とフォルダを表示する（Ctrl+C で止まる。管理者のパスワードは `password-1234`）。
 - 回数の制限（`limit`）のほかでは、要求ごとに接続元のアドレスを変えて送る（`trustProxy` と `X-Forwarded-For`）。
@@ -119,7 +122,7 @@ const pw = (n, a = '') => `<input type="password" name="${n}"${a}>`, META = '<me
 
 // ---- 表
 const text = fs.readFileSync(MD, 'utf8'), ticks = (c) => [...c.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
-const rows = text.split('\n').map((l) => l.split('|').map((c) => c.trim())).filter((c) => /^[A-Z]-\d+$/.test(c[1])), table = (l) => rows.filter((c) => l.includes(c[1][0]));
+const rows = text.split('\n').map((l) => l.split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|'))).filter((c) => /^[A-Z]-\d+$/.test(c[1])), table = (l) => rows.filter((c) => l.includes(c[1][0]));
 const picked = (id) => !only.length || only.some((p) => id.startsWith(p));
 let ng = 0, n = 0;
 const ok = (id, got, want, what = '') => { if (!picked(id)) return; n++; const good = got === want; if (!good) ng++; say(`${good ? 'ok' : 'NG'} ${id} ${what}${good ? '' : `\n   実際 ${String(got).slice(0, 300)}\n   期待 ${want}`}`); };
@@ -149,13 +152,15 @@ const get = (s, p, o) => req(s, 'GET', p, o), uri = (p) => encodeURI(decodeURI(p
 const post = (s, p, body, o = {}) => req(s, 'POST', p, { 'Content-Type': 'application/x-www-form-urlencoded', Origin: s.url, ...o, body: typeof body === 'string' ? body : String(new URLSearchParams(body)) });
 const login = async (s, o) => ({ Cookie: (await post(s, '/_sys/auth/login', { password: 'password-1234' }, o)).cookie });
 const inputs = (f) => [...f.querySelectorAll('input'), ...(f.id ? f.ownerDocument.querySelectorAll(`input[form="${f.id}"]`) : [])].map((i) => [i.name, i.value]);
+// ブラウザーが送る欄と値（選んでいないチェック・使えない欄は無く、改行は CRLF）
+const sent = (f) => [...new f.ownerDocument.defaultView.FormData(f)].map(([k, x]) => [k, x.replace(/\r?\n/g, '\r\n')]);
 // 開いたページのフォームを、欄を変えて送る。change は「a=1&b=2&-c」（-c は欄を送らない）
 async function submit(s, url, change = '', o = {}) {
   const page = await get(s, url, o), f = dom(page.b).querySelector('form'); if (!f) return { ...page, s: 'フォームなし ' + page.s };
   let v = inputs(f); for (const c of change.split('&').filter(Boolean)) { if (c[0] === '-') { v = v.filter(([k]) => k !== c.slice(1)); continue; } const [k, x] = c.split('='); const i = v.findIndex((e) => e[0] === k); if (i < 0) v.push([k, x]); else v[i][1] = x; }
   const to = new URL(f.getAttribute('action'), s.url + '/'); return post(s, to.pathname + to.search, v, { ...o, Referer: s.url + url, Cookie: [o.Cookie, page.cookie].filter(Boolean).join('; ') });
 }
-const records = (d, e) => new Promise((done, fail) => { const db = new sqlite3.Database(d + '/_sys/data.db', sqlite3.OPEN_READONLY); db.all('SELECT value FROM data_records WHERE entity=? ORDER BY id', [e], (x, r) => { db.close(); if (x) fail(x); else done(r.map((v) => JSON.parse(v.value))); }); });
+const records = (d, e) => new Promise((done, fail) => { const db = new sqlite3.Database(d + '/_sys/data.db', sqlite3.OPEN_READONLY); db.all('SELECT id, value FROM data_records WHERE entity=? ORDER BY id', [e], (x, r) => { db.close(); if (x) fail(x); else done(r.map((v) => ({ ...JSON.parse(v.value), id: v.id }))); }); });
 const local = async (d, page, query, sel) => { const p = require(E + '/examples/tests/local-helpers.cjs').bootLocal({ root: d, page, query }); await p.ready(); const v = sel.map((q) => { const e = p.doc.querySelector(q); return e.value ?? e.textContent; }); p.cleanup(); return v; };
 const cli = (d, out, env = {}, pre = []) => { const r = spawnSync('node', [...pre, E + '/cli/index.js', d, out], { encoding: 'utf8', env: { ...process.env, ...env } }); return { code: r.status, log: r.stdout + r.stderr }; };
 // #o の文字。パスワードの値がソースにだけあれば印を付ける（open は、a の値を渡してよいページ）
@@ -334,14 +339,135 @@ async function compat(T) {
   await item('B-02', () => { const read = (o, f) => { try { const t = fs.readFileSync(`${o.d}-out/${f}`, 'utf8'); return /html$/.test(f) ? norm(t) : t; } catch { return null; } }, bad = v[0].out.concat(v[1].out).filter((f) => read(v[0], f) !== read(v[1], f)); return v[0].out.length ? `違い ${bad.length} ${bad}`.trim() : 'ファイルなし'; });
 }
 
+// ---- 一覧のパスワード（A）。「1.A=pa」は、id が 1、名前が A、パスワードが pa の行。書かない欄は、送るときは空
+const rowsOf = (s) => (s === 'なし' ? [] : s.split(',').map((r) => { const [, id, name, w] = /^(?:(\w*)\.)?([^=]*)(?:=(.*))?$/.exec(r); return { ...(id === undefined ? {} : { id }), name: name === '-' ? '' : name, pw: w || '' }; }));
+const listPage = (e, { ids, lang = 'ja', at = '', rows: k = 3, extra = '' } = {}) => html(`<form id="f" data-t-scope="x" method="POST" action="/_sys/data/${e}.json?_method=PUT"${at}><input type="hidden" name="id"><input name="title">${extra}${Array.from({ length: k }, (_, i) => (ids ? `<input name="m.${i}.id">` : '') + `<input name="m.${i}.name">` + pw(`m.${i}.pw`)).join('')}<button>保存</button></form>`, src('x', `${e}?id={?id}&_limit=1`)).replace('lang="ja"', `lang="${lang}"`);
+// 開いたページの m の欄を rows に、title を「新」に変えて送る
+async function sendRows(s, url, list, o) {
+  const page = await get(s, url, o), f = dom(page.b).querySelector('form'), v = inputs(f).filter(([k]) => !/^m\./.test(k) && k !== 'title').concat([['title', '新']], list.flatMap((r, i) => Object.entries(r).flatMap(([k, x]) => [].concat(x).map((y) => [`m.${i}.${k}`, y]))));
+  return post(s, new URL(f.getAttribute('action'), s.url).pathname + '?_method=PUT', v, { ...o, Referer: s.url + url });
+}
+const said = (r) => new URL(r.h.location || '/', 'http://x').searchParams.get('error') || '';
+async function lists(T) {
+  const d = T + '/site', data = [], cases = table('A').filter((c) => c[1] < 'A-20').flatMap((c) => c[3].split('<br>').map((x, i) => ({ id: c[1], key: `${c[1]}-${i}`, ways: c[2].startsWith('管理') ? ['f'] : /^JSON/.test(x) ? ['j'] : /^フォーム/.test(x) ? ['f'] : ['f', 'j'], admin: c[2].startsWith('管理'), from: ticks(c[2])[0], to: ticks(x)[0], want: x.includes('断る') ? '断る' : ticks(x)[1] })));
+  for (const c of cases) for (const w of ['f', 'j']) data.push({ id: c.key + w, title: '旧', m: rowsOf(c.from) }); for (const k of ['ja', 'en', 'step', 'again', 'br', 'gap']) data.push({ id: k, title: '旧', m: rowsOf('A=pa,B=pb') });
+  write(d, '_sys/data/l.json', JSON.stringify(data)); write(d, 'l.html', listPage('l')); write(d, 'l-id.html', listPage('l', { ids: 1 })); write(d, 'l-en.html', listPage('l', { lang: 'en' })); for (const f of ['l', 'l-id']) write(d, f + '-admin.html', fs.readFileSync(`${d}/${f}.html`, 'utf8').replace('<head>', '<head>' + META));
+  write(d, 'l-dot.html', listPage('l', { rows: 2 })); write(d, 'l-br.html', listPage('l', { rows: 2 }).replace(/name="m\.(\d)\.(\w+)"/g, 'name="m[$1][$2]"')); write(d, '_sys/data/tg.json', '[{"id":"1","title":"旧","m":[{"name":"A","tags":["b"],"pw":"pa"},{"name":"B","tags":["b"],"pw":"pb"}]}]'); write(d, 'tg.html', listPage('tg', { rows: 2 }).replace(/<input name="m\.(\d)\.name">/g, (x, i) => x + ['a', 'b'].map((v) => `<input type="checkbox" name="m.${i}.tags" value="${v}">`).join('')));
+  write(d, '_sys/data/ph.json', '[{"id":"1","title":"旧","m":[]}]'); write(d, 'ph.html', listPage('ph', { at: ' enctype="multipart/form-data"', extra: '<input type="file" name="photo">' })); 
+  const many = Array.from({ length: 990 }, (_, i) => ({ name: 'n' + i, pw: 'p' + i })); write(d, '_sys/data/big.json', JSON.stringify([{ id: '1', title: '旧', m: many }])); write(d, 'big.html', listPage('big', { rows: 990 }).replace(/<input type="password"[^>]*>/g, '')); write(d, 'big-pw.html', listPage('big'));
+  const P = await boot({ root: d }), ck = await login(P), rec = async (id, e = 'l') => { const { id: _i, _created_at, _updated_at, ...r } = (await records(d, e)).find((x) => x.id === id); return r; };
+  const json = (id, body) => req(P, 'PUT', '/_sys/data/l.json?id=' + id, { 'Content-Type': 'application/json', Accept: 'application/json', Origin: P.url, ...ck, body: JSON.stringify(body) });
+  const show = (r) => `title ${r.title}、` + ((r.m || []).map((x) => (x.id === undefined ? '' : x.id + '.') + (x.name ?? '') + (x.pw ? '=' + x.pw : '')).join(',') || 'なし');
+  for (const c of cases) if (picked(c.id)) for (const w of c.ways) {
+    const id = c.key + w, list = rowsOf(c.to), r = w === 'j' ? await json(id, { title: '新', m: list }) : await sendRows(P, `/l${/\./.test(c.from + c.to) && /\./.test(c.to) ? '-id' : ''}${c.admin ? '-admin' : ''}.html?id=${id}`, list, ck), no = r.s >= 400 || !!said(r), got = await rec(id), want = c.want === '断る' ? { title: '旧', m: rowsOf(c.from) } : { title: '新', m: rowsOf(c.want) };
+    ok(c.id, (no ? '断る ' : '保存 ') + (eq(got.m || [], want.m) ? show({ ...want, title: got.title }) : show(got)), (c.want === '断る' ? '断る ' : '保存 ') + show(want), `${w === 'j' ? 'JSON' : 'フォーム'} ${c.from} → ${c.to}`);
+  }
+  await item('A-20', async () => said(await sendRows(P, '/l.html?id=ja', rowsOf('X,A'), ck))); await item('A-21', async () => said(await sendRows(P, '/l-en.html?id=en', rowsOf('X,A'), ck)));
+  await item('A-22', async () => { const r = await json('ja', { title: '新', m: rowsOf('X,A') }); return `${r.s} ${Object.keys(JSON.parse(r.b))} ${JSON.parse(r.b).error === ticks(rows.find((c) => c[1] === 'A-20')[3])[0] ? '同じ文' : r.b}`; });
+  const step = async (id, list) => (said(await sendRows(P, '/l.html?id=' + id, rowsOf(list), ck)) ? '断る' : '保存');
+  await item('A-23', async () => `${await step('step', 'X,A')} → ${await step('step', 'B,A')} → ${await step('step', 'X,A')}、${show(await rec('step'))}`);
+  await item('A-24', async () => `${await step('again', 'X,A')} → ${await step('again', 'X=new,A')}、${show(await rec('again'))}`);
+  await item('A-27', async () => { const r = await sendRows(P, '/big-pw.html?id=1', many.slice(0, 500), ck); return `${r.s} ${(await rec('1', 'big')).title}`; });
+  const plain = async (url, e, id, change) => { const f = dom((await get(P, url, ck)).b).querySelector('form'); return `${said(await post(P, `/_sys/data/${e}.json?_method=PUT`, change(sent(f)).map(([k, x]) => [k, k === 'title' ? '新' : x]), { ...ck, Referer: P.url + url })) ? '断る' : '保存'} ${show(await rec(id, e))}`; }, same = (v) => v;
+  await item('A-28', async () => `${await plain('/l-br.html?id=br', 'l', 'br', same)} → ${await plain('/l-dot.html?id=br', 'l', 'br', same)}`);
+  await item('A-29', () => plain('/tg.html?id=1', 'tg', '1', same));
+  await item('A-30', () => plain('/l.html?id=gap', 'l', 'gap', (v) => v.filter(([k]) => !/^m\.[02]/.test(k))));
+  await item('A-25', async () => { // 添付ファイルのあるレコード
+    const send = async (list, text) => { const g = await get(P, '/ph.html?id=1', ck), b = new FormData(); for (const [k, x] of inputs(dom(g.b).querySelector('form'))) if (!/^m\./.test(k) && k !== 'title' && k !== 'photo') b.append(k, x); b.append('title', '新' + text); rowsOf(list).forEach((r, i) => { for (const k in r) b.append(`m.${i}.${k}`, r[k]); }); b.append('photo', new Blob([text], { type: 'text/plain' }), text + '.txt'); const r = await fetch(P.url + '/_sys/data/ph.json?_method=PUT', { method: 'POST', redirect: 'manual', headers: { ...ck, Origin: P.url, Referer: P.url + '/ph.html?id=1', 'X-Forwarded-For': nextIp() }, body: b }); return /error=/.test(r.headers.get('location')) || r.status >= 400 ? '断る' : '保存'; };
+    const tree = (x) => fs.readdirSync(x, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tree(x + '/' + e.name) : [e.name])).filter((f) => !/^data\.db/.test(f)).join(), a = await send('A=pa,B=pb', 'x1'), r1 = await rec('1', 'ph'), f1 = tree(d + '/_sys'), b = await send('X,A', 'x2'), r2 = await rec('1', 'ph'), body = r2.photo && (await get(P, r2.photo.url, ck)).b; let f2 = ''; for (let i = 0; i < 50 && (f2 = tree(d + '/_sys')) !== f1; i++) await sleep(100); // 受け取り中の一時ファイルは、応答のすぐ後に消える
+    return `${a} → ${b}、レコード ${JSON.stringify(r1) === JSON.stringify(r2) && r1.title === '新x1' ? '同じ' : '違う'}、ファイル ${f1 === f2 && body === 'x1' ? '同じ' : '違う'}`; });
+  await item('A-26', async () => { const t0 = Date.now(), r = await sendRows(P, '/big.html?id=1', many.map((x, i) => ({ name: i === 500 ? '変' : x.name })), ck), s = (Date.now() - t0) / 1000, got = await rec('1', 'big'); return `${said(r) || r.s >= 400 ? '断る' : '保存'} ${got.title}、${got.m.filter((x, i) => x.pw === 'p' + i && x.name === (i === 500 ? '変' : 'n' + i)).length} 行、${s < 20 ? '20 秒以内' : s + ' 秒'}`; });
+}
+
+// ---- Chromium で行う、ふつうの保存（O）と、エラーで戻ったとき・「戻る」（H）
+async function forms(T) {
+  const d = T + '/site', { chromium } = require('playwright'), data = [], O = table('O').filter((c) => picked(c[1])), runs = [['JS なし', 0, 1], ['JS なし', 0, 2], ['JS あり', 1, 1], ['JS あり', 1, 2]];
+  for (const c of O) {
+    const [ab, other] = c[2].split('別:'), [a, b = ''] = ab.split('外:'), e = c[1].slice(2) + 'o', rep = (s) => (/2 行/.test(c[2]) ? [0, 1].map((i) => s.replaceAll('.N.', `.${i}.`)).join('') : s);
+    for (const [, js, k] of runs) data.push({ id: `${c[1]}-${js}${k}`, title: '旧', ...JSON.parse(ticks(c[3])[0]) });
+    for (const js of [0, 1]) write(d, `${c[1]}-${js}.html`, html(`<form id="f" data-t-scope="x" method="POST" action="/_sys/data/${c[1].slice(2)}o.json?_method=PUT"><input type="hidden" name="id"><input name="title">${rep(ticks(a)[0] || '')}<button>保存</button></form>${ticks(b)[0] || ''}`, (a.includes('管理') ? META : '') + src('x', c[1].slice(2) + 'o?id={?id}&_limit=1')));
+    if (other) write(d, e + '-other.html', html(`<form method="POST" action="/_sys/data/${e}.json">${ticks(other)[0]}</form>`));
+    write(d, `_sys/data/${e}.json`, JSON.stringify(data.filter((r) => r.id.startsWith(c[1]))));
+  }
+  const H = ['A=pa,B=pb'].flatMap(() => table('H').flatMap((c) => [0, 1].map((js) => ({ id: `${c[1]}-${js}`, title: '旧', m: rowsOf('A=pa,B=pb') })))); write(d, '_sys/data/h.json', JSON.stringify(H));
+  // title は必須。ブラウザーの確認は止めて、サーバーのエラーで戻す
+  const hp = listPage('h', { rows: 2, at: ' novalidate' }).replace('<input name="title">', '<input name="title" required>'); write(d, 'h.html', hp); write(d, 'h-admin.html', hp.replace('<head>', '<head>' + META));
+  const P = await boot({ root: d }), br = await chromium.launch(), rec = async (e, id) => { const { id: _i, _created_at, _updated_at, ...r } = (await records(d, e)).find((x) => x.id === id); return r; }, [n0, v0] = (await login(P)).Cookie.split('; ')[0].split(/=(.*)/s);
+  const open = async (js) => { const x = await br.newContext({ javaScriptEnabled: !!js, extraHTTPHeaders: { 'X-Forwarded-For': nextIp() } }); x.setDefaultTimeout(10000); await x.addCookies([{ name: n0, value: v0, url: P.url }]); return x.newPage(); };
+  const press = async (p) => { await Promise.all([p.waitForEvent('framenavigated'), p.locator('form button').first().click()]); await p.waitForLoadState('load'); };
+  // 数値・真偽・改行の書き方の違いは同じとみなす
+  const loose = (v) => (Array.isArray(v) ? v.map(loose) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== false && x !== '' && x !== null).map(([k, x]) => [k, loose(x)])) : v === 'on' ? 'true' : String(v).replace(/\r\n/g, '\n'));
+  const text = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+  await Promise.all([0, 1].flatMap((js) => [0, 1].map(async (lane) => {
+    const p = await open(js);
+    for (const [what, j, k] of runs) if (j === js) for (const c of O) if (O.indexOf(c) % 2 === lane) {
+      const t4 = ticks(c[4]); let e = '';
+      try { await p.goto(`${P.url}/${c[1]}-${js}.html?id=${c[1]}-${js}${k}`); await p.fill('[name=title]', '新');
+        for (const [n, x] of c[4].includes('→') ? t4[0].split('&').map((y) => y.split('=')) : []) await (x === '外す' ? p.uncheck(`[name="${n}"]`) : p.fill(`[name="${n}"]`, x)); await press(p); } catch (x) { e = '例外 ' + x.message.slice(0, 80) + ' '; }
+      ok(c[1], e + text(loose(await rec(c[1].slice(2) + 'o', `${c[1]}-${js}${k}`))), text(loose({ title: '新', ...JSON.parse(ticks(c[3])[0]), ...JSON.parse(t4.at(-1)) })), `${what} ${k} 回目`);
+    }
+    const names = (p) => p.$$eval('[name^="m."]', (l) => l.map((e) => (e.value || '空') + (e.disabled ? '（使えない）' : '')).join(' ')), fill = async (p, o) => { for (const k in o) await p.fill(`[name="${k}"]`, o[k]); };
+    for (const c of table('H')) if (picked(c[1]) && +c[1].slice(2) % 2 === lane) { // 列: 開くページ・変える欄・戻り方 → 見える欄・保存後
+      const id = `${c[1]}-${js}`, q = await open(js), go = c[2].includes('管理') ? 'h-admin' : 'h', back = c[4].includes('戻る'), gone = c[3].includes('行 1 を消す'); let got;
+      try {
+        await q.goto(`${P.url}/${go}.html?id=${id}`); await fill(q, Object.fromEntries((ticks(c[3])[0] || '').split('&').filter(Boolean).map((x) => x.split('=')))); if (gone) await q.$$eval('[name^="m.1."]', (l) => l.forEach((e) => e.remove()));
+        await q.fill('[name=title]', ''); await press(q); if (back) { await q.goBack(); await q.waitForLoadState('load'); }
+        const seen = await names(q); await q.fill('[name=title]', '新'); await press(q); const r = await rec('h', id); got = `${back ? '' : seen + '、'}${r.title} ${r.m.map((x) => x.name + '=' + (x.pw || '')).join(',')}`;
+      } catch (e) { got = '例外 ' + e.message.slice(0, 200); }
+      const w = ticks(c[5])[0].split(' または '); ok(c[1], w.includes(got) ? w[0] : got, w[0], js ? 'JS あり' : 'JS なし'); await q.context().close();
+    }
+  }))); await br.close();
+}
+
+// ---- Studio の Edit・Create と、データのファイル（P）
+async function editor(T) {
+  const d = T + '/p', F = table('P').filter((c) => /書(く|かない)/.test(c[3])), ent = (c) => 'e' + c[1].slice(2);
+  F.forEach((c) => { const e = ent(c), act = `method="POST" action="/_sys/data/${e}.json"`; write(d, `_sys/data/${e}.json`, '[{"id":"1","title":"旧"}]'); for (const [f, h] of ticks(c[2]).map((x) => x.split(/: (.*)/s))) write(d, f.replace('N', e), html(h.replaceAll('ACT', act).replaceAll('N', e))); write(d, e + '-title.html', html(`<form ${act}><input name="title"></form>`)); });
+  write(d, 'ed.html', html(`<form method="POST" action="/_sys/data/ed.json"><input name="title"><input name="m.0.name">${pw('m.0.pw')}<input name="user.nick"><select multiple name="tags"><option>a</option><option>b</option></select><input type="checkbox" name="kinds" value="c"><input type="checkbox" name="kinds" value="d"></form>`)); const old = { title: '旧', m: [{ name: 'A', pw: 'pa', memo: 'x' }, { name: 'B', pw: 'pb' }], user: { nick: 'n', pw: 'k' }, tags: ['a', 'b'], kinds: ['c', 'd'], extra: 'e' }; write(d, '_sys/data/ed.json', JSON.stringify([{ id: '1', ...old }]));
+  write(d, 'long.html', html(`<form method="POST" action="/_sys/data/long.json"><input name="title"><textarea name="body"></textarea><input name="m.0.name">${pw('m.0.pw')}</form>`)); const text = '一\n\n二\n三'; write(d, '_sys/data/long.json', JSON.stringify([{ id: '1', title: '旧', body: text, m: rowsOf('A=pa,B=pb') }]));
+  const u = T + '/u', lock = T + '/lock'; write(u, 'a.html', html('<form method="POST" action="/_sys/data/a.json"><input name="title"></form>')); write(u, 'locked.html', html('x')); write(u, '_sys/data/a.json', '[{"id":"1","title":"旧"}]'); write(lock, '', '');
+  const S = await boot({ root: studioDir(T + '/studio'), studio: 1 }, E, { T_LOCK: lock }); await addProject(S, 'p', d); await addProject(S, 'u', u);
+  const screen = async (p, e) => dom((await get(S, `/data/entity.html?project=${p}&entity=${e}`)).b), form = (x, a) => [...x.querySelectorAll('form')].find((f) => f.getAttribute('action').includes('/_sys/studio/records' + a));
+  const send = (f, change) => { const v = sent(f).filter(([k]) => !(k in change)).concat(Object.entries(change)); return post(S, f.getAttribute('action'), v, { Referer: S.url + '/data/entity.html' }); };
+  const edit = async (p, e) => { await send(form(await screen(p, e), '/update'), { title: '新' }); return screen(p, e); }, file = (p, e) => JSON.parse(fs.readFileSync(`${p}/_sys/data/${e}.json`))[0].title, button = (x) => [...x.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Save to the file'), save = async (p, e) => said(await post(S, `/_sys/studio/records/sync?project=${p}&entity=${e}`, { use: 'data', 'data-t-redirect': '/data/entity.html' }));
+  const words = (x) => x.body.textContent.replace(/\s+/g, ' ');
+  for (const c of F) if (picked(c[1])) { const e = ent(c), x = await edit('p', e), rec = (await records(d, e))[0], b = button(x); if (c[3].includes('かない')) await save('p', e); ok(c[1], `データ ${rec.title}、ファイル ${file(d, e)}、ボタン ${yn(b)}`, c[3].includes('かない') ? 'データ 新、ファイル 旧、ボタン なし' : 'データ 新、ファイル 新、ボタン なし', ticks(c[2])[0]); }
+  const own = async (i) => { const l = await records(d, 'ed'); const { id: _i, _created_at, _updated_at, ...r } = i ? l.find((x) => x.id === '1') : l.find((x) => x.id !== '1') || {}; return r; };
+  await item('P-20', async () => { const f = form(await screen('p', 'ed'), '/update'); await send(f, { title: '新', 'm.0.name': 'C', 'user.nick': 'n2' }); const r = await own(1), want = structuredClone(old); want.title = '新'; want.m[0].name = 'C'; want.user.nick = 'n2'; return eq(r, want) ? '新、C、n2、ほかは同じ' : JSON.stringify(r); });
+  // 「Edit」と「Create」に、項目 k の欄があるか。欄が無くても値を送り、保存された title と k を見る
+  const whole = async (k, bad) => { const x = await screen('p', 'ed'), a = form(x, '/update'), b = form(x, '?'), had = (await records(d, 'ed')).map((r) => r.id); await send(a, { title: '直', [k]: bad }); await send(b, { title: '作', [k]: bad }); const l = await records(d, 'ed'), r = l.find((r) => r.id === '1'), c = l.find((r) => !had.includes(r.id)) || {}; return `Edit 欄 ${yn(a.querySelector(`[name=${k}]`))}、${r.title}、${JSON.stringify(r[k])}、Create 欄 ${yn(b.querySelector(`[name=${k}]`))}、${c.title || '保存されない'}、${JSON.stringify(c[k]) || 'なし'}`; };
+  await item('P-21', () => whole('kinds', 'c')); await item('P-22', () => whole('tags', 'a'));
+  await item('P-26', async () => { await edit('p', 'long'); const r = (await records(d, 'long'))[0]; return `${r.title}、文章 ${r.body === text ? '同じ' : JSON.stringify(r.body)}、${r.m.map((x) => x.name + '=' + x.pw)}`; });
+  await item('P-23', async () => { const x = await screen('p', 'ed'), t = words(x), m = await save('p', 'ed'); return `画面 ${yn(/because this entity has a password field/.test(t))}、消える案内 ${yn(/Passwords that are not in the file are removed from the data too/.test(t))}、断る文 ${yn(/has a password field, so it is never written/.test(m))}`; });
+  await item('P-24', async () => { const x = await edit('u', 'a'), re = /because a page of the project could not be read.*Close other programs that have the files of the project open/, m = await save('u', 'a'); return `データ ${(await records(u, 'a'))[0].title}、ファイル ${file(u, 'a')}、ボタン ${yn(button(x))}、画面 ${yn(re.test(words(x)))}、断る文 ${yn(re.test(m))}`; });
+  await item('P-25', async () => { fs.rmSync(lock); const x = await screen('u', 'a'), b = button(x), m = await save('u', 'a'); return `ボタン ${yn(b)}、ファイル ${file(u, 'a')}${m && ' ' + m}`; });
+}
+
+// ---- CHANGELOG の「する必要があること」1〜6（X）
+async function changelog(T) {
+  const d = T + '/site', out = T + '/out', dots = () => fs.readdirSync(out).filter((f) => f[0] === '.').sort().join(' ') || 'なし', body = '<p id="o">[{s.0.name}][{s.0.password}]</p>', page = (e, h = '') => html(body.replaceAll('s.0', e + '.0'), h + src(e, e)), one = '[{"id":"1","name":"佐藤","email":"a@x","password":"SEC-1"}]';
+  for (const f of ['.env', '.git/HEAD', '.htaccess']) write(d, f, 'x'); for (const e of ['s', 'nt']) { write(d, `_sys/data/${e}.json`, one); write(d, e + '-form.html', html(`<form method="POST" action="/_sys/data/${e}.json"${e === 'nt' ? ' data-t-notify' : ''}>${pw('password')}</form>`)); write(d, e + '.html', page(e)); write(d, e + '-m.html', page(e, META)); }
+  write(d, 'lay.html', html(body)); write(d, '_parts/lay.html', `<!DOCTYPE html><html><head>${META}</head><body><div data-t-content="c"></div></body></html>`); write(d, 'lay.html', `<!DOCTYPE html><html><head>${src('s', 's')}</head><body data-t-include="_parts/lay.html"><div data-t-content="c">${body}</div></body></html>`);
+  write(d, 'cond.html', html('<p id="o">{s._total}</p>', src('s', 's?email={?e}&password={?p}'))); write(d, '_sys/data/l.json', JSON.stringify([{ id: '1', title: '旧', m: rowsOf('A=pa,B=pb') }])); write(d, 'l.html', listPage('l', { ids: 1 }));
+  spawnSync('node', [BASE + '/cli/index.js', d, out]); const before = dots(), leak = /SEC-1/.test(fs.readFileSync(out + '/s.html', 'utf8'));
+  await item('X-01', () => { for (const f of ['.env', '.git']) fs.rmSync(`${out}/${f}`, { recursive: true, force: true }); const c = cli(d, out); return `${before} → ${dots()}、終了コード ${c.code}`; });
+  await item('X-02', () => `${yn(leak)} → ${shown(fs.readFileSync(out + '/s.html', 'utf8'))}`);
+  const S = await boot({ root: d, dev: 1 }), P = await boot({ root: d }), ck = await login(P), at = async (f) => shown((await get(S, `/${f}.html`)).b);
+  await item('X-03', async () => `${await at('s')} → ${await at('s-m')}、レイアウト ${await at('lay')}、通知 ${await at('nt-m')}`);
+  await item('X-04', async () => { const t = async (p) => shown((await get(P, `/cond.html?e=a@x&p=${p}`, { ip: '10.9.1.1' })).b); const a = [await t('SEC-1'), await t('no')]; for (let i = 0; i < 9; i++) await t('no' + i); return `正 ${a[0].replace(/（.*/, '')}、間違い ${a[1]}、10 回のあと ${(await t('SEC-1')).replace(/（.*/, '')}`; });
+  const row = async () => (await records(d, 'l'))[0], list = (r) => `${r.title} ${r.m.map((x) => `${x.id}.${x.name}${x.pw ? '=' + x.pw : ''}`).join()}`;
+  await item('X-05', async () => { await submit(P, '/l.html?id=1', 'm.0.id=1&m.1.id=2&-m.2.id&-m.2.name&-m.2.pw', ck); const a = list(await row()); await sendRows(P, '/l.html?id=1', rowsOf('2.X,3.N=pn,1.Y'), ck); return `${a} → ${list(await row())}`; });
+  await item('X-06', async () => { const o2 = T + '/o2', s = studioDir(T + '/studio'), Q = await boot({ root: s, studio: 1 }); fs.mkdirSync(o2); await addProject(Q, 'p', d); const ex = () => post(Q, '/_sys/studio/export?project=p', { dir: o2 }); await ex(); const a = has(o2, '.htaccess'); write(o2, '.htaccess', 'mine'); await ex(); write(out, '.htaccess', 'mine'); cli(d, out); return `${yn(a)} → Studio ${has(o2, '.htaccess') && fs.readFileSync(o2 + '/.htaccess', 'utf8')}、CLI ${fs.readFileSync(out + '/.htaccess', 'utf8')}、s.html ${yn(has(o2, 's.html'))}`; });
+}
+
 async function keep(T) { const d = site(T + '/site'), p = T + '/p'; for (const f of ['.env', '.git/HEAD', '.htaccess']) write(p, f, 'x'); write(p, 'index.html', html('x')); const S = await boot({ root: studioDir(T + '/studio'), studio: 1 }); await addProject(S, 'p', p); say('本番 ' + (await boot({ root: d })).url, '開発 ' + (await boot({ root: d, dev: 1 })).url, 'Studio ' + S.url, d); await new Promise(() => { }); }
 
 // 確かめる回数。表の行を足したら、ここも直す
-const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, update: 59, limit: 10, notify: 5, error: 9, compat: 2 };
+const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, update: 59, limit: 10, notify: 5, error: 9, compat: 2, lists: 94, forms: 100, editor: 21, changelog: 6 };
 (async () => {
   if (MODE === 'serve') return serve(JSON.parse(only[0]));
   const T = path.join(W, `${MODE}-${process.pid}`); fs.mkdirSync(T, { recursive: true });
-  try { await { files, pages, route: (t) => pages(t, 1), studio, update, limit, notify, error, compat, keep }[MODE](T); } catch (e) { ng++; say('ERR 途中で止まった: ' + e.stack); }
+  try { await { files, pages, route: (t) => pages(t, 1), studio, update, limit, notify, error, compat, lists, forms, editor, changelog, keep }[MODE](T); } catch (e) { ng++; say('ERR 途中で止まった: ' + e.stack); }
   const want = COUNT[[MODE, ...only].join(' ')]; if (want !== undefined && n !== want) { ng++; say(`NG 回数\n   実際 ${n}\n   期待 ${want}`); }
   say(`${MODE}: ${n - ng} / ${n} ${ng || !n ? 'NG' : 'OK'}`); process.exit(ng || !n ? 1 : 0);
 })();
@@ -558,6 +684,133 @@ const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, u
 | N-04 | 名前を空にして送り、エラーで戻ったページのソースを見る | `愛称 あり、パスワード なし` | ほかの入力は残る |
 | N-05 | `data-t-confirm` のフォームを送り、確認ページを見る | `佐藤[][][]` | |
 
+### 5.4 一覧の中のパスワード（`lists`）
+
+名前とパスワードの行が並ぶ一覧を、値を渡さないページのフォームと、JSON の `PUT` の両方で更新する。どれも、一覧の外の `title` を「旧」から「新」に変えて一緒に送る。「保存」は `title` が「新」になり、一覧が書いたとおりになること、「断る」は `title` も一覧も前のままであること。
+
+`1.A=pa` は、`id` が 1、名前が A、パスワードが pa の行（`id` の欄が無い一覧は `A=pa`、空の `id` は `.A`、空の名前は `-`）。パスワードを書いていない行は、パスワードの欄を空で送る。「管理」は、値を渡すページのフォームで、見えている値ごと行を動かして送る。
+
+| ID | 保存済み | 送る → 結果 | 確かめること |
+|---|---|---|---|
+| A-01 | `A=pa,B=pb,C=pc` | `C,A,B` → `C=pc,A=pa,B=pb`<br>`A,B,C,D` → `A=pa,B=pb,C=pc,D`<br>`D,A,B,C` → `D,A=pa,B=pb,C=pc`<br>`B` → `B=pb`<br>JSON `なし` → `なし` | 並べ替え・足す・消すだけ |
+| A-02 | `A=pa,B=pb,C=pc` | `A,B,C` → `A=pa,B=pb,C=pc`<br>`X,B,C` → `X=pa,B=pb,C=pc`<br>`A,B,X` → `A=pa,B=pb,X=pc` | 変えない。1 つの内容だけ変える |
+| A-03 | `A=pa,B=pb,C=pc` | `X,A,B` → 断る<br>`X,C` → 断る<br>`A,B,X,D` → 断る<br>`X,Y,C` → 断る<br>`B,C,N` → 断る<br>`C,X,A` → 断る | 並べ替え・削除・追加と同時に変える。2 つ変える |
+| A-04 | `A=pa,B=pb,C=pc` | `X=new,A,B` → `X=new,A=pa,B=pb`<br>`X=new,C` → `X=new,C=pc`<br>`X=n1,Y=n2,C` → `X=n1,Y=n2,C=pc`<br>`A,X=new,C,D=n2` → `A=pa,X=new,C=pc,D=n2`<br>`X=new,B,C` → `X=new,B=pb,C=pc` | 変えた行と足した行のすべてに、パスワードも入れる |
+| A-13 | `A=pa,B=pb,C=pc` | `X=new,B,C,D` → 断る<br>`X=new,Y,C` → 断る | 変えた行と足した行の一部にだけ、パスワードを入れる |
+| A-05 | `1.A=pa,2.B=pb,3.C=pc` | `3.C,1.A,2.B` → `3.C=pc,1.A=pa,2.B=pb`<br>`1.A,2.B,3.C,4.D` → `1.A=pa,2.B=pb,3.C=pc,4.D`<br>`2.B` → `2.B=pb`<br>`1.X,2.B,3.C` → `1.X=pa,2.B=pb,3.C=pc`<br>`3.X,4.D,1.Y` → `3.X=pc,4.D,1.Y=pa`<br>`1.X=new,2.Y,3.C` → `1.X=new,2.Y=pb,3.C=pc` | `id` があれば、同時に行ってもよい |
+| A-06 | `1.A=pa,2.B=pb,3.C=pc` | `1.A,2.B,3.C,.D` → `1.A=pa,2.B=pb,3.C=pc,.D`<br>`9.Z,2.B,3.C=pc` → `9.Z,2.B=pb,3.C=pc`<br>`.A,2.B,3.C` → `.A=pa,2.B=pb,3.C=pc`<br>`.X,2.B,3.C` → `.X,2.B=pb,3.C=pc` | 空の番号は新しい要素。番号を変えるか、番号を消して内容も変えると、別の要素 |
+| A-07 | `A=pa,A=pb` | `A` → 断る<br>`A,A` → `A=pa,A=pb` | 中身が同じ要素 |
+| A-08 | `-=pa,-=pb` | `-` → 断る | パスワードだけの要素 |
+| A-09 | `A=pa,B=pb` | `A,N` → `A=pa,N=pb`<br>`A,N=new` → `A=pa,N=new` | 同じ位置で 1 つ消して 1 つ足す（docs の注 2） |
+| A-14 | `A=pa,B=pb` | フォーム `なし` → `-=pa,-=pb` | フォームから最後の 1 行まで消すと、空の行とパスワードが残る（docs に書いた制限） |
+| A-10 | `1.A=pa,2.B=pb` | `X` → 断る | `id` を送らないフォーム |
+| A-11 | `A=pa,B` | `X,B` → `X=pa,B`<br>`A,X` → `A=pa,X`<br>`A,X,C` → `A=pa,X,C` | パスワードの無い要素は、断る理由にならない |
+| A-12 | 管理 `A=pa,B=pb` | `B=pb,X=pa` → `B=pb,X=pa`<br>`X=pa,Y=pb,Z=pz` → `X=pa,Y=pb,Z=pz`<br>`X,B=pb` → `X,B=pb` | 値を渡すページ。空にした欄は消える |
+
+A-20 からは、`A=pa,B=pb` の一覧で行う（A-26・A-27・A-29 を除く）。「入れ替えと変更」は `X,A` を送ること。
+
+| ID | 操作 | 期待結果 | 確かめること |
+|---|---|---|---|
+| A-20 | 日本語のページで、入れ替えと変更を送る | `どの行のパスワードを残すか分からないため、保存しませんでした。並べ替え・追加・削除と、内容の変更は、1 つずつ分けて保存してください。変更した行と足した行のパスワードを入れて保存することもできます。` | 断られたときの文 |
+| A-21 | `<html lang="en">` のページで、同じことをする | `Nothing was saved, because it is not clear which row each password belongs to. Reorder, add, remove and edit rows in separate saves, or enter the passwords of the changed and added rows.` | |
+| A-22 | JSON で同じことをし、ステータス・応答の項目・文を見る | `400 error 同じ文` | |
+| A-23 | 断られたあと、入れ替え（`B,A`）→ 変更（`X,A`）と分けて送る | `断る → 保存 → 保存、title 新、X=pb,A=pa` | 案内どおりに直せる |
+| A-24 | 断られたあと、変えた行のパスワードを入れて送る（`X=new,A`） | `断る → 保存、title 新、X=new,A=pa` | |
+| A-25 | 一覧と添付ファイルを保存する → 別のファイルと、入れ替えと変更を一緒に送る | `保存 → 断る、レコード 同じ、ファイル 同じ` | 前のファイルが残り、新しいファイルは残らない |
+| A-26 | 名前の欄だけの行が 990 ある一覧のページを開き、1 行の名前を変えて保存する | `保存 新、990 行、20 秒以内` | 速さ（ふつうは数秒） |
+| A-27 | 名前とパスワードの 500 行（1000 を超える欄）を、フォームで送る | `413 旧` | docs に書いた制限 |
+| A-28 | 欄の名前を `m[0][name]` と書いたフォームを開き、`title` だけを変えて送る。次に、`m.0.name` と書いたフォームで同じことをする | `断る title 旧、A=pa,B=pb → 保存 title 新、A=pa,B=pb` | 断られるときは、点で書く |
+| A-29 | 行の中に、同じ名前のチェックボックスが 2 つある一覧で、`title` だけを変えて送る | `断る title 旧、A=pa,B=pb` | docs に書いた制限 |
+| A-30 | 行 0 と行 2 の欄を抜いて、`m.1` だけを送る | `断る title 旧、A=pa,B=pb` | 番号は 0 から順に、すべて送る |
+
+### 5.5 ふつうの保存（`forms`）
+
+Chromium で更新フォームを開き、`title` を「旧」から「新」に変えて「保存」を押す。JS なし・JS ありのそれぞれで、同じページの 1 回目と 2 回目の表示から行う。「外:」は、フォームの後ろに置いた欄。「2 行」は、`N` を 0 と 1 にして 2 回並べる。`title` は「新」になり、「変わる項目」に無いものは元のままであること（数値と文字、チェックなしと項目なし、改行コードの違いは、同じとみなす）。「→」の左は、`title` のほかに変える欄（「外す」はチェックを外す）。「別:」は、同じデータに書き込む別のページの欄。
+
+| ID | 欄 | 元のデータ | 変わる項目 | 確かめること |
+|---|---|---|---|---|
+| O-01 | 2 行 `<input name="m.N.name"><input type="checkbox" name="m.N.on"><textarea name="m.N.memo"></textarea><input type="number" name="m.N.age"><input name="m.N.later"><input type="password" name="m.N.pw">` | `{"m":[{"name":"A","on":true,"memo":"一\n二","age":5,"pw":"pa"},{"name":"B","on":true,"memo":"三\n四","age":1.5,"pw":"pb"}]}` | `{}` | 一覧に触らない保存を断らない（`later` は後から足した欄） |
+| O-02 | 2 行 `<input type="hidden" name="m.N.id"><input name="m.N.name"><input type="password" name="m.N.pw">` | `{"m":[{"name":"A","pw":"pa"},{"name":"B","pw":"pb"}]}` | `{}` | `id` の欄を足しただけの一覧 |
+| O-14 | 2 行 `<input name="m.N.name"><input type="checkbox" name="m.N.on"><input type="password" name="m.N.pw">` | `{"m":[{"name":"A","pw":"pa"},{"name":"B","pw":"pb"}]}` | `{}` | 外したままのチェック（保存済みのデータには項目が無い） |
+| O-03 | `<input name="backup" value="{x.password}"><input type="password" name="password">` | `{"password":"zeta","backup":"b1"}` | `{}` | 写す欄（フォームの中）には、保存済みの値が入る |
+| O-04 | `<input type="password" name="password">` 外: `<input form="f" name="backup" value="{x.password}">` | `{"password":"zeta","backup":"b1"}` | `{}` | |
+| O-05 | `<input type="password" name="password">` 外: `<textarea form="f" name="backup">控え {x.password}</textarea>` | `{"password":"zeta","backup":"b1"}` | `{}` | 文字と混ぜる |
+| O-06 | `<input type="password" name="password">` 外: `<select form="f" name="backup"><option value="{x.password}" selected>写す</option></select>` | `{"password":"zeta","backup":"b1"}` | `{}` | |
+| O-15 | `<input type="password" name="user.pw">` 外: `<input form="f" name="backup" value="{x.user \| json}">` | `{"user":{"pw":"zeta","nick":"n"},"backup":"b1"}` | `{}` | パスワードを含むまとまりを写す |
+| O-16 | `<input type="password" name="password">` 外: `<input form="f" name="backup" value="{x \| json}">` | `{"password":"zeta","backup":"b1"}` | `{}` | |
+| O-07 | `<button name="backup" value="{x.password}">写して保存</button><input type="password" name="password">` | `{"password":"zeta","backup":"b1"}` | `{}` | 写すボタンでも、ほかの項目は保存できる |
+| O-08 | 管理 `<input type="password" name="password">` 外: `<input form="f" name="backup" value="{x.password}">` | `{"password":"zeta","backup":"b1"}` | `{"backup":"zeta"}` | 管理者だけのページでは写せる |
+| O-09 | `<input data-t-if="x.kind == 'a'" name="extra"><input type="password" name="password">` | `{"kind":"b","extra":"e1","password":"zeta"}` | `{}` | 表示しなかった欄 |
+| O-10 | `<input type="password" name="password">` 外: `<input form="f" data-t-if="x.kind == 'a'" name="extra">` | `{"kind":"b","extra":"e1","password":"zeta"}` | `{}` | |
+| O-11 | `<input disabled name="extra"><input type="checkbox" disabled name="flag">` 外: `<input form="f" disabled name="extra2">` | `{"extra":"e1","flag":true,"extra2":"e2"}` | `{}` | 使えない欄 |
+| O-12 | `<fieldset disabled><input name="extra"><input type="checkbox" name="flag"></fieldset>` | `{"extra":"e1","flag":true}` | `{}` | |
+| O-13 | 2 行 `<input name="m.N.name">` 外: `<input form="f" name="note" value="{x.note}"><input form="f" type="password" name="password">` | `{"m":[{"name":"A"},{"name":"B"}],"note":"n1","password":"zeta"}` | `{}` | 外の欄も送られる |
+| O-17 | 2 行 `<input name="m.N.name"><input data-t-if="x.kind == 'a'" name="m.N.extra"><input type="password" name="m.N.pw">` | `{"kind":"b","m":[{"name":"A","extra":"e1","pw":"pa"},{"name":"B","extra":"e2","pw":"pb"}]}` | `{"m":[{"name":"A","pw":"pa"},{"name":"B","pw":"pb"}]}` | 行は送った項目だけで比べる。送らない項目は消える（docs に書いた制限） |
+| O-18 | 2 行 `<input name="m.N.name"><input name="m.N.note"><input type="checkbox" name="m.N.on"><input type="password" name="m.N.pw">` | `{"m":[{"name":"A","note":"n1","on":true,"pw":"pa"},{"name":"B","note":"n2","on":true,"pw":"pb"}]}` | `m.0.note=&m.0.on=外す` → `{"m":[{"name":"A","pw":"pa"},{"name":"B","note":"n2","on":true,"pw":"pb"}]}` | 1 つの行の文字を消し、チェックを外す |
+| O-19 | `<input name="note"><input type="checkbox" name="flag"><input type="password" name="password">` | `{"note":"n1","flag":true,"password":"zeta"}` | `note=&flag=外す` → `{"note":"","flag":false}` | 一覧の外の文字を消し、チェックを外す |
+| O-20 | `<input name="name" value="{x.name}"><input name="note">` 別: `<input type="password" name="{sec}.pw">` | `{"name":"n1","note":"m1","auth":{"pw":"zeta"}}` | `name=n2&note=m2` → `{"name":"n2","note":"m2"}` | パスワードと関係の無い欄 |
+| O-21 | `<input name="copy" value="{x.user}">` 別: `<input type="password" name="user.pw">` | `{"user":"文字","copy":"文字"}` | `copy=書き換え` → `{"copy":"書き換え"}` | パスワードを含むまとまりの所に、文字が入っている |
+| O-22 | `<input type="checkbox" name="flag"><input name="note">` 別: `<input type="password" name="{f.name}">` | `{"flag":true,"note":"n1"}` | `flag=外す&note=n2` → `{"note":"n2"}` | `name` 全体が `{ }` の欄があると、外したチェックは保存されない（docs に書いた制限） |
+
+### 5.6 入力エラーと、ブラウザの「戻る」（`forms`）
+
+`A=pa,B=pb` の一覧と、必須の `title` のあるフォームを Chromium で開き、欄を変えて、`title` を空にして送る。エラーで戻ったページか、「戻る」で戻ったページで、`title` だけを「新」にして送る。JS なし・JS ありの両方で行う。
+
+| ID | ページ | 変える欄 | 次にすること | 期待結果 | 確かめること |
+|---|---|---|---|---|---|
+| H-01 | ふつう | `m.0.name=B&m.1.name=A` | そのまま送る | `B 空 A 空、新 B=pb,A=pa` | 入力した名前は残り、パスワードは行に付いて動く |
+| H-02 | 管理 | `m.0.name=B&m.0.pw=pb&m.1.name=A&m.1.pw=pa` | そのまま送る | `B 空 A 空、新 B=pb,A=pa` | 値を渡すページでも空で表示し、空のまま送っても消えない |
+| H-03 | ふつう | 行 1 を消す | そのまま送る | `A 空 空（使えない） 空（使えない）、新 A=pa` | 消した行は戻らない |
+| H-04 | 管理 | `m.0.pw=new` | そのまま送る | `A 空 B 空、新 A=pa,B=pb` | 新しいパスワードは、もう一度入れる |
+| H-05 | 管理 | `m.0.name=B&m.0.pw=pb&m.1.name=A&m.1.pw=pa` | 「戻る」 | `新 A=pa,B=pb または 新 B=pb,A=pa` | 名前とパスワードの組が変わらない |
+| H-06 | ふつう | `m.0.name=B&m.1.name=A` | 「戻る」 | `新 B=pb,A=pa または 新 A=pa,B=pb` | |
+
+### 5.7 Studio の Data 画面（`editor`）
+
+`title` の欄だけの更新を「Edit」から行い、`_sys/data/<entity>.json` に書くかどうかを見る。「書かない」は、データの `title` は「新」、ファイルは「旧」のまま、「Save to the file」のボタンが無く、同じ要求を直接送ってもファイルが変わらないこと。「書く」は、ファイルも「新」になること。`N` はエンティティ名、`ACT` は `method="POST" action="/_sys/data/N.json"`。
+
+| ID | 欄の書き方（ファイル名: 中身） | 結果 | 確かめること |
+|---|---|---|---|
+| P-01 | `N.html: <form ACT><input name="note"></form>` | 書く | パスワードの項目が無い |
+| P-02 | `N.html: <form ACT><input type="password" name="password"></form>` | 書かない | |
+| P-03 | `N.html: <form ACT><input type="password" name="user[password]"></form>` | 書かない | |
+| P-04 | `N.html: <form id="f" ACT></form><input form="f" type="password" name="password">` | 書かない | フォームの外 |
+| P-05 | `N.html: <form ACT><input type="password" name="members.{i}.pw"></form>` | 書かない | |
+| P-06 | `N.html: <form ACT><input type="password" name="{f.name}"></form>` | 書かない | |
+| P-07 | `N.html: <form ACT><input type="password" name="暗証"></form>` | 書かない | |
+| P-08 | `N.htm: <form ACT><input type="password" name="password"></form>` | 書かない | |
+| P-09 | `.N.html: <form ACT><input type="password" name="password"></form>` | 書かない | 「.」のページ |
+| P-10 | `N.html: <form ACT><div data-t-include="_parts/N.html"></div></form>` `_parts/N.html: <input type="password" name="password">` | 書かない | 部品 |
+| P-11 | `N.html: <form ACT><div data-t-include="_parts/N-{?p}.html"></div></form>` `_parts/N-a.html: <input type="password" name="password">` | 書かない | `{ }` で選ぶ部品 |
+| P-12 | `N.html: <form ACT><input type="text" name="code"></form><form ACT><input type="password" name="code"></form>` | 書かない | 同じ名前のふつうの欄が先にある |
+| P-13 | `N.html: <form method="POST" action="/_sys/data/N.json?_method=DELETE&id=0"><input type="password" name="password"></form>` | 書かない | |
+| P-14 | `N.html: <form method="GET" action="N.html"><input type="password" name="password"></form>` | 書く | 書き込まないフォーム |
+
+「Edit」と「Create」は、欄が `title`・`m.0.name`・`m.0.pw`・`user.nick`・`tags`（`<select multiple>`）・`kinds`（同じ名前のチェックボックス 2 つ）のフォームがあるエンティティで行う。データには、2 行目の `m`、`m.0.memo`、`user.pw`、`extra` もある。
+
+| ID | 操作 | 期待結果 | 確かめること |
+|---|---|---|---|
+| P-20 | 「Edit」で `title`・`m.0.name`・`user.nick` を変えて保存する | `新、C、n2、ほかは同じ` | 画面に無い行と項目は残る |
+| P-21 | 「Edit」と「Create」に `kinds` の欄があるかを見る。どちらにも、`title` と一緒に `kinds=c` を送る | `Edit 欄 なし、直、["c","d"]、Create 欄 なし、作、なし` | 一覧をまとめて持つ項目は表示だけ |
+| P-22 | `tags` で同じことをする（`tags=a`） | `Edit 欄 なし、直、["a","b"]、Create 欄 なし、作、なし` | |
+| P-26 | 改行のある文章（`<textarea>`。改行は LF）と、2 行の一覧 `A=pa,B=pb` を持つレコードの `title` だけを、「Edit」で変える | `新、文章 同じ、A=pa,B=pb` | 改行も変わらない |
+| P-23 | 同じエンティティの画面の文と、「Save to the file」の要求を直接送ったときの文を見る | `画面 あり、消える案内 あり、断る文 あり` | パスワードの項目があるので書かない、と分かる |
+| P-24 | 読み取れないページがあるプロジェクトで、パスワードの項目の無いエンティティの `title` を変える | `データ 新、ファイル 旧、ボタン なし、画面 あり、断る文 あり` | 理由と、することが出る |
+| P-25 | 読み取れるように戻し、画面を開き直して「Save to the file」を押す | `ボタン あり、ファイル 新` | |
+
+### 5.8 リリース案内の手順（`changelog`）
+
+`CHANGELOG.md` の「する必要があること」の 1〜6 を、書いてあるとおりに行う。1 と 2 の「以前の版」には、変更前の版（0c31a63）の CLI ビルドを使う。
+
+| ID | 操作 | 期待結果 | 確かめること |
+|---|---|---|---|
+| X-01 | 手順 1: 以前の版の出力フォルダから、`.env` と `.git` を消し（`.htaccess` は残す）、今の版で書き出し直す。「.」の名前を見る | `.env .git .htaccess → .htaccess、終了コード 0` | もう一度は出力されない |
+| X-02 | 手順 2: データを読み込むページのソースにパスワードがあるかを、書き出し直す前と後で見る | `あり → [佐藤][]` | |
+| X-03 | 手順 3: パスワードを表示するページに `<meta>` を書く前と後、レイアウトに書いたとき、`data-t-notify` のエンティティのときを、開発モード（プレビューと同じ）で開く | `[佐藤][] → [佐藤][SEC-1]、レイアウト [佐藤][SEC-1]、通知 [佐藤][]` | |
+| X-04 | 手順 4: パスワードを条件に書いたページを、正しい値・間違った値で開く。間違いが 10 回になったあと、正しい値で開く | `正 1、間違い 0、10 回のあと 0` | |
+| X-05 | 手順 5: `id` の無い一覧のフォームに `id` の欄を足し、1・2 を入れて保存する。次に、並べ替え・追加・内容の変更を 1 回で保存する | `旧 1.A=pa,2.B=pb → 新 2.X=pb,3.N=pn,1.Y=pa` | |
+| X-06 | 手順 6: Studio で書き出し、`.htaccess` があるかを見る。自分で入れて、Studio と CLI で書き出し直す | `なし → Studio mine、CLI mine、s.html あり` | 自分で入れたものは残る |
+
 ## 6. 読み取れないとき・`$` を含むデータ・互換性
 
 ### 6.1 フォームを読み取れないとき（`error`）
@@ -609,8 +862,8 @@ const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, u
 |---|---|---|
 | T-01 | `cd $R && npm test`（`npm run test:examples` と、その中の docs のリンク検査 `docs_links.test.js` を含む） | すべて成功 |
 | T-02 | `cd $R/engine && node --test tests/*.test.js`（T-01 に含まれないテスト） | すべて成功 |
-| T-03 | `git -C $R diff 61478ea -- '*.test.js' '*.test.cjs'` を見る | 期待値の変更は、docs と CHANGELOG に書いた動きだけ |
-| T-04 | `cd $R/engine && node --test tests/server/{secret_names_unit,dot_names,private_values,password_update}.test.js tests/integration/private_values_build.test.js` | すべて成功。この表に無い細かい規則（同時の要求でも 10 回を超えないこと、名前の比べ方、`data-t-shown` を自分で書いて送った場合など）は、これらで確かめる |
+| T-03 | `git -C $R diff 0c31a63 -- '*.test.js' '*.test.cjs'` を見る | 期待値の変更は、docs と CHANGELOG に書いた動きだけ |
+| T-04 | `cd $R/engine && node --test tests/server/{secret_names_unit,dot_names,private_values,password_update,password_lists,password_forms,studio_passwords}.test.js tests/integration/private_values_build.test.js` | すべて成功。この表に無い細かい規則（同時の要求でも 10 回を超えないこと、名前と行の比べ方、`data-t-shown` を自分で書いて送った場合、入れ子の一覧、1 行に 2 つ以上のパスワードがある一覧、フォームを読み取れないときの一覧の更新、`autocomplete` の付くフォームなど）は、これらで確かめる |
 | T-05 | `docs/ja` と `docs/en` の変更箇所と、`CHANGELOG.md` の英語・日本語を比べる | 同じ内容 |
 
 ## 9. 確かめないもの
@@ -618,3 +871,4 @@ const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, u
 - Windows・macOS（大文字と小文字を区別しないファイルシステム、短い名前、本物の「使用中」のエラー）。
 - 本物の SSH サーバー・メールサーバー・Webhook の送り先（送る内容だけを確かめる）、MySQL などの外部データベース。
 - 静的なホストでの `.well-known` の配信。
+- `docs/ja/data-api.md` に「見分けられない」「渡さないことがある」と書いた部品の形（部品は `_parts` などのフォルダの `.html` にする）。
