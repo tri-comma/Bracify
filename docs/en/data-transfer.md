@@ -82,7 +82,7 @@ If the data changes while the check screen is open (a form was sent, for example
 |---|---|
 | **Add new records** (selected at first) | Adds the records of the file. Rows whose `id` is already in the data are skipped (their values are not checked either). Existing records do not change |
 | **Update records with the same id** | Updates records that have the same `id` with the content of the file. Fields without a column in the file keep their value. Rows with an empty `id`, or with an `id` that is not in the data, are added. A file without an `id` column, or whose `id`s are all empty, is an error, because every record would be added a second time |
-| **Replace all records** | Makes the data exactly what is in the file. **Records that are not in the file are removed.** Values of fields without a column are removed too |
+| **Replace all records** | Makes the data exactly what is in the file. **Records that are not in the file are removed.** Values of fields that have no column in the file, or that are set to "Do not import", are removed too |
 
 - A row with an empty `id` gets a new one. The same `id` twice in the file, or an `id` with a space before or after it, is an error, for example.
 - **Created and updated times**: the created time of existing records does not change. The updated time becomes the time of the import only for records whose content changed. Added records keep the times in the file, or get the time of the import when there are none.
@@ -185,7 +185,7 @@ First stop the preview, close other programs that have the project open, and ope
 
 1. Entities that show a number of records can still be read. Save them with "Export JSON".
 2. Quit Studio. In the `_sys` folder of the project, move `data.db`, and every file whose name starts with `data.db-`, to another folder. Keep them; do not delete them. Do not move the **folder** called `data`.
-3. Open Studio. Before you start the preview, go to "Backups" and press "Restore..." at the newest backup from before the problem. Check every entity, and press "Restore".
+3. Open Studio. No records are shown yet (entities with a data file, `_sys/data/*.json`, show the content of the file). Before you start the preview, go to "Backups" and press "Restore..." at the newest backup from before the problem. Check every entity, and press "Restore". Restoring does not change the data files. If the file of an entity was newer than the backup, press "Use the file" on the screen of that entity after restoring, to use the content of the file.
 4. Import the files of step 1 with "Update records with the same id" to get back the records added after the backup as well (password fields do not come back this way, because they are not in exported files).
 
 - To undo this, quit Studio, move the new `data.db` and the files whose names start with `data.db-` elsewhere, and then put back all the files you moved in step 2, under their original names.
