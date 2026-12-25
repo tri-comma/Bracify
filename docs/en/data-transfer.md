@@ -74,7 +74,7 @@ Sentences, addresses, postal codes such as `100-0001`, short numbers such as `42
 
 An import is done **completely or not at all**. If it fails on the way, no part of it stays. Also, a [backup](#backups-and-restore) is made automatically just before the import. If the backup cannot be made, nothing is imported. When an import fails and nothing changed, the backup made for it is removed.
 
-If the data changes while the check screen is open (a form was sent, for example), nothing is imported and the result is shown anew. The check screen stops working after 30 minutes without use, or when you quit Studio. Choose the file again.
+If the data changes while the check screen is open (a form was sent, for example), nothing is imported and the result is shown anew. The check screen stops working after 30 minutes without use, or when you quit Studio. When you choose another file for the same entity, or start a check for a fourth entity, the older check stops working too. Choose the file again.
 
 ### Ways of importing
 
@@ -92,7 +92,7 @@ If the data changes while the check screen is open (a form was sent, for example
 
 A column whose name is that of a field, or the label (`<label>`) of an input in your forms, is matched automatically. Otherwise, choose the field on the check screen.
 
-- A column that matches nothing becomes a new field with that name. For columns you do not need, choose "Do not import". A column with a name like "password" is on "Do not import" from the start.
+- A column that matches nothing becomes a new field with that name. A new field cannot have a name that starts with `_`. For columns you do not need, choose "Do not import". A column with a name like "password" is on "Do not import" from the start.
 - **Password fields cannot be imported.** Such a column is not used, and its values are not shown. The stored passwords of records with the same `id` stay, both when updating and with "Replace all records". The password of a record that is removed because it is not in the file goes with the record. Added records have no password: enter it with a form of your project.
 - **File fields cannot be imported either.** The files of records with the same `id` stay as they are.
 
