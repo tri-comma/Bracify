@@ -19,7 +19,7 @@ export R=/home/user/Bracify-129; [ -f "$R/gui/main.js" ]     # 確かめる版�
 export GIT_OPTIONAL_LOCKS=0                                 # git に $R を書かせない
 export W; W=$(mktemp -d); : "${W:?}"; [ "${#W}" -le 60 ]     # 一時フォルダ。ここの外には書かない（パスが長いと Electron が SIGTRAP で落ちる）
 export OLD=$W/old61; mkdir "$OLD"; git -C "$R" archive 61478ea | tar x -C "$OLD"    # 以前の版（一覧の取り込みに使う）
-export BASE=$W/main132; mkdir "$BASE"; git -C "$R" archive 4688cf1 | tar x -C "$BASE"  # この PR の直前の main（F-12・F-17 で比べる）
+export BASE=$W/main160; mkdir "$BASE"; git -C "$R" archive 67cf5a2 | tar x -C "$BASE"  # この PR の直前の main（F-12・F-17 で比べる）
 awk '/^```js t129.cjs$/{f=1;next} /^```$/{f=0} f' "$R/docs/test-specs/issue-129.md" > "$W/t129.cjs"; node --check "$W/t129.cjs"
 awk '/^```js cross.cjs$/{f=1;next} /^```$/{f=0} f' "$R/docs/test-specs/issue-129.md" > "$W/cross.cjs"
 state() { git -C "$R" status --porcelain --ignored; find "$HOME/.bracify" -printf '%p %s %T@\n' 2>/dev/null | sort || true; }
@@ -339,6 +339,7 @@ main(async () => {
 | G-13 | 書き出しの間（D-05 の大きさ）、`GET /` と別のプロジェクトの画面を 0.1 秒おきに開き、別のプロジェクトの「Start preview」も押す | どれも書き出しの終わりを待たずに応える（待つのは長くて 1 ページ分）。書き出しの結果は G-04 と同じく CLI と一致する |
 | G-14 | 書き出しの間に、別のプロジェクトを同じフォルダへ書き出す。末尾に `/` を付けたパス、シンボリックリンク経由のパスでも行う | `Another export to this folder is running. Wait until it ends.` で断る。先の書き出しは終わり、別のプロジェクトのファイルは混ざらない。別のフォルダへなら同時に書き出せる |
 | G-15 | 書き出しの間に、同じプロジェクトの「Choose...」で別のフォルダを選ぶ | 書き出しは始めのフォルダに最後まで書く。終わったあとの書き出し先は、選んだフォルダのまま |
+| G-16 | 前回の書き出しの記録に「.」で始まる名前（`.env`・`.git/HEAD`・`.htaccess`）があるプロジェクト（`b.data/data.db` の `exportDir`・`exportFiles` を、Studio を止めて書く。`hashes` は中身の sha256。`.git/HEAD` だけ書いたあとで中身を変える）で、G-11 と同じく途中で終了し、起動し直して同じフォルダへ書き出す | 途中の終了では、どの名前のファイルも消えない。次の書き出しで、変わっていない `.env` は消え、変えた `.git` は残って画面に名前が出る。`.htaccess` は残る |
 
 ## 10. H: 自動テスト
 
@@ -353,11 +354,11 @@ grep -hE '(tests|pass|fail|cancelled|skipped) [0-9]+$' "$W/npm.log" "$W/top.log"
 
 | ID | 期待結果 |
 |---|---|
-| H-01 | 両方とも `fail 0`・`cancelled 0`。スキップは、以前からの 1 件と、環境が無いときだけのもの（IPv6・外向きのアドレス・画面が無いなど。理由が表示される）だけ。`4688cf1` のテストのうち消したものがあれば、理由が説明できる（`git -C "$R" diff --stat 4688cf1 -- "*/tests/*"`） |
-| H-02 | `gui/tests/` が `npm test` に入っていて、本物の Electron のテストがスキップされていない（`skipped` の理由を読む） |
+| H-01 | 両方とも `fail 0`・`cancelled 0`。スキップは、以前からの 1 件と、環境が無いときだけのもの（IPv6・外向きのアドレス・画面が無いなど。理由が表示される）だけ。`67cf5a2` のテストのうち消したものがあれば、理由が説明できる（`git -C "$R" diff --stat 67cf5a2 -- "*/tests/*"`） |
+| H-02 | `engine/tests/studio/studio_app.test.js` が `npm test` に入っていて、本物の Electron のテストがスキップされていない（`skipped` の理由を読む） |
 | H-03 | `DISPLAY` が無く、`xvfb-run` も使えないとき（`PATH` を、`node`・`npm`・`git`・`sh` などへのリンクだけのフォルダにする）、Electron のテストだけが理由付きでスキップされ、ほかは成功する |
 | H-04 | テストの前後で `state` の出力が変わらず、`pgrep -af 'electron\|start.cjs'` の一覧に増えたものが無い（もとからあるものは止めない） |
-| H-05 | 起動の不具合の再発防止: 写し（`copy(R, …)`）の `gui/server.js` から、`gui` の起動の処理が使うメソッドを 1 つずつ消して `gui/tests` を動かすと、毎回失敗する。消さなければ成功する。画面の無い環境（H-03 の形）でも同じ |
+| H-05 | 起動の不具合の再発防止: 写し（`copy(R, …)`）の `gui/server.js` から、`gui` の起動の処理が使うメソッドを 1 つずつ消して `engine/tests/studio/studio_app.test.js` を動かすと、毎回失敗する。消さなければ成功する。画面の無い環境（H-03 の形）でも同じ |
 
 ## 11. I: Windows・macOS（未確認。リリースの前に実機で見る）
 
