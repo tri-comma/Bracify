@@ -46,14 +46,25 @@ const hasPassword = (schema) => !!schema && schema.fields.some(f => f.type === '
 
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o && typeof o === 'object') ? o[k] : undefined, obj);
 
+// A browser sends every line break of a <textarea> as CRLF (#126): a text sent back that differs from the stored one only in
+// the kind of its line breaks is replaced by the stored one, so that a save without an edit changes nothing.
+const toLf = (str) => str.replace(/\r\n?/g, '\n');
+const keepLineBreaks = (sent, stored) => {
+    if (!sent || !stored || typeof sent !== 'object' || typeof stored !== 'object') return;
+    for (const k of Object.keys(sent)) {
+        if (typeof sent[k] !== 'string') keepLineBreaks(sent[k], stored[k]);
+        else if (typeof stored[k] === 'string' && toLf(sent[k]) === toLf(stored[k])) sent[k] = stored[k];
+    }
+};
+
 // Derived properties so Studio pages can render generic forms with plain data-t-if
 const decorateField = (f) => ({
     ...f,
     isEnum: f.type === 'enum',
     isCheckbox: f.type === 'checkbox' || f.type === 'boolean',
     isFile: f.type === 'file',
-    isTextarea: f.type === 'text' && f.maxlength !== null && f.maxlength > 200,
-    isPlain: !(f.type === 'file' || f.type === 'enum' || f.type === 'checkbox' || f.type === 'boolean' || (f.type === 'text' && f.maxlength !== null && f.maxlength > 200)),
+    isTextarea: scanner.isMultiline(f),
+    isPlain: !(f.type === 'file' || f.type === 'enum' || f.type === 'checkbox' || f.type === 'boolean' || scanner.isMultiline(f)),
     inputType: ({ string: 'text', unknown: 'text', object: 'text', text: 'text', enum: 'text', boolean: 'checkbox' })[f.type] || f.type
 });
 
@@ -74,8 +85,12 @@ const toCell = (field, record, project) => {
     const raw = getPath(record, field.name);
     const link = field.type === 'file' ? fileLink(raw, project) : null;
     // A file is shown as a link with its name (never the raw object); Data cannot send files
-    const value = link ? link.name : displayValue(raw);
-    const d = decorateField(field);
+    let value = link ? link.name : displayValue(raw);
+    // A text with line breaks gets a <textarea> whatever the form of the site has (#126)
+    const hasLines = typeof raw === 'string' && /[\r\n]/.test(raw) && ['text', 'string', 'unknown'].includes(field.type);
+    const d = decorateField(hasLines ? { ...field, multiline: true } : field);
+    // An HTML parser drops the first line break of a <textarea>: one more keeps the text's own
+    if (d.isTextarea && /^[\r\n]/.test(value)) value = '\n' + value;
     return {
         ...d,
         value,
@@ -353,6 +368,7 @@ class StudioData {
                         if (!q.id) throw new UserError('Record id is required');
                         const existing = (await dbm.find(q.entity, { id: q.id }))[0];
                         if (!existing) throw new UserError(`Record not found: ${q.id}`);
+                        keepLineBreaks(data, existing);
                         const next = this.server.deepMerge(structuredClone(existing), data);
                         delete next.id;
                         // A submitted empty number / multi value clears the field

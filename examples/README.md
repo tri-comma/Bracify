@@ -81,7 +81,7 @@ so there is nothing to build for this app.
 | `data-t-redirect` | hidden `data-t-redirect` field in every form (`book-new.html`, `book-edit.html`, `books.html`, `book.html`, `authors.html`, ...) |
 | Form `POST` / `PUT` / `DELETE` (`?_method=`) | create: `book-new.html`, `author-new.html`, review form in `book.html`; update: `book-edit.html`, `author-edit.html`; delete: `book-edit.html`, `books.html`, `authors.html` |
 | Nested form field names (`meta.isbn`, `tags.0`, `links.0.label`) | `_parts/book-fields.html`, `_parts/author-fields.html` |
-| Pipes: `date number currency uppercase lowercase truncate default ternary json` and chaining | `pipes.html` (one line each), plus `book.html`, `books.html`, `index.html` |
+| Pipes: `date number currency uppercase lowercase truncate default ternary json lines markdown` and chaining | `pipes.html` (one line each), plus `book.html`, `books.html`, `index.html` |
 | `_sys.query`, `{?x}` shortcut, `_length` | `pipes.html`, `books.html`, `index.html` (`books._length`), `about.html` |
 | Placeholder escaping `\{ \}` | `about.html` |
 | Event handler data pattern (`data-*` + `this.dataset`) | delete buttons (`books.html`, `book-edit.html`, `authors.html`), `pipes.html` |
