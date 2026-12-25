@@ -296,8 +296,8 @@ run a
 | F-14 | Studio の「Start preview」で動かしたプレビューの待ち受けを `ss` か `lsof` で見る。`os.networkInterfaces()` の外向きの IPv4 のアドレスでつなぐ（無い環境では未確認と書く）。「Open preview」を押す | 待ち受けは `127.0.0.1` だけで、外向きのアドレスにはつながらない。`external` は `http://127.0.0.1:<port>/` で、200 で開ける |
 | F-15 | F-14 のプレビューへ `req` で、`/`・`/bracify.js`・`/_sys/dev/events` の GET と、Data API の POST を送る。`Host` は (1) `127.0.0.1:<port>`・`localhost:<port>`・`app.localhost:<port>`・`192.0.2.1:<port>`・`[::1]:<port>`、(2) `example.com:<port>`・`localhost.example.com:<port>` | (1) 今までどおり開ける（`localhost`・`*.localhost`・IP アドレスだけを受け付ける。`/_sys/dev/events` はつながったままになるので、状態コードを見て切る）。(2) すべて 403 で、データも変わらない。プレビューのページに F-06 の枠の禁止のヘッダーは付かない |
 | F-16 | 「Port」の番号を、別のプログラムで `127.0.0.1`・`0.0.0.0`・`::1`・`::`（`ipv6Only` あり・なし）のそれぞれ 1 つだけで待ち受けてから、プレビューを起動する | どの場合も使われている番号を選ばず、次の空いている番号で動く。「Port」と「Open preview」もその番号。別のプログラムは動いたまま。IPv6 の無い PC では、空いている番号でふつうに起動でき、`::1`・`::` の場合は「未確認」と書く |
-| F-17 | `engine/start.cjs <フォルダ> <port>` を自分で動かす。(1) `node` で、`--dev` あり・なし、`BRACIFY_HOST` なし・`BRACIFY_HOST=127.0.0.1`、(2) (1) と同じ `--dev` を、`ipc` 付きの `spawn` で、(3) `--dev --studio-preview` を `ipc` なしで | (1)(2) 直前の main と同じ: `BRACIFY_HOST` なしでは外向きのアドレスと `Host: example.com` でも開け、ありではそのアドレスだけで待ち受ける。(3) `127.0.0.1` だけで待ち受け、`Host: example.com` は 403 |
-| F-18 | F-14 のプレビューを Chromium の 2 つのタブで、`http://127.0.0.1:<port>/` と `http://localhost:<port>/` で開き、再読み込みせずに待つ。順に (1) `index.html` の見出し、(2) CSS だけ、(3) `_sys/data/*.json` を保存し、(4) Studio の Data で 1 件直し、(5) 欄に入力してから `index.html` を保存する | 両方のタブで、数秒のうちに (1)(3)(4) の内容が新しくなる。(2) は見た目だけが変わり、入力した内容が残る。(5) は読み込み直さず、「ファイルが変更されました。」と「更新する」が出て、押すと新しくなる（自動更新の細かい動きは `issue-132.md` で見る） |
+| F-17 | `engine/start.cjs <フォルダ> <port>` を自分で動かす。(1) `node` で、`--dev` あり・なし、`BRACIFY_HOST` なし・`BRACIFY_HOST=127.0.0.1`、(2) (1) と同じ `--dev` を、`ipc` 付きの `spawn` で、(3) `--dev --studio-preview` を `ipc` なしで | (1)(2) 待ち受けるアドレスと、F-15 の各 `Host` での状態コードが、直前の main の同じ起動と同じ（外向きのアドレスが無い環境では、その分は「未確認」と書く）。(3) `127.0.0.1` だけで待ち受け、`Host: example.com` は 403 |
+| F-18 | F-14 のプレビューを Chromium の 2 つのタブで、`http://127.0.0.1:<port>/` と `http://localhost:<port>/` で開き、再読み込みせずに待つ。順に (1) `index.html` の見出しを保存する、(2) 両方のタブの欄に入力してから CSS だけを保存し、見たあと両方の欄を元の値（空）に戻す（入力が残っていると、(3)(4) は自動で読み込み直さないのが正しい動き）、(3) `_sys/data/*.json` を保存する、(4) Studio の Data で 1 件直す、(5) 両方の欄に入力してから `index.html` を保存する | 両方のタブで、数秒のうちに (1)(3)(4) の内容が新しくなる。(2) は見た目だけが変わり、入力した内容が残る。(5) は読み込み直さず、「ファイルが変更されました。」と「更新する」が出て、押すと新しくなる（自動更新の細かい動きは `issue-132.md` で見る） |
 
 ```js cross.cjs
 const { box, req, until, ok, main, chromium } = require('./t129.cjs');
@@ -327,19 +327,19 @@ main(async () => {
 | G-01 | Data: フォームのあるプロジェクトで、登録・編集・削除、入力の誤り、データのファイルの食い違いの解消、Scaffold と「Create inbox page」。`post()` で送るときは、画面と同じく `data-t-redirect` を渡し、`records` は実在するエンティティで送る | `docs/ja/studio.md` のとおり。対象のプロジェクトだけが変わり、`b.data/data.db` にそのデータは入らない |
 | G-02 | Settings: 値・タイムゾーン・管理者パスワードの保存、誤った値。`post()` で送るときは、画面と同じく `data-t-redirect` を渡す | `_sys/settings.json` に保存される。誤りでは何も保存しない。パスワードの元の値はどこにも出ない |
 | G-03 | Publish: `silent(3822)` へ公開 → 約 20 秒待つ。公開したことのあるプロジェクト（`b.own([{ …, ...PUB, publish_host: '127.0.0.1', publish_port: 3822 }])`）でも行い、サーバーの鍵の記録を消す | 進み具合が出て、時間切れの理由で終わり、もう一度送れる。公開したことのある接続先は、公開に失敗しても残る（初めての公開の失敗で残るかは見ない）。パスワードは画面・`data.db`・ログに無い。SSH の鍵は `b.data` にできる |
-| G-04 | Export: 「Choose...」で選んで書き出す。2 回目、ページを 1 つ消して 3 回目 | ファイルの数が出る。書き出したファイルの中身が、同じプロジェクトを CLI（`node <b.app>/cli/index.js <プロジェクト> <出力先>`、`env: b.env`）でビルドしたものと同じ。消したページの分だけが消える |
+| G-04 | Export: 「Choose...」で選んで書き出す。2 回目、ページを 1 つ消して 3 回目 | ファイルの数が出る。書き出したファイルの中身が、同じプロジェクトを CLI（`node <b.app>/cli/index.js <プロジェクト> <出力先>`、`env: b.env`）でビルドしたものと同じで、`$BASE` の CLI でビルドしたものとも同じ。消したページの分だけが消える |
 | G-05 | Protection: 拒否を起こしたプロジェクトの画面 | 今までどおり件数と理由が出る |
 | G-06 | 全画面（一覧・`new`・`project`・`remove`・`data/*`・`settings`・`publish`・`export`）を開き、`a[href]`・`link[rel]`・`script`・`form[action]` を集める | 中へのリンクはすべて 200 で、`{…}` が残らず、コンソールのエラーが無い。「Activate this Project」とヘッダーの「Settings」は無い。GitHub へのリンクの指すファイルがリポジトリにある |
 | G-07 | 動いている Studio の `b.url` を、Chromium の `newContext({ javaScriptEnabled: false })` で開き、作る・開く・起動・止める・名前とポート・フォルダの変更・外すを行う | すべてできる（ダイアログは Studio 側に出る） |
 | G-08 | 画面のボタンと見出しを、`docs/ja/studio.md` の 1・2 章の「」の語と比べる | 同じつづり。すべてある |
 | G-09 | 各画面を幅 600 px と、キーボードだけ（Tab・Enter）で使う。長いパスと、切れ目（空白）の無い 100 文字の名前も入れる。OS の暗い表示でも見る（`b.win.emulateMedia({ colorScheme: 'dark' })`） | 横にはみ出さずに読め、すべてのボタンを押せる。`textarea` と `select` は、暗い画面でほかの欄と同じ見た目（背景・文字・枠の色）。欄と `label` の結び付きは、この issue で作り直した画面（`index`・`new`・`project`・`remove`）だけで見る |
-| G-10 | `docs/ja` と `docs/en`・README・CHANGELOG を読む。`git grep -niE "launcher\|ランチャー\|open-project\|localhost:3000" -- . ':!docs/test-specs'`。`studio/demo.html`（どこからもリンクされない、以前からのページ）は対象外 | ja と en が同じ内容。Launcher の画面を案内する文が残っていない（履歴の取り込みの説明と CHANGELOG は除く）。互換性のない変更が CHANGELOG にある。新しい設定・環境変数は無い |
-| G-11 | 書き出しの途中で終了: 1 回書き出し、プロジェクトのページを 1 つ消し、残りを全部直してから 2 回目を始める（D-05 の大きさ）。半分ほど書けたところで `b.close()` →「Quit」 | 10 秒以内に終わる。**前回のファイルは、消したページの分も含めて 1 つも消えない**。書き出し先のファイルの一覧と、記録（`exportFiles`）が一致する。一時ファイルも残らない。起動し直して同じフォルダへ書き出せ、そこで初めて消したページの分が消える |
-| G-12 | G-11 を、最後の 1 ページの途中で行う。1 回目の書き出しで最後に書かれたページ（更新時刻で分かる）を、データ 2 万件の一覧にして数秒かかるようにし、その 1 つ手前まで書けたら閉じて「Quit」。10 秒を超えるほど重いページでも行う | G-11 と同じ。最後のページが書けても、前回のファイルは消えず、記録とも一致する。重いページでも 10 秒ほどで終わり、プロセスが残らない |
+| G-10 | `docs/ja` と `docs/en`・README・CHANGELOG を読む。`git grep -ni -e launcher -e ランチャー -e open-project -e localhost:3000 -- . ':!docs/test-specs'`。`studio/demo.html`（どこからもリンクされない、以前からのページ）は対象外 | ja と en が同じ内容。Launcher の画面を案内する文が残っていない（履歴の取り込みの説明とそのコード、テスト、CHANGELOG は除く）。`studio.md` の 3 章に、`localhost` と IP アドレス以外で開く案内が無く、自分で起動したときの説明は `deployment.md` の開発モードにある。互換性のない変更が CHANGELOG にある。新しい設定・環境変数は無い |
+| G-11 | 書き出しの途中で終了: 1 回書き出し、プロジェクトのページを 1 つ消し、残りを全部直してから 2 回目を始める（D-05 の形で 500 ページ）。半分ほど書けたところで `b.close()` →「Quit」 | 10 秒以内に終わる。**前回のファイルは、消したページの分も含めて 1 つも消えない**。書き出し先のファイルの一覧と、記録（`exportFiles`）が一致する。一時ファイルも残らない。起動し直して同じフォルダへ書き出せ、そこで初めて消したページの分が消える |
+| G-12 | G-11 を、最後の 1 ページの途中で行う。1 回目の書き出しで最後に書かれたページ（更新時刻で分かる）を、データ 2 万件の一覧にして 1 秒ほどかかるようにし、その 1 つ手前まで書けたら閉じて「Quit」。別の箱で、終わらないページでも行う: 起動の前に、箱の `app/engine/server/static-build.cjs` の `const page = await renderPage(html, composed, relative);` の前に `if (relative === '<最後のページ>' && fs.existsSync(process.env.T129 + '/slow')) await new Promise((r) => setTimeout(r, 30000));` を足し、1 回目の書き出しのあとで `write(b.dir + '/slow', '')` とする | G-11 と同じ。最後のページが書けても、前回のファイルは消えず、記録とも一致する。終わらないページでも、「Quit」から 10 秒ほどで終わり、プロセスが残らない（5 秒待って打ち切る） |
 | G-13 | 書き出しの間（D-05 の大きさ）、`GET /` と別のプロジェクトの画面を 0.1 秒おきに開き、別のプロジェクトの「Start preview」も押す | どれも書き出しの終わりを待たずに応える（待つのは長くて 1 ページ分）。書き出しの結果は G-04 と同じく CLI と一致する |
 | G-14 | 書き出しの間に、別のプロジェクトを同じフォルダへ書き出す。末尾に `/` を付けたパス、シンボリックリンク経由のパスでも行う | `Another export to this folder is running. Wait until it ends.` で断る。先の書き出しは終わり、別のプロジェクトのファイルは混ざらない。別のフォルダへなら同時に書き出せる |
 | G-15 | 書き出しの間に、同じプロジェクトの「Choose...」で別のフォルダを選ぶ | 書き出しは始めのフォルダに最後まで書く。終わったあとの書き出し先は、選んだフォルダのまま |
-| G-16 | 前回の書き出しの記録に「.」で始まる名前（`.env`・`.git/HEAD`・`.htaccess`）があるプロジェクト（`b.data/data.db` の `exportDir`・`exportFiles` を、Studio を止めて書く。`hashes` は中身の sha256。`.git/HEAD` だけ書いたあとで中身を変える）で、G-11 と同じく途中で終了し、起動し直して同じフォルダへ書き出す | 途中の終了では、どの名前のファイルも消えない。次の書き出しで、変わっていない `.env` は消え、変えた `.git` は残って画面に名前が出る。`.htaccess` は残る |
+| G-16 | 前回の書き出しの記録に「.」で始まる名前（`.env`・`.git/HEAD`・`.htaccess`）があるプロジェクト（`b.data/data.db` の `exportDir`・`exportFiles` を、Studio を止めて書く。形は `{ dir, files: [名前], hashes: { 名前: 中身の sha256 }, at }`。`.git/HEAD` だけ書いたあとで中身を変える）で、G-11 と同じく途中で終了し、起動し直して同じフォルダへ書き出す | 途中の終了では、どの名前のファイルも消えない。次の書き出しで、変わっていない `.env` は消え、変えた `.git` は残って画面に名前が出る。`.htaccess` は残る |
 
 ## 10. H: 自動テスト
 
@@ -357,7 +357,7 @@ grep -hE '(tests|pass|fail|cancelled|skipped) [0-9]+$' "$W/npm.log" "$W/top.log"
 | H-01 | 両方とも `fail 0`・`cancelled 0`。スキップは、以前からの 1 件と、環境が無いときだけのもの（IPv6・外向きのアドレス・画面が無いなど。理由が表示される）だけ。`67cf5a2` のテストのうち消したものがあれば、理由が説明できる（`git -C "$R" diff --stat 67cf5a2 -- "*/tests/*"`） |
 | H-02 | `engine/tests/studio/studio_app.test.js` が `npm test` に入っていて、本物の Electron のテストがスキップされていない（`skipped` の理由を読む） |
 | H-03 | `DISPLAY` が無く、`xvfb-run` も使えないとき（`PATH` を、`node`・`npm`・`git`・`sh` などへのリンクだけのフォルダにする）、Electron のテストだけが理由付きでスキップされ、ほかは成功する |
-| H-04 | テストの前後で `state` の出力が変わらず、`pgrep -af 'electron\|start.cjs'` の一覧に増えたものが無い（もとからあるものは止めない） |
+| H-04 | テストの前後で `state` の出力が変わらず、`pgrep -af electron` と `pgrep -af start.cjs` の一覧に増えたものが無い（もとからあるものは止めない） |
 | H-05 | 起動の不具合の再発防止: 写し（`copy(R, …)`）の `gui/server.js` から、`gui` の起動の処理が使うメソッドを 1 つずつ消して `engine/tests/studio/studio_app.test.js` を動かすと、毎回失敗する。消さなければ成功する。画面の無い環境（H-03 の形）でも同じ |
 
 ## 11. I: Windows・macOS（未確認。リリースの前に実機で見る）
