@@ -67,14 +67,14 @@ Studio does not update itself. To use a new version:
 3. On Windows, start `Bracify Studio.exe` in the new folder. On a Mac, replace `Bracify Studio` in the Applications folder with the new one, then start it.
 4. Once it starts, delete the old folder. Before you do, make sure that none of your site folders are inside it.
 
-You may see the first-time warning, and need the same steps, again.
+The list of your projects is stored [outside the Studio folder](./studio.md#where-the-project-list-is-stored), so it is still there in the new version. You may see the first-time warning, and need the same steps, again.
 
 ## Stop using Studio
 
 1. Quit Studio.
 2. On Windows, delete the `Bracify-Studio-…` folder. On a Mac, delete `Bracify Studio` from the Applications folder. Before you do, make sure that none of your site folders are inside what you delete.
 
-Sites you created elsewhere stay as they are. The `.bracify` folder in your home folder also stays. It may hold things such as the key used to publish your sites, so do not delete it if you might use Studio again.
+Sites you created elsewhere stay as they are. The `.bracify` folder in your home folder also stays. It holds the list of your projects, the key used to publish your sites and so on, so do not delete it if you might use Studio again.
 
 ## Troubleshooting
 
