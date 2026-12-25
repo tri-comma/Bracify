@@ -186,14 +186,16 @@ test('data moved from the table of an old version does not come back after a rep
     const p = await s.project({ 'a.html': FORM('site', '<input name="name">') });
     await p.own(async (m) => { await m.projectDB._run("CREATE TABLE kv_store (name TEXT PRIMARY KEY, data TEXT)"); await m.projectDB._run("INSERT INTO kv_store VALUES ('site', '{\"name\":\"old\"}')"); await m.projectDB._run("INSERT INTO kv_store VALUES ('list', '[1]')"); });
     assert.deepStrictEqual((await p.all('site')).map(r => r.name), ['old']);
-    const empty = await p.backup();
-    await p.own(m => m.projectDB._run("DELETE FROM data_records WHERE entity = 'site'"));
-    assert.deepStrictEqual(await p.raw('site'), []);
+    await p.put('site', [{ id: '2', name: 'second' }]); // one record alone would only be updated
+    const names = async () => (await p.all('site')).map(r => r.name); // opens the data anew each time
+    const both = await p.backup();
+    assert.strictEqual((await p.importFile('site', 'id,name\n3,new', { mode: 'replace' })).after.result.text, '1 added, 0 updated, 2 removed');
+    assert.deepStrictEqual([await names(), await names()], [['new'], ['new']]);
     const { name } = await p.backup();
-    await p.restore(empty.name, ['site']);
-    assert.strictEqual((await p.raw('site')).length, 1);
+    await p.restore(both.name, ['site']);
+    assert.deepStrictEqual(await names(), ['old', 'second']);
     await p.restore(name, ['site']);
-    assert.deepStrictEqual([await p.raw('site'), await p.raw('site')], [[], []]);
+    assert.deepStrictEqual([await names(), await names()], [['new'], ['new']]);
 });
 
 test('a restore that fails, or data that changed, leaves the data as it is', async (t) => {
@@ -243,9 +245,23 @@ test('the data changes after the restore screen is shown: nothing is restored', 
 test('a backup holds neither the data of an external database nor names that cannot be used', async () => {
     const p = await s.project(PAGE, { items: ITEMS.items, routed: [{ id: 'x', a: 1 }], '../bad': [{ id: 'y', a: 1 }] });
     await p.own(m => m.projectDB.saveConfig('db', [{ target_entity: 'routed', engine: 'sqlite', option: { storage: path.join(tempDir('bracify-external-'), 'x.db') } }]));
+    // The other database, the way to it, and what an earlier time left of this entity in the built-in one
+    const external = () => p.own(async (m) => [await m.find('routed', {}), await m.projectDB._all("SELECT name, value FROM config WHERE name NOT LIKE 'seed%' ORDER BY name"), await m.projectDB._rows('routed')]);
+    await p.own(m => m.save('routed', 'e1', { a: 'outside' }));
     const { name } = await p.backup();
     const entities = await new Promise((resolve, reject) => { const d = new sqlite3.Database(path.join(folder(p), name), sqlite3.OPEN_READONLY, () => d.all('SELECT DISTINCT entity FROM data_records', (e, rows) => d.close(() => (e ? reject(e) : resolve(rows.map(r => r.entity)))))); });
     assert.deepStrictEqual(entities, ['items']);
+
+    // Restored from a backup that does have the entity: one made before it was moved to the other database
+    const old = '20260101-000000000-manual-0000.db';
+    fs.copyFileSync(path.join(folder(p), name), path.join(folder(p), old));
+    await sql(path.join(folder(p), old), "INSERT INTO data_records VALUES ('routed', 'e1', '{\"a\":\"old\"}')");
+    await p.put('items', [{ id: '1', title: 'now' }]);
+    const before = await external();
+    assert.deepStrictEqual([before[0].map(r => r.a), before[1].map(c => c.name)], [['outside'], ['db']]);
+    const r = await p.restore(old, ['items', 'routed']);
+    assert.deepStrictEqual([r.done, r.shown.rows.filter(x => x.isExternal).map(x => x.entity)], ['restored', ['routed']]);
+    assert.deepStrictEqual([(await p.all('items'))[0].title, await external()], ['A', before]);
 });
 
 test('the backup breaks after the check of the screen, or not every record is copied', async (t) => {
