@@ -70,7 +70,7 @@ so there is nothing to build for this app.
 | Exact-match filters on numbers / booleans | `index.html` (`featured=true`, `rating=5`), `books.html` (`category_id`), `author.html` |
 | Operators `:ne :gt :gte :lt :lte` | in `data-t-if`: `pipes.html`, `book.html`, `index.html`, `author.html`. (They work in source URLs too, on the server and in local mode; the app does not use them there.) |
 | Placeholders, nested access | `{book.meta.isbn}`, `{site.footer.year}` in `book.html`, `_parts/footer.html` |
-| Automatic relations (#18) | `{books.author.name}`, `{books.category.name}` (`books.html`, `index.html`, `author.html`, `pipes.html`), `{topReviews.book.title}` (`index.html`) |
+| Automatic relations (#18, #57) | `{books.author.name}`, `{books.category.name}` (`books.html`, `index.html`, `author.html`, `pipes.html`), `{topReviews.book.title}` (`index.html`); the other way round, `{countryFilter.books._length}` (`authors.html`) |
 | Arithmetic | `books.html` (`price * 1.1`, `price * stock`, `_offset - 3`), `book.html` (`pages / 40`, `(price + 100) * 3`), `pipes.html` (`%`, `/ 0`) |
 | `_index` | `index.html` (`latest._index + 1`), `books.html`, `pipes.html` |
 | Attribute bindings (`href`, `class`, `style`, `value`, `data-*`) | `books.html` (`class="row {shelf.status}"`), `book.html` (`style="width: {rating * 20}%"`), links everywhere |

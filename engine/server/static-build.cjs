@@ -213,6 +213,7 @@ async function build(options) {
         const time = Bracify.sysTime(new Date(options.now ? options.now() : Date.now()), timeZone);
         const isMock = (name) => !!name && Object.prototype.hasOwnProperty.call(mockData, name);
         const feedWarned = new Set();
+        const notice = Bracify.relationNotices(warn);
         const renderPage = async (html, composed, relative) => {
             const skip = queryDependentSources(composed);
             const resolved = {};
@@ -230,7 +231,7 @@ async function build(options) {
             };
             const data = { ...(noData ? errorPage.emptySources(composed) : structuredClone(mockData)), ...EMPTY_SYS(time) };
             const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, {
-                stripAttributes: true, markBound: true, sources,
+                stripAttributes: true, markBound: true, sources, notice,
                 beforeSerialize: isErrorPage ? (document) => finishErrorPage(document, topName) : undefined
             });
             let out = rendered;

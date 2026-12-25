@@ -8,6 +8,7 @@
     <link data-t-source="site" href="_sys/data/site.json">
     <link data-t-source="authors" href="_sys/data/authors.json">
     <link data-t-source="countryFilter" href="_sys/data/authors.json?country={?country}">
+    <link data-t-source="books" href="_sys/data/books.json">
     <link rel="stylesheet" href="style.css">
     <script src="bracify.js"></script>
 </head>
@@ -33,7 +34,7 @@
             <h2><a href="author.html?id={countryFilter.id}">{countryFilter.name}</a>
                 <span class="badge">{countryFilter.country | uppercase}</span>
             </h2>
-            <p class="muted">Born {countryFilter.born}</p>
+            <p class="muted">Born {countryFilter.born} &middot; {countryFilter.books._length} book(s)</p>
             <p>{countryFilter.bio | truncate: 70}</p>
             <p>
                 <span class="tag" data-t-list="countryFilter.genres" data-t-if="countryFilter.genres">{countryFilter.genres}</span>

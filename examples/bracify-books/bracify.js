@@ -98,23 +98,177 @@ const factory = function () {
         }
         return idx;
     }
+    // The names a source of `key` may have: category -> categorys, categoryes, categories, category
+    function pluralNames(key) {
+        const names = [key + 's', key + 'es'];
+        if (key.endsWith('y')) names.push(key.slice(0, -1) + 'ies');
+        names.push(key);
+        return names;
+    }
+    // Returns { value, name }: the related record and the source it was looked for in
     function lookupRelated(root, obj, key) {
         if (!root || typeof root !== 'object' || !key) return NO_RELATION;
         let fk = obj[key + '_id'];
         if (fk === undefined) fk = obj[key + 'Id'];
         if (fk === undefined || fk === null) return NO_RELATION;
-        const names = [key + 's', key + 'es'];
-        if (key.endsWith('y')) names.push(key.slice(0, -1) + 'ies');
-        names.push(key);
         const has = (n) => Object.prototype.hasOwnProperty.call(root, n);
-        for (const n of names) {
+        for (const n of pluralNames(key)) {
             if (!has(n) || root[n] === undefined || root[n] === null || typeof root[n] !== 'object') continue;
             const src = root[n];
             const rec = Array.isArray(src) ? relationIndex(src).get(String(fk))
                 : (String(src.id) === String(fk) ? src : undefined);
-            return rec;
+            return { value: rec, name: n };
         }
         return NO_RELATION;
+    }
+
+    // --- Lists of related records, parent / children, and sources found by their data name (#57) ---
+    // A render keeps two maps in its data (symbols: they follow { ...data } and never reach JSON):
+    // SOURCES: { byName: Map(name -> source), notice }, every data-t-source read so far, with its original value.
+    // KINDS: Map(name -> { source, related }), which source the value now under that name (a row, a scope) comes from. Kept by
+    // name, not on the value: two sources may share one array. related: the value itself was found by relate().
+    const SOURCES = Symbol('bracify.sources');
+    const KINDS = Symbol('bracify.kinds');
+
+    // data: the file name in _sys/data (null for a feed). narrowed: it has a condition (keys only: which source is used must not
+    // depend on the visitor's URL). cut / partial: some records are missing by id, _limit or _offset / or by the total too.
+    function describeSource(name, href, value) {
+        const [path, query] = String(href).split('#')[0].split(/\?(.*)/s);
+        const m = /^[\\/]?_sys[\\/]data[\\/]([a-zA-Z0-9_-]+)\.json$/.exec(path);
+        const keys = Array.from(new URLSearchParams(query || '').keys());
+        const cut = keys.some(k => k === 'id' || k === '_limit' || k === '_offset');
+        const source = { name, data: m ? m[1] : null, value, cut };
+        source.narrowed = keys.some(k => k !== '_sort' && k !== '_order');
+        source.partial = cut || value._total > recordsOf(source).length;
+        return source;
+    }
+    const recordsOf = (source) => Array.isArray(source.value) ? source.value : [source.value];
+
+    // Per source value, built on first use: the field names of its records, and the records by the text of a link field
+    const sourceIndexes = new WeakMap();
+    function sourceIndex(source) {
+        let index = sourceIndexes.get(source.value);
+        if (!index) {
+            index = { fields: new Set(), links: new Map() };
+            for (const r of recordsOf(source)) {
+                if (r && typeof r === 'object') for (const k of Object.keys(r)) if (r[k] !== undefined) index.fields.add(k);
+            }
+            sourceIndexes.set(source.value, index);
+        }
+        return index;
+    }
+    const isBlank = (v) => v === undefined || v === null || v === '';
+    const foreignKey = (record, name) => record[name + '_id'] !== undefined ? record[name + '_id'] : record[name + 'Id'];
+    // The records of a source whose link field is this id, in their order. link: a name (author: author_id / authorId), or null for `id`
+    function linkedRecords(source, link, id) {
+        const { links } = sourceIndex(source);
+        if (!links.has(link)) {
+            const byId = new Map();
+            for (const r of recordsOf(source)) {
+                if (!r || typeof r !== 'object') continue;
+                const v = link === null ? r.id : foreignKey(r, link);
+                if (isBlank(v) || typeof v === 'object') continue;
+                if (byId.has(String(v))) byId.get(String(v)).push(r); else byId.set(String(v), [r]);
+            }
+            links.set(link, byId);
+        }
+        return (!isBlank(id) && typeof id !== 'object' && links.get(link).get(String(id))) || [];
+    }
+    const linkField = (source, link) => [link + '_id', link + 'Id'].find(f => sourceIndex(source).fields.has(f));
+
+    // The sources that read this data: { open: one without conditions, any: whether there is one at all }
+    function sourcesOfData(byName, data) {
+        let open = null, any = false;
+        for (const s of byName.values()) {
+            if (s.data !== data) continue;
+            any = true;
+            if (!s.narrowed && (!open || s.name < open.name)) open = s;
+        }
+        return { open, any };
+    }
+
+    // The reverse of pluralNames, and the likeliest form of each for a notice
+    const singularNames = (name) => [/ies$/.test(name) && name.slice(0, -3) + 'y', /es$/.test(name) && name.slice(0, -2),
+        /s$/.test(name) && name.slice(0, -1), name].filter(Boolean);
+    const likelySingular = (name) => name.replace(/(.)ies$/, '$1y').replace(/(ss|x|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
+    const likelyPlural = (name) => /[^aeiou]y$/.test(name) ? name.slice(0, -1) + 'ies' : name + (/(s|x|z|ch|sh)$/.test(name) ? 'es' : 's');
+
+    // What the author is told about a relation that finds nothing (never the visitor). Only names are written, and nothing at
+    // all when one of them could break the line of a log.
+    const NOTICE_NAME = /^[\p{L}\p{M}\p{N}_.-]{1,100}$/u;
+    function tell({ notice }, names, text, isNote = false) {
+        if (notice && names.every(n => NOTICE_NAME.test(n))) notice(text, isNote);
+    }
+    // write(line, isNote): each notice once per `seen`, 1000 at most
+    const relationNotices = (write, seen = new Set()) => (text, isNote) => {
+        if (seen.has(text) || seen.size >= 1000) return;
+        seen.add(text);
+        write(`[Bracify] ${isNote ? 'Note' : 'WARNING'}: ${text}`, isNote);
+    };
+    const sourceLink = (name, data) => `<link data-t-source="${name}" href="_sys/data/${data}.json">`;
+
+    // `obj.key` for a record of a known source that has no such field: { value, kind }, or null when the name is no relation.
+    // The order is that of docs/ja/attributes.md; a missing source or link field gives undefined, never a wrong count.
+    function relate(registry, obj, kind, key, path) {
+        const { byName } = registry;
+        const { name, data } = kind.source;
+        const none = { value: undefined, kind: undefined };
+        const one = (source, id) => ({ value: linkedRecords(source, null, id)[0], kind: { source, related: true } });
+        const list = (source, link) => ({ value: linkedRecords(source, link, obj.id), kind: { source, related: true } });
+        const narrowedOnly = (wanted, advice) => {
+            tell(registry, [path, wanted], `"${path}": every data source that reads "${wanted}" has conditions. ${advice} (all its records will be in the page source).`);
+            return none;
+        };
+        // The same data, for parent and children
+        const self = () => {
+            const named = byName.get(data);
+            return named && named.data === data && !named.cut ? named : sourcesOfData(byName, data).open;
+        };
+        const noSelf = () => narrowedOnly(data, `Add ${sourceLink(byName.has(data) ? 'all_' + data : data, data)}`);
+
+        const fk = foreignKey(obj, key);
+        if (!isBlank(fk)) {
+            const found = pluralNames(key).map(n => [n, sourcesOfData(byName, n)]);
+            const open = found.find(([, s]) => s.open);
+            if (open) return one(open[1].open, fk);
+            if (key === 'parent' && data) {
+                const source = self();
+                return source ? one(source, fk) : noSelf();
+            }
+            const narrowed = found.find(([, s]) => s.any);
+            if (narrowed) return narrowedOnly(narrowed[0], `Name the one to use "${narrowed[0]}", or add ${sourceLink(narrowed[0], narrowed[0])}`);
+            const plural = likelyPlural(key);
+            tell(registry, [path, plural], `"${path}": no data source for it. Add ${sourceLink(plural, plural)} before it.`);
+            return none;
+        }
+        if ((key + '_id') in obj || (key + 'Id') in obj) return none; // a relation of this record, not filled in
+
+        if (!key.startsWith('_')) {
+            const { open, any } = sourcesOfData(byName, key);
+            const source = byName.get(key) || open;
+            if (!source && any) return narrowedOnly(key, `Name the one to use "${key}", or add ${sourceLink(key, key)}`);
+            if (source) {
+                const own = singularNames(name);
+                const link = own.concat(data ? singularNames(data) : []).find(x => linkField(source, x));
+                const wanted = likelySingular(name) + '_id';
+                if (!link && recordsOf(source).length) {
+                    tell(registry, [path, key, wanted], `"${path}": no record of "${key}" has ${wanted}.`);
+                    return none;
+                }
+                if (source.partial) tell(registry, [path, key], `"${path}": only part of "${key}" is loaded (id / _limit / _offset), so records may be missing.`);
+                if (link && !own.includes(link) && /s$/.test(name)) {
+                    tell(registry, [path, key, link, wanted], `"${path}" uses ${linkField(source, link)}, because no record of "${key}" has ${wanted}.`, true);
+                }
+                return list(source, link || null);
+            }
+        }
+
+        if (key === 'children' && data) {
+            const source = self();
+            if (!source) return noSelf();
+            if (linkField(source, 'parent')) return list(source, 'parent');
+        }
+        return null;
     }
 
     // --- Fields Bracify adds to every saved record (#122, docs/ja/data-api.md "作成日時と更新日時") ---
@@ -330,7 +484,13 @@ const factory = function () {
     }
 
     function getNestedValue(data, path, noExpand = false, noRelation = false) {
-        if (!path) return undefined;
+        return resolvePath(data, path, noExpand, noRelation).value;
+    }
+
+    // The value of a path and the source its records come from (undefined for a plain field): { value, kind }.
+    // forList: the path of a data-t-list
+    function resolvePath(data, path, forList = false, noRelation = false) {
+        if (!path) return {};
         let isNegative = false;
         if (path.startsWith('!')) {
             isNegative = true;
@@ -338,6 +498,7 @@ const factory = function () {
         }
         const keys = path.split('.');
         let value = data;
+        let kind;
 
         for (let i = 0; i < keys.length; i++) {
             let key = keys[i];
@@ -376,24 +537,43 @@ const factory = function () {
             if (key === '_length') {
                 if (value !== undefined && value !== null && typeof value.length === 'number') {
                     value = value.length;
+                    kind = undefined;
                     continue;
                 }
             }
             // _total: matches before _limit/_offset (meta property set by the data fetchers); falls back to the length
             if (key === '_total' && Array.isArray(value) && typeof value._total !== 'number') {
                 value = value.length;
+                kind = undefined;
                 continue;
             }
 
             if (value === undefined || value === null) break;
             if (!noRelation && typeof value === 'object' && !Array.isArray(value) && !(key in value)) {
                 const related = lookupRelated(data, value, key);
-                if (related !== NO_RELATION) { value = related; continue; }
+                if (related !== NO_RELATION) {
+                    value = related.value;
+                    kind = data[KINDS] && data[KINDS].get(related.name);
+                    continue;
+                }
+                if (kind) {
+                    const shown = keys.slice(0, i + 1).join('.');
+                    const found = relate(data[SOURCES], value, kind, key, shown);
+                    if (found) { ({ value, kind } = found); continue; }
+                    // Only a list or a count of a name that no record has: any other may just be a field not filled in (as
+                    // children is without any parent_id)
+                    const counted = keys[i + 1] === '_length' || keys[i + 1] === '_total' || (forList && i === keys.length - 1);
+                    if (counted && key !== 'children' && !key.startsWith('_') && !sourceIndex(kind.source).fields.has(key)) {
+                        tell(data[SOURCES], [shown, key], `"${shown}": no such field, and no data source "${key}" is loaded.`);
+                    }
+                }
             }
+            if (value === data) kind = data[KINDS] && data[KINDS].get(key);
+            else if (!(Array.isArray(value) && isNumericKey)) kind = undefined;
             value = value[key];
         }
 
-        return isNegative ? !isTruthy(value) : value;
+        return isNegative ? { value: !isTruthy(value) } : { value, kind };
     }
 
     const pipes = {
@@ -671,8 +851,13 @@ const factory = function () {
         if (lookupKey.startsWith('?')) lookupKey = '_sys.query.' + lookupKey.substring(1);
         // Arithmetic expressions (e.g. "{price * 1.1}") are evaluated safely,
         // otherwise the placeholder body is treated as a plain data path.
-        let val = isArithmeticExpression(lookupKey) ? evaluateExpression(lookupKey, data) : getNestedValue(data, lookupKey);
-        let html;
+        let val, html;
+        if (isArithmeticExpression(lookupKey)) val = evaluateExpression(lookupKey, data);
+        else {
+            const found = resolvePath(data, lookupKey);
+            // A relation itself is no text ({authors.books}): empty, as before there were any (#57)
+            if (!(found.kind && found.kind.related)) val = found.value;
+        }
 
         if (pipeExpr) {
             if (val === undefined && !isLoadedContext(lookupKey, data, ctx)) return { val };
@@ -734,6 +919,8 @@ const factory = function () {
         let resolvedStr = conditionStr;
         if (conditionStr.indexOf('{') !== -1) {
             resolvedStr = resolveValue(conditionStr, data);
+            // The visitor may have decided the names below: no notice about them, or the log could be filled with made-up ones
+            if (data && data[SOURCES]) data = { ...data, [SOURCES]: { ...data[SOURCES], notice: null } };
         }
 
         // Ensure we have a string to parse for multiple conditions
@@ -1255,8 +1442,13 @@ const factory = function () {
         return (String(rawHref).match(/\{[^{}]*\}/g) || []).every(p => /^\{\s*(\?|_sys\.)/.test(p));
     }
 
+    // What the links gave to names that nothing else had set in __BRACIFY_DATA__. A page shows those of its own links only: after
+    // a page change in local mode, the ones of the page before are still there (#57)
+    const linkedData = new Map();
+
     // sources (local mode, #127): records what the links of <head> gave; those of the body are recorded when it is rendered
-    async function preloadSources(sources) {
+    // headSources: takes [name, href, value] of the links of <head>, in their order (the engine meets those of the body itself)
+    async function preloadSources(sources, headSources = []) {
         if (typeof document === 'undefined') return {};
         // Initial load: the server's state element is the source when its publishing script did not run
         if (typeof window !== 'undefined' && !window.__BRACIFY_DATA__) {
@@ -1267,8 +1459,10 @@ const factory = function () {
         const links = document.querySelectorAll('link[data-t-source]');
         const sys = (typeof window !== 'undefined' ? window._sys : null) || { query: {}, params: {} };
 
-        const promises = Array.from(links).map(link => {
+        const loaded = new Set();
+        const promises = Array.from(links).map((link, i) => {
             const name = link.getAttribute('data-t-source');
+            const isOurs = !(name in globalData) || linkedData.get(name) === globalData[name];
             let rawHref = link.getAttribute('href');
             const record = (href, value) => {
                 if (sources && document.head.contains(link)) recordSource(sources, link, rawHref, href, value).required = isJudgedInHead(link, rawHref);
@@ -1282,11 +1476,18 @@ const factory = function () {
             rawHref = expandAutoBind(rawHref);
             const href = resolveSourceHref(rawHref, { _sys: sys }, true).replace(UNESCAPE_RE, '$1');
             const fetcher = (typeof window !== 'undefined' && window.BracifyFetcher) || browserLocalFetcher;
-            return fetcher(href, name).then(data => { record(href, data); if (data) globalData[name] = data; });
+            return fetcher(href, name).then(data => {
+                record(href, data);
+                if (!data) return;
+                globalData[name] = data;
+                loaded.add(name);
+                if (isOurs) linkedData.set(name, data);
+                if (document.head.contains(link)) headSources[i] = [name, href, data];
+            });
         });
         await Promise.all(promises);
         if (typeof window !== 'undefined') window.__BRACIFY_DATA__ = globalData;
-        return globalData;
+        return Object.fromEntries(Object.entries(globalData).filter(([k, v]) => loaded.has(k) || !(linkedData.has(k) && linkedData.get(k) === v)));
     }
 
     function mock(name, data) {
@@ -1712,6 +1913,14 @@ const factory = function () {
             this.dataFetcher = options.dataFetcher || null;
             this.includeResolver = options.includeResolver || (async () => null);
             this.logger = options.logger || null;
+            this.notice = options.notice || null; // relationNotices(), for the author (#57)
+        }
+        // Makes a source known to the relations (#57). New maps: a row shares its own with the other rows.
+        addSource(data, name, href, value) {
+            if (name === '_sys' || !value || typeof value !== 'object') return;
+            const source = describeSource(name, href, value);
+            data[SOURCES] = { byName: new Map(data[SOURCES] && data[SOURCES].byName).set(name, source), notice: this.notice };
+            data[KINDS] = new Map(data[KINDS]).set(name, { source, related: false });
         }
         log(msg) { if (this.logger) this.logger(msg); }
         async processElement(element, data, options = {}) {
@@ -1779,7 +1988,7 @@ const factory = function () {
             if (localConfig.processBindings && element.hasAttribute('data-t-scope')) {
                 // Create a NEW config object for children to avoid sibling leakage
                 const scopeKey = element.getAttribute('data-t-scope');
-                let val = getNestedValue(data, scopeKey);
+                let { value: val, kind } = resolvePath(data, scopeKey);
                 localConfig = { ...localConfig, inScope: true };
                 if (val === undefined) {
                     // Root loaded but the path is missing (e.g. a deleted relation): an empty scope, inner
@@ -1789,11 +1998,15 @@ const factory = function () {
                     localConfig.scopeMissing = false;
                     if (Array.isArray(val) && val.length === 1) val = val[0];
                     this.log(`[Engine] Scope: ${scopeKey} -> Object(${Object.keys(val || {}).join(',')})`);
-                    data = { ...data, [scopeKey]: val };
+                    const kinds = new Map(data[KINDS]);
+                    if (kind) kinds.set(scopeKey, kind); else kinds.delete(scopeKey);
+                    data = { ...data, [scopeKey]: val, [KINDS]: kinds };
                     // The keys may come from a visitor (a saved field, a URL parameter): none may stand for _sys or for a
                     // created / updated time of another record (#122)
                     if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
-                        data = { ...data, ...Object.fromEntries(Object.entries(val).filter(([k]) => k !== '_sys' && !k.startsWith('_sys.') && !(k.includes('.') && isRecordMeta(k)))) };
+                        const fields = Object.entries(val).filter(([k]) => k !== '_sys' && !k.startsWith('_sys.') && !(k.includes('.') && isRecordMeta(k)));
+                        for (const [k] of fields) kinds.delete(k); // it hides the source of that name
+                        data = { ...data, ...Object.fromEntries(fields) };
                     }
                 }
                 if (localConfig.stripAttributes) element.removeAttribute('data-t-scope');
@@ -1897,6 +2110,7 @@ const factory = function () {
             try {
                 const fetchedData = await fetcher(href, name);
                 if (fetchedData) data[name] = fetchedData;
+                this.addSource(data, name, href, fetchedData);
                 record(href, fetchedData);
             } catch (e) {
                 record(href, null);
@@ -1906,8 +2120,10 @@ const factory = function () {
         async processList(element, data, options) {
             const name = element.getAttribute('data-t-list');
             element.removeAttribute('data-t-list');
-            const listData = getNestedValue(data, name, true);
+            const { value: listData, kind } = resolvePath(data, name, true);
             if (!Array.isArray(listData)) { element.remove(); return true; }
+            const kinds = new Map(data[KINDS]);
+            if (kind) kinds.set(name, kind); else kinds.delete(name);
             const parent = element.parentNode;
             const nextSibling = element.nextSibling;
             const template = element.cloneNode(true);
@@ -1926,7 +2142,7 @@ const factory = function () {
                 if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
                     itemData = { ...item, _index: i };
                 }
-                await this.processElement(clone, { ...data, [name]: itemData }, itemOptions);
+                await this.processElement(clone, { ...data, [name]: itemData, [KINDS]: kinds }, itemOptions);
             }
             return true;
         }
@@ -1974,6 +2190,7 @@ const factory = function () {
         sourceFilters, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
+        relationNotices,
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
     };
 };
@@ -2046,7 +2263,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const generation = navGeneration;
         const isStale = opened ? opened.isStale : () => generation !== navGeneration;
         await ensureSysTime();
-        const data = await BracifyLib.preloadSources(sources);
+        const headSources = [];
+        const data = await BracifyLib.preloadSources(sources, headSources);
         if (sources && await showMissingPage(sources, opened, isStale)) return true;
         const options = {
             includeResolver: async (path) => {
@@ -2076,8 +2294,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         // Enable console logging for hydration debugging
         options.logger = console.log;
 
+        // Local mode only: there the author is the one who looks (#57)
+        if (BracifyLib.rootHandle || location.protocol === 'file:') {
+            options.notice = BracifyLib.relationNotices((line, isNote) => isNote ? console.info(line) : console.warn(line));
+        }
+
         const engine = new BracifyLib.Engine(options);
-        await engine.processElement(document.body, { ...data, _sys: window._sys }, { requireScope: true, sources, ...processOptions });
+        const pageData = { ...data, _sys: window._sys };
+        headSources.forEach(source => engine.addSource(pageData, ...source));
+        await engine.processElement(document.body, pageData, { requireScope: true, sources, ...processOptions });
         if (sources && await showMissingPage(sources, opened, isStale)) return true;
         // The restored values were applied once (#120): drop them so nothing can re-apply them over later edits
         if (window._sys && window._sys.__flash) delete window._sys.__flash;
