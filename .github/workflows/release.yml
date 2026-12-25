@@ -1,0 +1,117 @@
+# Builds the Studio packages (Issue #116).
+# A tag "v<version>" makes a draft release, which a person looks at and publishes. Started by hand, it only builds: the
+# zip files are then on the page of the run.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      # Linux is built and checked, but not distributed. xvfb-run and zip are in the image of the runner.
+      - run: npm run package
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            label: windows-x64
+          - os: macos-15
+            label: mac-apple-silicon
+          - os: macos-15-intel
+            label: mac-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.label }}
+          path: dist/package/Bracify-Studio-*-${{ matrix.label }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Runs no code of the repository: this job can write to it
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: files
+          merge-multiple: true
+      - name: Check the files and list their SHA256
+        shell: bash
+        working-directory: files
+        run: |
+          name="Bracify-Studio-${TAG#v}"
+          expected=$(printf '%s\n' "$name-mac-apple-silicon.zip" "$name-mac-intel.zip" "$name-windows-x64.zip")
+          found=$(find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort)
+          if [ "$found" != "$expected" ]; then
+            printf 'Expected exactly:\n%s\nFound:\n%s\n' "$expected" "$found" >&2
+            exit 1
+          fi
+          sha256sum -- *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Put the files into a draft release
+        shell: bash
+        working-directory: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The list has drafts too; "releases/tags/<tag>" answers 404 for them. When the list cannot be read, the job fails.
+          drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .draft')
+          case "$drafts" in
+            '')
+              gh release create "$TAG" --draft --verify-tag --title "Bracify Studio ${TAG#v}" \
+                --notes "What has changed: https://github.com/$GH_REPO/blob/$TAG/CHANGELOG.md" *.zip SHA256SUMS.txt ;;
+            true)
+              gh release upload "$TAG" --clobber *.zip SHA256SUMS.txt ;;
+            false)
+              echo "The release $TAG is already published; its files are not changed" >&2
+              exit 1 ;;
+            *)
+              echo "There is more than one release for $TAG" >&2
+              exit 1 ;;
+          esac
