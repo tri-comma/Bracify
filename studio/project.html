@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Project | Bracify Studio</title>
+    <title>{t.project.title} | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?id}">
     <link data-t-source="protection" href="_sys/studio/protection.json?project={?id}">
     <link rel="stylesheet" href="common.css">
@@ -14,48 +14,48 @@
 <body data-t-include="_parts/layout.html">
 
     <div data-t-content="main-content">
-        <a href="index.html" class="back">&larr; Back to Projects</a>
+        <a href="index.html" class="back">{t.common.backToProjects}</a>
 
         <div data-t-if="!project.id">
-            <h1>Project</h1>
+            <h1>{t.project.title}</h1>
             <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
-            <p data-t-if="project.unreadable" class="message-error">The project list could not be read. See the log (Help &gt; Show log).</p>
-            <p data-t-if="!project.unreadable">This project is not in the list.</p>
-            <p><a href="index.html" class="btn-secondary">Projects</a></p>
+            <p data-t-if="project.unreadable" class="message-error">{t.common.listUnreadable}</p>
+            <p data-t-if="!project.unreadable">{t.common.notInList}</p>
+            <p><a href="index.html" class="btn-secondary">{t.common.projects}</a></p>
         </div>
 
         <div data-t-if="project.id" class="stack">
             <h1>{project.name}</h1>
 
             <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
-            <p data-t-if="_sys.query.notice=created" class="message-ok">The project was created. Press "Start preview" to see it.</p>
-            <p data-t-if="_sys.query.notice=already" class="message-ok">This folder is already in the list.</p>
-            <p data-t-if="_sys.query.notice=restored" class="message-ok">This project is back in the list, with its earlier settings.</p>
-            <p data-t-if="_sys.query.notice=folder" class="message-ok">The folder was changed.</p>
-            <p data-t-if="_sys.query.notice=saved" class="message-ok">Saved.</p>
+            <p data-t-if="_sys.query.notice=created" class="message-ok">{t.project.created}</p>
+            <p data-t-if="_sys.query.notice=already" class="message-ok">{t.project.already}</p>
+            <p data-t-if="_sys.query.notice=restored" class="message-ok">{t.project.restored}</p>
+            <p data-t-if="_sys.query.notice=folder" class="message-ok">{t.project.folderChanged}</p>
+            <p data-t-if="_sys.query.notice=saved" class="message-ok">{t.common.saved}</p>
 
             <div class="card" data-t-if="project.missing">
-                <p class="message-warning">Folder not found: {project.path}</p>
-                <p>If it is on an external disk, connect the disk and reload this page. If you moved it, press "Change folder".</p>
+                <p class="message-warning">{t.project.missing}</p>
+                <p>{t.project.missingHelp}</p>
             </div>
 
             <div class="card" data-t-if="!project.missing">
-                <span class="section-label">Preview</span>
+                <span class="section-label">{t.project.preview}</span>
                 <p class="status">
-                    <span data-t-if="project.running"><span class="status-dot running"></span>Running: {project.url}</span>
-                    <span data-t-if="!project.running"><span class="status-dot"></span>Stopped</span>
+                    <span data-t-if="project.running"><span class="status-dot running"></span>{t.project.runningAt}</span>
+                    <span data-t-if="!project.running"><span class="status-dot"></span>{t.common.stopped}</span>
                 </p>
                 <div class="actions">
                     <form data-t-if="!project.running" method="POST" action="/_sys/server/start">
                         <input type="hidden" name="id" value="{project.id}">
                         <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
-                        <button type="submit" class="btn-primary">Start preview</button>
+                        <button type="submit" class="btn-primary">{t.common.startPreview}</button>
                     </form>
-                    <a data-t-if="project.running" href="{project.url}" target="_blank" class="btn-primary">Open preview</a>
+                    <a data-t-if="project.running" href="{project.url}" target="_blank" class="btn-primary">{t.common.openPreview}</a>
                     <form data-t-if="project.running" method="POST" action="/_sys/server/stop">
                         <input type="hidden" name="id" value="{project.id}">
                         <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
-                        <button type="submit" class="btn-secondary">Stop preview</button>
+                        <button type="submit" class="btn-secondary">{t.common.stopPreview}</button>
                     </form>
                 </div>
             </div>
@@ -64,70 +64,70 @@
                 <form method="POST" action="/_sys/server/stop">
                     <input type="hidden" name="id" value="{project.id}">
                     <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
-                    <button type="submit" class="btn-secondary">Stop preview</button>
+                    <button type="submit" class="btn-secondary">{t.common.stopPreview}</button>
                 </form>
             </div>
 
             <div class="card">
-                <span class="section-label">Folder</span>
+                <span class="section-label">{t.common.folder}</span>
                 <div class="path">{project.path}</div>
                 <div data-t-if="project.desktop !project.missing">
                     <form method="POST" action="/_sys/studio/projects/show?project={project.id}">
-                        <button type="submit" class="btn-secondary">Show files</button>
+                        <button type="submit" class="btn-secondary">{t.project.showFiles}</button>
                     </form>
-                    <p data-t-if="project.hasIndex" class="hint">Shows index.html in its folder. To edit the page, open the file there with your usual editor.</p>
-                    <p data-t-if="!project.hasIndex" class="hint">Shows the project folder. To edit a page, open its file there with your usual editor.</p>
+                    <p data-t-if="project.hasIndex" class="hint">{t.project.showIndexHelp}</p>
+                    <p data-t-if="!project.hasIndex" class="hint">{t.project.showFolderHelp}</p>
                 </div>
                 <form data-t-if="project.free" method="POST" action="/_sys/studio/projects/folder?project={project.id}">
-                    <input data-t-if="!project.desktop" type="text" name="path" aria-label="Folder" placeholder="Full path of the folder" required style="margin-bottom: 0.75rem;">
-                    <button type="submit" class="btn-secondary">Change folder</button>
+                    <input data-t-if="!project.desktop" type="text" name="path" aria-label="{t.common.folder}" placeholder="{t.common.fullPath}" required style="margin-bottom: 0.75rem;">
+                    <button type="submit" class="btn-secondary">{t.project.changeFolder}</button>
                 </form>
-                <p data-t-if="project.free" class="hint">Use this when you moved the folder, or to use another one.
-                    <span data-t-if="project.published">The next publish sends the new folder to {project.published}.</span></p>
-                <p data-t-if="project.previewing" class="hint">Stop the preview to change the folder.</p>
-                <p data-t-if="project.publishing" class="hint">Publishing is in progress. You can change the folder when it ends.</p>
-                <p data-t-if="project.exporting" class="hint">An export is in progress. You can change the folder when it ends.</p>
+                <p data-t-if="project.free" class="hint">{t.project.changeFolderHelp}
+                    <span data-t-if="project.published">{t.project.nextPublish}</span></p>
+                <p data-t-if="project.previewing" class="hint">{t.project.stopFirst}</p>
+                <p data-t-if="project.publishing" class="hint">{t.project.publishingNow}</p>
+                <p data-t-if="project.exporting" class="hint">{t.project.exportingNow}</p>
             </div>
 
             <div class="card" data-t-if="!project.missing">
-                <span class="section-label">Site</span>
+                <span class="section-label">{t.project.site}</span>
                 <div class="actions">
-                    <a href="data/index.html?project={project.id}" class="btn-secondary">Data</a>
-                    <a href="settings.html?project={project.id}" class="btn-secondary">Settings</a>
-                    <a href="publish.html?project={project.id}" class="btn-secondary">Publish</a>
-                    <a href="export.html?project={project.id}" class="btn-secondary">Export static site</a>
+                    <a href="data/index.html?project={project.id}" class="btn-secondary">{t.common.data}</a>
+                    <a href="settings.html?project={project.id}" class="btn-secondary">{t.common.settings}</a>
+                    <a href="publish.html?project={project.id}" class="btn-secondary">{t.common.publish}</a>
+                    <a href="export.html?project={project.id}" class="btn-secondary">{t.common.export}</a>
                 </div>
             </div>
 
             <div class="card">
-                <span class="section-label">Name and port</span>
+                <span class="section-label">{t.project.nameAndPort}</span>
                 <form method="POST" action="/_sys/studio/projects/update?project={project.id}">
                     <div class="form-group">
-                        <label for="name">Name</label>
+                        <label for="name">{t.project.name}</label>
                         <input type="text" id="name" name="name" value="{project.name}" required>
-                        <p class="hint">Shown in the list. The name of the folder does not change.</p>
+                        <p class="hint">{t.project.nameHelp}</p>
                     </div>
                     <div class="form-group">
-                        <label for="port">Port</label>
+                        <label for="port">{t.common.port}</label>
                         <input type="number" id="port" name="port" value="{project.port}" min="1" max="65535">
-                        <p class="hint">The number in the preview's address. If you leave it empty, a free one is chosen from 3000.
-                            <span data-t-if="project.running">A new number is used from the next start.</span></p>
+                        <p class="hint">{t.project.portHelp}
+                            <span data-t-if="project.running">{t.project.portNext}</span></p>
                     </div>
-                    <button type="submit" class="btn-primary">Save</button>
+                    <button type="submit" class="btn-primary">{t.common.save}</button>
                 </form>
             </div>
 
             <div class="card" data-t-if="!project.missing">
-                <span class="section-label">Protection</span>
-                <h3>Refused sends</h3>
+                <span class="section-label">{t.project.protection}</span>
+                <h3>{t.project.refused}</h3>
                 <p style="font-size: 0.9rem; color: var(--text-muted);">
-                    Sends to public forms that this project's preview server turned away as spam.
+                    {t.project.refusedHelp}
                 </p>
-                <p data-t-if="protection.empty">No refused sends recorded yet.</p>
+                <p data-t-if="protection.empty">{t.project.refusedNone}</p>
                 <div data-t-if="!protection.empty">
                     <table class="data-table">
                         <thead>
-                            <tr><th>Reason</th><th style="text-align: right;">Today</th><th style="text-align: right;">Total</th></tr>
+                            <tr><th>{t.project.reason}</th><th style="text-align: right;">{t.project.today}</th><th style="text-align: right;">{t.project.total}</th></tr>
                         </thead>
                         <tbody>
                             <tr data-t-list="protection.rows">
@@ -136,14 +136,14 @@
                                 <td style="text-align: right;">{protection.rows.total}</td>
                             </tr>
                             <tr>
-                                <td><strong>All reasons</strong></td>
+                                <td><strong>{t.project.allReasons}</strong></td>
                                 <td style="text-align: right;"><strong>{protection.todaySum}</strong></td>
                                 <td style="text-align: right;"><strong>{protection.totalSum}</strong></td>
                             </tr>
                         </tbody>
                     </table>
                     <div data-t-if="protection.hasNearCap" style="margin-top: 1rem;">
-                        <p style="font-size: 0.9rem; color: #f59e0b;">Close to the record limit:</p>
+                        <p style="font-size: 0.9rem; color: #f59e0b;">{t.common.nearCap}</p>
                         <ul>
                             <li data-t-list="protection.nearCap">{protection.nearCap.entity}: {protection.nearCap.count} / {protection.nearCap.cap}</li>
                         </ul>
@@ -152,9 +152,9 @@
             </div>
 
             <div class="card">
-                <span class="section-label">Remove from list</span>
-                <p class="hint">Takes this project out of the list. The folder and its files are not deleted.</p>
-                <a href="remove.html?project={project.id}" class="btn-secondary">Remove from list</a>
+                <span class="section-label">{t.common.removeFromList}</span>
+                <p class="hint">{t.project.removeHelp}</p>
+                <a href="remove.html?project={project.id}" class="btn-secondary">{t.common.removeFromList}</a>
             </div>
         </div>
     </div>

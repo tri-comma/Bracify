@@ -14,6 +14,7 @@ const { secretNames } = require('./secret-names.cjs');
 const { logText } = require('./log-text.cjs');
 const { isPublicPath, isMockData, dotUnit, isHostingFile, readInclude } = require('./public-path.cjs');
 const UserError = require('./user-error.cjs');
+const { t } = require('./studio-i18n/index.cjs');
 
 // The static build (docs/ja/deployment.md "CLI ビルド"), shared by the CLI and the Studio export (#147):
 // every page is written as the HTML the server (SSR) returns for it, with the project's data.
@@ -130,7 +131,7 @@ async function readForms(inputDir, resolveInclude, warn) {
     try {
         return await schemaScanner.scanProjectWriteSchema(inputDir, resolveInclude, { warn });
     } catch (e) {
-        const error = new UserError(`The forms of the project could not be read (${schemaScanner.scanFailure(e)}), so it is not known which fields are passwords. Nothing was exported. Close the programs that use the file or allow reading it, then export again.`);
+        const error = new UserError(t('build.formsUnread', { reason: schemaScanner.scanFailure(e) }));
         error.nothingWritten = true;
         throw error;
     }

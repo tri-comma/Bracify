@@ -13,10 +13,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GUI = path.resolve(HERE, '../../../gui');
 const H = require('../helpers/studio.cjs');
 const SystemServer = require(path.join(GUI, 'server.js'));
-const { startStudio, startProblem } = require(path.join(GUI, 'start-studio.js'));
+const { startStudio, startProblem, startDetail } = require(path.join(GUI, 'start-studio.js'));
 const { whereToOpen, isWebUrl, loadFailed } = require(path.join(GUI, 'navigation.js'));
 const { openLog } = require(path.join(GUI, 'log.js'));
-const TEXT = require(path.join(GUI, 'text.js'));
+const { t: textOf } = require('../../server/studio-i18n/index.cjs');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return false; } };
@@ -122,9 +122,9 @@ test('why Studio could not start', () => {
     const cases = { SQLITE_CORRUPT: ['list', true], SQLITE_NOTADB: ['list', true], SQLITE_BUSY: ['list', false], SQLITE_FULL: ['disk', false], ENOSPC: ['disk', false], EACCES: ['write', false], EPERM: ['write', false], EROFS: ['write', false], SQLITE_READONLY: ['write', false], SQLITE_CANTOPEN: ['write', false], OTHER: ['other', false] };
     for (const [code, [reason, newList]] of Object.entries(cases)) {
         assert.deepStrictEqual(startProblem({ code }), { reason, newList }, code);
-        const detail = TEXT.startDetail({ reason, newList }, { dataDir: '/d', list: '/d/data.db' });
+        const detail = startDetail({ reason, newList }, { dataDir: '/d', list: '/d/data.db' });
         assert.ok(detail);
-        if (reason === 'list') assert.strictEqual(detail, `The project list could not be opened: /d/data.db\n\n${newList ? TEXT.NEW_LIST_HELP : 'Your project folders are not affected.'}`);
+        if (reason === 'list') assert.strictEqual(detail, `The project list could not be opened: /d/data.db\n\n${newList ? textOf('gui.newListHelp') : 'Your project folders are not affected.'}`);
     }
     assert.strictEqual(startProblem(undefined).reason, 'other');
 });
@@ -227,13 +227,13 @@ const needsXvfb = process.platform === 'linux' && !process.env.DISPLAY && !proce
 const noScreen = needsXvfb && spawnSync('which', ['xvfb-run']).status !== 0 ? 'no screen and no xvfb-run here' : false;
 
 // script: the source of a module for electron_hook.cjs. -> { home, lines(), exited, kill(signal), log() }
-function electron(script, { home = H.tempDir('bs-') } = {}) {
+function electron(script, { home = H.tempDir('bs-'), lang = '' } = {}) {
     const run = path.join(home, `run-${Date.now()}.cjs`), out = run + '.out';
     fs.writeFileSync(run, script);
     fs.writeFileSync(out, '');
     const args = ['-r', path.resolve(HERE, '../helpers/electron_hook.cjs'), GUI, `--user-data-dir=${path.join(home, 'ud')}`, ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : [])];
     const bin = require('electron');
-    const env = { ...process.env, HOME: home, USERPROFILE: home, BRACIFY_STUDIO_HOME: home, BRACIFY_TEST_RUN: run, BRACIFY_TEST_OUT: out };
+    const env = { ...process.env, HOME: home, USERPROFILE: home, BRACIFY_STUDIO_HOME: home, BRACIFY_TEST_RUN: run, BRACIFY_TEST_OUT: out, BRACIFY_TEST_LANG: lang };
     delete env.ELECTRON_RUN_AS_NODE;
     const child = needsXvfb ? spawn('xvfb-run', ['-a', bin, ...args], { env, stdio: 'ignore', detached: true }) : spawn(bin, args, { env, stdio: 'ignore', detached: process.platform !== 'win32' });
     const exited = new Promise(r => child.on('exit', r));
@@ -321,7 +321,7 @@ test('Electron: a damaged list; the log; a new list; a second start; quitting du
     assert.strictEqual((await app.line('kept')).kept, true);
     assert.ok(await inTime(app.exited));
     const boxes = app.lines().filter(l => l.box);
-    assert.deepStrictEqual(boxes.map(b => b.box), [TEXT.START_FAILED, TEXT.START_FAILED, TEXT.QUIT_EXPORTING, TEXT.QUIT_EXPORTING]);
+    assert.deepStrictEqual(boxes.map(b => b.box), [textOf('gui.startFailed'), textOf('gui.startFailed'), textOf('gui.quitExporting'), textOf('gui.quitExporting')]);
     assert.strictEqual(boxes[0].detail.split('project folders').length, 2, 'said once');
     assert.deepStrictEqual(boxes[0].buttons, ['Try again', 'Start with a new list', 'Show log', 'Quit']);
     assert.deepStrictEqual(boxes[2].buttons, ['Keep running', 'Quit']);
@@ -341,8 +341,8 @@ test('Electron: Quit ends the app after a failure with a window, and the hidden 
     exports.shown = async ({ say }) => say({ wasShown: true });`);
     const crashing = electron(`exports.shown = async ({ window, sleep }) => { window.webContents.forcefullyCrashRenderer(); await sleep(2000); window.webContents.forcefullyCrashRenderer(); };`);
     assert.deepStrictEqual(await Promise.all([failing, crashing].map(a => exitOf(a, 40000))), [0, 0]);
-    assert.deepStrictEqual(failing.lines().map(({ box, ...l }) => box || l), [{ visible: false }, TEXT.START_FAILED]);
-    assert.deepStrictEqual(crashing.lines().filter(l => l.box).map(l => l.box), [TEXT.START_FAILED]);
+    assert.deepStrictEqual(failing.lines().map(({ box, ...l }) => box || l), [{ visible: false }, textOf('gui.startFailed')]);
+    assert.deepStrictEqual(crashing.lines().filter(l => l.box).map(l => l.box), [textOf('gui.startFailed')]);
 });
 
 test('Electron: quitting at any moment of the start ends cleanly', { skip: noScreen, timeout: 120000 }, async () => {
@@ -407,7 +407,7 @@ test('Electron: the window stops working while the first page loads', { skip: no
     const once = electron(script(1)), often = electron(script(100));
     assert.deepStrictEqual(await Promise.all([exitOf(once, 40000), exitOf(often, 40000)]), [0, 0]);
     assert.match(once.lines()[0].text, /No projects yet/);
-    assert.deepStrictEqual(often.lines().map(l => l.box), [TEXT.START_FAILED]);
+    assert.deepStrictEqual(often.lines().map(l => l.box), [textOf('gui.startFailed')]);
 });
 
 test('Electron: a browser that cannot be opened is written to the log', { skip: noScreen, timeout: 60000 }, async () => {
@@ -416,9 +416,63 @@ test('Electron: a browser that cannot be opened is written to the log', { skip: 
         shell.openExternal = async (url) => { throw new Error('no browser for ' + url); };
         await js("location.href = 'https://example.com/a'; 1"); await sleep(300);
         await js("window.open('https://example.com/b'); 1"); await sleep(300);
-        Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).find(i => i.label === ${JSON.stringify(TEXT.MENU.DOCUMENTATION)}).click();
+        Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).find(i => i.label === ${JSON.stringify(textOf('common.documentation'))}).click();
         await sleep(100); window.close();
     };`);
     assert.strictEqual(await exitOf(app), 0);
-    for (const url of ['https://example.com/a', 'https://example.com/b', TEXT.DOCUMENTATION_URL]) assert.ok(app.log().includes('no browser for ' + url), url);
+    for (const url of ['https://example.com/a', 'https://example.com/b', textOf('common.documentationUrl')]) assert.ok(app.log().includes('no browser for ' + url), url);
+});
+
+test('Electron: a Japanese computer: the menu, the question of the start and the screens; another language changes them, also at the next start', { skip: noScreen, timeout: 120000 }, async () => {
+    const home = H.tempDir('bs-'), data = path.join(home, '.bracify', 'studio');
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(path.join(data, 'data.db'), 'not a database '.repeat(500));
+    const look = `const menu = () => { const items = require('electron').Menu.getApplicationMenu().items.filter(i => i.role !== 'appmenu'); return { menu: items.map(i => i.label), labels: items.flatMap(i => i.submenu.items).filter(i => i.type !== 'separator').map(i => i.label) }; };`;
+    const app = electron(`${look}
+    exports.before = ({ state }) => { state.answers = ['新しい一覧で始める']; };
+    exports.shown = async ({ window, js, press, say }) => {
+        const see = async (key) => say({ [key]: { ...menu(), text: await js('document.body.innerText'), lang: await js('document.documentElement.lang') } });
+        await see('first');
+        await press('Language / 言語');
+        await see('choices');
+        await press('English');
+        await see('english');
+        // The menu of a Mac, made anew for another language: nothing of Electron's own menus is missing
+        const { platform } = process;
+        const tree = (m) => m.items.filter(i => i.type !== 'separator').map(i => (i.submenu ? [i.label, ...tree(i.submenu)] : [i.role, i.label].filter(Boolean).join(' ')));
+        Object.defineProperty(process, 'platform', { value: 'darwin' });
+        await press('日本語');
+        Object.defineProperty(process, 'platform', { value: platform });
+        say({ mac: tree(require('electron').Menu.getApplicationMenu()) });
+        await press('English');
+        window.close();
+    };`, { home, lang: 'ja-JP' });
+    const { first } = await app.line('first'), { choices } = await app.line('choices'), { english } = await app.line('english'), { mac } = await app.line('mac');
+    assert.strictEqual(await exitOf(app), 0);
+    const [box] = app.lines().filter(l => l.box);
+    assert.strictEqual(box.box, 'Bracify Studio を起動できませんでした。');
+    assert.deepStrictEqual(box.buttons, ['もう一度試す', '新しい一覧で始める', 'ログを表示', '終了']);
+    assert.match(box.detail, /[ぁ-ん]/);
+    assert.deepStrictEqual(first.menu, ['編集', '表示', 'ウィンドウ', 'ヘルプ']);
+    assert.ok(first.labels.length > 14 && first.labels.every(l => /[ぁ-んァ-ヶ一-龠]/.test(l)), first.labels.join());
+    assert.strictEqual(first.lang, 'ja');
+    assert.match(first.text, /プロジェクト/);
+    assert.match(choices.text, /この PC の言語に合わせる/);
+    assert.deepStrictEqual(english.menu, ['Edit', 'View', 'Window', 'Help']);
+    assert.ok(english.labels.every(l => /^[A-Z][\w' ]+$/.test(l)), english.labels.join());
+    assert.strictEqual(english.lang, 'en');
+    assert.match(english.text, /Same as this computer/);
+    assert.deepStrictEqual(mac.slice(0, 2), [
+        ['Bracify Studio', 'about Bracify Studio について', 'services サービス', 'hide Bracify Studio を隠す', 'hideothers ほかを隠す', 'unhide すべてを表示', 'quit Bracify Studio を終了'],
+        ['編集', 'undo 元に戻す', 'redo やり直す', 'cut 切り取り', 'copy コピー', 'paste 貼り付け', 'pasteandmatchstyle 書式なしで貼り付け', 'delete 削除', 'selectall すべて選択',
+            ['自動置換', 'showsubstitutions 自動置換を表示', 'togglesmartquotes スマート引用符', 'togglesmartdashes スマートダッシュ記号', 'toggletextreplacement テキストの置き換え'],
+            ['スピーチ', 'startspeaking 読み上げを開始', 'stopspeaking 読み上げを停止']]
+    ]);
+    assert.deepStrictEqual(mac[3], ['ウィンドウ', 'minimize 最小化', 'zoom 拡大 / 縮小', 'front すべてを手前に移動']);
+
+    const again = electron(`${look} exports.shown = async ({ window, js, say }) => { say({ again: { ...menu(), text: await js('document.body.innerText') } }); window.close(); };`, { home, lang: 'ja-JP' });
+    const { again: seen } = await again.line('again');
+    assert.deepStrictEqual(seen.menu, ['Edit', 'View', 'Window', 'Help']);
+    assert.match(seen.text, /No projects yet/);
+    assert.strictEqual(await exitOf(again), 0);
 });

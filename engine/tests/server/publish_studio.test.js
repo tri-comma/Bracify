@@ -320,8 +320,10 @@ test('#105 publish job lifecycle over HTTP (fake publisher)', async (t) => {
     });
 
     await t.test('the ?error= message is shown on the page', async () => {
-        const html = await pageOf('a', '&error=Something%20went%20wrong');
+        const html = await pageOf('a', '&' + server.studioError('Something went wrong'));
         assert.ok(html.includes('Something went wrong'));
+        // Only a message that Studio made (#128)
+        assert.ok(!(await pageOf('a', '&error=Something%20went%20wrong')).includes('Something went wrong'));
     });
 });
 

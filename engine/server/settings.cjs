@@ -1,13 +1,15 @@
 const fs = require('fs');
 const path = require('path');
 const UserError = require('./user-error.cjs');
+const { t } = require('./studio-i18n/index.cjs');
 const auth = require('./auth.cjs');
 const SYS_GITIGNORE = require('./sys-gitignore.cjs');
 const { isValidAddress, missingMailSetting } = require('./notify.cjs');
 
 // Project settings (Issue #118): <project>/_sys/settings.json, edited from the Studio settings screen.
 // Priority per setting: valid environment variable > valid value in the file > default.
-// The registry below is the single list of user-changeable settings (docs/ja/settings.md).
+// The registry below is the single list of user-changeable settings (docs/ja/settings.md). What the screen says about a value
+// that cannot be saved is the text settings.bad.<key>.
 
 const parseNonNegativeInt = (v) => {
     if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? v : undefined;
@@ -28,23 +30,22 @@ const rangedInt = (min, max) => {
 };
 
 // Spam protection limits for public forms (#124). No environment variables.
-const publicSetting = (key, def, max, label) => ({
+const publicSetting = (key, def, max) => ({
     key,
     env: '',
     default: def,
-    ...rangedInt(1, max),
-    message: `${key} must be a whole number from 1 to ${max} (${label})`
+    ...rangedInt(1, max)
 });
 
 // Text settings (#108). No environment variable unless given; an empty value means "absent". The file must hold a string.
 const NO_CONTROL = /^[^\u0000-\u001f\u007f]*$/;
-const stringSetting = (key, { check, message, env = '', envProblem = '', screen = true, normalize = (v) => v.trim() }) => {
+const stringSetting = (key, { check, env = '', envProblem = '', screen = true, normalize = (v) => v.trim() }) => {
     const parse = (v) => {
         if (typeof v !== 'string') return undefined;
         const s = normalize(v);
         return s !== '' && check(s) ? s : undefined;
     };
-    return { key, env, default: '', parse, parseFile: parse, message, envProblem, screen };
+    return { key, env, default: '', parse, parseFile: parse, envProblem, screen };
 };
 const oneOf = (...list) => (v) => list.includes(v);
 const MAIL_PRESETS = {
@@ -71,39 +72,37 @@ const machineTimeZone = () => {
 
 const REGISTRY = [
     // No environment variable: it belongs to the site, not to the server
-    Object.defineProperty(stringSetting('timeZone', { check: isTimeZone, message: 'timeZone must be a time zone name such as Asia/Tokyo' }), 'default', { get: machineTimeZone, enumerable: true }),
+    Object.defineProperty(stringSetting('timeZone', { check: isTimeZone }), 'default', { get: machineTimeZone, enumerable: true }),
     {
         key: 'maxLimit',
         env: 'BRACIFY_MAX_LIMIT',
         default: 1000,
         // File values must really be numbers; env / form values are strings
         parseFile: (v) => (typeof v === 'number' ? parseNonNegativeInt(v) : undefined),
-        parse: parseNonNegativeInt,
-        message: 'maxLimit must be a whole number of 0 or more (0 = no cap)'
+        parse: parseNonNegativeInt
     },
-    publicSetting('publicPerMinute', 5, 100000, 'public sends per minute'),
-    publicSetting('publicPerDay', 100, 100000, 'public sends per day'),
-    publicSetting('publicMaxRecords', 10000, 10000000, 'public record cap'),
+    publicSetting('publicPerMinute', 5, 100000),
+    publicSetting('publicPerDay', 100, 100000),
+    publicSetting('publicMaxRecords', 10000, 10000000),
     // Largest size of one uploaded file, in MB (#107). No environment variable.
-    { key: 'uploadMaxMB', env: '', default: 5, ...rangedInt(1, 100), message: 'uploadMaxMB must be a whole number from 1 to 100 (largest upload in MB)' },
+    { key: 'uploadMaxMB', env: '', default: 5, ...rangedInt(1, 100) },
     // How long a fetched external feed is used before it is fetched again, in minutes (#150). No environment variable.
-    { key: 'feedCacheMinutes', env: '', default: 30, ...rangedInt(1, 1440), message: 'feedCacheMinutes must be a whole number from 1 to 1440 (minutes before a feed is fetched again)' },
+    { key: 'feedCacheMinutes', env: '', default: 30, ...rangedInt(1, 1440) },
     // Mail account, notification addresses and the auto-reply (#108). The password is not here: see secrets.json below.
-    stringSetting('mailService', { check: oneOf('gmail', 'icloud', 'other'), message: 'Mail service must be Gmail, iCloud Mail or Other' }),
-    stringSetting('smtpHost', { check: (v) => /^[A-Za-z0-9.-]{1,253}$/.test(v), message: 'SMTP server must be a host name of up to 253 letters, digits, dots and hyphens' }),
-    { key: 'smtpPort', env: '', default: '', ...rangedInt(1, 65535), message: 'Port must be a whole number from 1 to 65535' },
-    stringSetting('smtpSecurity', { check: oneOf('ssl', 'starttls'), message: 'Encryption must be SSL/TLS or STARTTLS' }),
-    stringSetting('smtpUser', { check: (v) => v.length <= 254 && NO_CONTROL.test(v), message: 'User name must be 1 to 254 characters without line breaks' }),
-    stringSetting('notifyTo', { check: isValidAddress, message: 'Notify to must be one email address' }),
-    stringSetting('mailFrom', { check: isValidAddress, message: 'From must be one email address' }),
-    stringSetting('autoreplySubject', { check: (v) => v.length <= 200 && NO_CONTROL.test(v), message: 'Auto-reply subject must be at most 200 characters on one line' }),
+    stringSetting('mailService', { check: oneOf('gmail', 'icloud', 'other') }),
+    stringSetting('smtpHost', { check: (v) => /^[A-Za-z0-9.-]{1,253}$/.test(v) }),
+    { key: 'smtpPort', env: '', default: '', ...rangedInt(1, 65535) },
+    stringSetting('smtpSecurity', { check: oneOf('ssl', 'starttls') }),
+    stringSetting('smtpUser', { check: (v) => v.length <= 254 && NO_CONTROL.test(v) }),
+    stringSetting('notifyTo', { check: isValidAddress }),
+    stringSetting('mailFrom', { check: isValidAddress }),
+    stringSetting('autoreplySubject', { check: (v) => v.length <= 200 && NO_CONTROL.test(v) }),
     stringSetting('autoreplyText', {
         check: (v) => v.length <= 5000 && !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v),
-        normalize: (v) => v.replace(/\r\n?/g, '\n'),
-        message: 'Auto-reply text must be at most 5000 characters'
+        normalize: (v) => v.replace(/\r\n?/g, '\n')
     }),
     // The webhook has no Studio screen (engineers set it in the file or the environment): a screen save never changes it
-    stringSetting('webhookUrl', { env: WEBHOOK_ENV, envProblem: 'is not an http:// or https:// URL of up to 2048 characters', check: isWebhookUrl, message: 'webhookUrl must be an http:// or https:// URL', screen: false })
+    stringSetting('webhookUrl', { env: WEBHOOK_ENV, envProblem: 'is not an http:// or https:// URL of up to 2048 characters', check: isWebhookUrl, screen: false })
 ];
 
 const FILE_REL = path.join('_sys', 'settings.json');
@@ -289,7 +288,7 @@ const describe = (projectPath) => {
 // Throws a UserError for a mail password that cannot be saved (never echoes it)
 const checkSmtpPassword = (pw) => {
     if (typeof pw !== 'string' || pw.length < 1 || pw.length > 1024 || /[\u0000-\u001f\u007f]/.test(pw)) {
-        throw new UserError('The mail password must be 1 to 1024 characters without line breaks');
+        throw new UserError(t('settings.bad.smtpPassword'));
     }
 };
 
@@ -325,14 +324,14 @@ const writeAtomic = (file, content, mode) => {
 
 // Throws a UserError for a password that cannot be saved (never echoes it)
 const checkAdminPassword = (pw) => {
-    if (typeof pw !== 'string') throw new UserError('Invalid admin password');
-    if (pw.length < auth.MIN_PASSWORD) throw new UserError(`The admin password must be at least ${auth.MIN_PASSWORD} characters`);
-    if (pw.length > auth.MAX_PASSWORD) throw new UserError(`The admin password must be at most ${auth.MAX_PASSWORD} characters`);
+    if (typeof pw !== 'string') throw new UserError(t('settings.bad.adminPassword'));
+    if (pw.length < auth.MIN_PASSWORD) throw new UserError(t('settings.bad.adminPasswordShort', { min: auth.MIN_PASSWORD }));
+    if (pw.length > auth.MAX_PASSWORD) throw new UserError(t('settings.bad.adminPasswordLong', { max: auth.MAX_PASSWORD }));
 };
 
 // input.adminPassword (plain, hashed here synchronously) or input.adminHash (already hashed by the caller, see studio-data)
 const save = (projectPath, input) => {
-    if (!projectPath) throw new UserError('Project path is required');
+    if (!projectPath) throw new UserError(t('settings.bad.projectPath'));
     input = input || {};
     const file = path.join(projectPath, FILE_REL);
     let current = {};
@@ -348,7 +347,7 @@ const save = (projectPath, input) => {
         const raw = input[s.key];
         if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) { delete next[s.key]; continue; }
         const v = s.parse(raw);
-        if (v === undefined) throw new UserError(s.message);
+        if (v === undefined) throw new UserError(t(`settings.bad.${s.key}`));
         next[s.key] = v;
     }
 

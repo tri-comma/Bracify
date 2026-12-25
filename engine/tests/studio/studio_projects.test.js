@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const H = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
-const TEXT = require('../../server/studio-text.cjs');
+const { t: textOf } = require('../../server/studio-i18n/index.cjs');
 const folders = require('../../server/studio-folders.cjs');
 
 let s, home, root;
@@ -68,9 +68,9 @@ const bound = () => { const p = s.server.studioData.projects; return Object.from
 
 test('open: folders that are refused', async () => {
     fs.writeFileSync(path.join(root, 'file'), '');
-    const cases = [[path.join(root, 'none'), TEXT.NOT_FOUND], [path.join(root, 'file'), TEXT.NOT_FOUND], [home, TEXT.TOO_WIDE], [path.dirname(home), TEXT.TOO_WIDE], [path.parse(home).root, TEXT.TOO_WIDE],
-        [s.dataDir, TEXT.STUDIO_FOLDER], [path.dirname(s.dataDir), TEXT.STUDIO_FOLDER], [H.STUDIO_SRC, TEXT.STUDIO_FOLDER], [path.join(H.STUDIO_SRC, 'data'), TEXT.STUDIO_FOLDER]];
-    if (posix) { fs.symlinkSync(home, path.join(root, 'homelink')); cases.push([path.join(root, 'homelink'), TEXT.TOO_WIDE]); }
+    const cases = [[path.join(root, 'none'), textOf('folder.notFound')], [path.join(root, 'file'), textOf('folder.notFound')], [home, textOf('folder.tooWide')], [path.dirname(home), textOf('folder.tooWide')], [path.parse(home).root, textOf('folder.tooWide')],
+        [s.dataDir, textOf('folder.ofStudio')], [path.dirname(s.dataDir), textOf('folder.ofStudio')], [H.STUDIO_SRC, textOf('folder.ofStudio')], [path.join(H.STUDIO_SRC, 'data'), textOf('folder.ofStudio')]];
+    if (posix) { fs.symlinkSync(home, path.join(root, 'homelink')); cases.push([path.join(root, 'homelink'), textOf('folder.tooWide')]); }
     for (const [dir, text] of cases) assert.strictEqual((await s.open(dir)).error, text, dir);
     assert.deepStrictEqual(await s.list(), []);
     assert.ok(!fs.existsSync(path.join(home, '_sys')));
@@ -81,9 +81,9 @@ test('open: only one folder dialog at a time, the one of the export too', async 
     s.pick = () => new Promise(r => { answer = r; });
     const waiting = s.op('open');
     while (!answer) await new Promise(r => setTimeout(r, 10));
-    assert.strictEqual((await s.op('open')).error, TEXT.DIALOG_OPEN);
+    assert.strictEqual((await s.op('open')).error, textOf('error.dialogOpen'));
     await H.registerProject(s.server, { id: 'e', name: 'e', path: root });
-    assert.strictEqual((await s.post('/_sys/studio/export/choose?project=e')).error, TEXT.DIALOG_OPEN);
+    assert.strictEqual((await s.post('/_sys/studio/export/choose?project=e')).error, textOf('error.dialogOpen'));
     answer(null);
     assert.strictEqual((await waiting).error, null);
     assert.strictEqual((await s.open(null)).error, null, 'usable again');
@@ -147,7 +147,7 @@ test('create: nothing that exists is changed, not even an empty folder', async (
     s.pick = root;
     for (const name of ['full', 'empty', 'file']) {
         const r = await s.op('create', { name });
-        assert.deepStrictEqual([r.page, r.name, r.error], ['/new.html', name, TEXT.EXISTS(name)]);
+        assert.deepStrictEqual([r.page, r.name, r.error], ['/new.html', name, textOf('folder.exists', { name })]);
     }
     assert.deepStrictEqual(H.snapshot(root), before);
     assert.deepStrictEqual(await s.list(), []);
@@ -155,8 +155,8 @@ test('create: nothing that exists is changed, not even an empty folder', async (
 
 test('create: names', async () => {
     s.pick = root;
-    const bad = [['', TEXT.NAME_EMPTY], ['  ', TEXT.NAME_EMPTY], ...['a/b', 'a\\b', 'a:b', 'a*', 'a?', 'a"', 'a<', 'a>', 'a|', '.a', 'a.', '..', 'a\tb', 'a\nb'].map(n => [n, TEXT.NAME_CHARACTERS]),
-        ...['CON', 'nul', 'Com1', 'lpt9', 'con.txt', 'AUX.tar.gz', 'prn'].map(n => [n, TEXT.NAME_WINDOWS]), ['a'.repeat(81), TEXT.NAME_LONG], ['あ'.repeat(67), TEXT.NAME_LONG]];
+    const bad = [['', textOf('name.empty')], ['  ', textOf('name.empty')], ...['a/b', 'a\\b', 'a:b', 'a*', 'a?', 'a"', 'a<', 'a>', 'a|', '.a', 'a.', '..', 'a\tb', 'a\nb'].map(n => [n, textOf('name.characters')]),
+        ...['CON', 'nul', 'Com1', 'lpt9', 'con.txt', 'AUX.tar.gz', 'prn'].map(n => [n, textOf('name.windows')]), ['a'.repeat(81), textOf('name.long')], ['あ'.repeat(67), textOf('name.long')]];
     for (const [name, text] of bad) assert.strictEqual((await s.op('create', { name })).error, text, JSON.stringify(name));
     assert.strictEqual(s.dialogs.length, 0, 'the name is checked before the dialog');
     assert.deepStrictEqual(fs.readdirSync(root), []);
@@ -167,17 +167,17 @@ test('create: places that are refused, and a cancelled dialog', async (t) => {
     const a = H.makeSite(path.join(root, 'a')); fs.mkdirSync(path.join(a, 'sub'));
     const { id } = await s.open(a);
     const make = (dir) => { s.pick = dir; return s.op('create', { name: 'n' }); };
-    assert.strictEqual((await make(a)).error, TEXT.INSIDE('a'));
-    assert.strictEqual((await make(path.join(a, 'sub'))).error, TEXT.INSIDE('a'));
-    assert.strictEqual((await make(path.join(root, 'none'))).error, TEXT.NOT_FOUND);
-    assert.strictEqual((await make(s.dataDir)).error, TEXT.STUDIO_FOLDER);
+    assert.strictEqual((await make(a)).error, textOf('folder.inside', { name: 'a' }));
+    assert.strictEqual((await make(path.join(a, 'sub'))).error, textOf('folder.inside', { name: 'a' }));
+    assert.strictEqual((await make(path.join(root, 'none'))).error, textOf('folder.notFound'));
+    assert.strictEqual((await make(s.dataDir)).error, textOf('folder.ofStudio'));
     const cancelled = await make(null);
     assert.deepStrictEqual([cancelled.page, cancelled.name, cancelled.error], ['/new.html', 'n', null]);
     assert.ok(!fs.existsSync(path.join(a, 'n')));
     await s.op('remove', {}, id);
     assert.strictEqual((await make(path.join(a, 'sub'))).error, null, 'inside a project that was removed from the list');
     t.mock.method(fs, 'mkdirSync', () => { throw Object.assign(new Error('EACCES: secret path'), { code: 'EACCES' }); });
-    assert.strictEqual((await make(root)).error, TEXT.NOT_ALLOWED);
+    assert.strictEqual((await make(root)).error, textOf('folder.notAllowed'));
 });
 
 test('create: after a failure partway only what was made is deleted', async (t) => {
@@ -185,7 +185,7 @@ test('create: after a failure partway only what was made is deleted', async (t) 
     const projects = s.server.studioData.projects;
     const target = path.join(root, 'n');
     t.mock.method(projects, 'add', async () => { throw new Error('no database'); });
-    assert.strictEqual((await s.op('create', { name: 'n' })).error, TEXT.UNEXPECTED);
+    assert.strictEqual((await s.op('create', { name: 'n' })).error, textOf('error.unexpected'));
     assert.ok(!fs.existsSync(target));
     // Something another program put there meanwhile stays
     projects.add.mock.mockImplementation(async () => { fs.writeFileSync(path.join(target, 'mine.txt'), 'mine'); throw new Error('no database'); });
@@ -197,7 +197,7 @@ test('create: a missing project of the same place refuses it, a removed one is f
     const target = path.join(root, 'n');
     await H.registerProject(s.server, { id: 'gone', name: 'Old', path: target, ...PUBLISHED });
     s.pick = root;
-    assert.strictEqual((await s.op('create', { name: 'n' })).error, TEXT.POINTS_THERE('Old'));
+    assert.strictEqual((await s.op('create', { name: 'n' })).error, textOf('folder.pointsThere', { name: 'Old' }));
     assert.ok(!fs.existsSync(target));
     await s.op('remove', {}, 'gone');
     const r = await s.op('create', { name: 'n' });
@@ -227,7 +227,7 @@ test('change folder: only the path changes; the files of both folders stay', asy
     s.pick = path.join(root, 'c');
     assert.strictEqual((await s.op('folder', {}, id)).notice, 'folder');
     s.pick = home;
-    assert.strictEqual((await s.op('folder', {}, id)).error, TEXT.TOO_WIDE);
+    assert.strictEqual((await s.op('folder', {}, id)).error, textOf('folder.tooWide'));
 });
 
 test('change folder: the folder of another project is refused; a removed one goes unless it is published', async () => {
@@ -237,7 +237,7 @@ test('change folder: the folder of another project is refused; a removed one goe
     await H.registerProject(s.server, { id: 'c', name: 'C', path: c, removed: true });
     await H.registerProject(s.server, { id: 'd', name: 'D', path: d, removed: true, ...PUBLISHED });
     s.pick = b;
-    assert.strictEqual((await s.op('folder', {}, id)).error, TEXT.USED_BY('B'));
+    assert.strictEqual((await s.op('folder', {}, id)).error, textOf('folder.usedBy', { name: 'B' }));
     s.pick = c;
     assert.strictEqual((await s.op('folder', {}, id)).notice, 'folder');
     assert.strictEqual(await record('c'), undefined);
@@ -252,9 +252,9 @@ test('change folder and remove: refused while something runs, also when it began
     const { id } = await s.open(a);
     const { publish, exporter } = s.server.studioData, { starting } = s.server.processManager;
     const states = [
-        [() => publish.jobs.set(id, { status: 'running' }), () => publish.jobs.delete(id), TEXT.PUBLISHING(TEXT.THEN_FOLDER), TEXT.PUBLISHING(TEXT.THEN_REMOVE)],
-        [() => exporter.running.add(id), () => exporter.running.delete(id), TEXT.EXPORTING(TEXT.THEN_FOLDER), TEXT.EXPORTING(TEXT.THEN_REMOVE)],
-        [() => starting.set(id, Promise.resolve()), () => starting.delete(id), TEXT.STOP_FIRST, null]
+        [() => publish.jobs.set(id, { status: 'running' }), () => publish.jobs.delete(id), textOf('work.publishingFolder'), textOf('work.publishingRemove')],
+        [() => exporter.running.add(id), () => exporter.running.delete(id), textOf('work.exportingFolder'), textOf('work.exportingRemove')],
+        [() => starting.set(id, Promise.resolve()), () => starting.delete(id), textOf('work.previewFolder'), null]
     ];
     for (const [on, off, folderText, removeText] of states) {
         on();
@@ -279,9 +279,9 @@ test('name and port', async () => {
     const { id } = await s.open(H.makeSite(path.join(root, 'a')));
     assert.strictEqual((await s.op('update', { name: ' x/y ', port: ' 4000 ' }, id)).notice, 'saved');
     assert.deepStrictEqual([(await record(id)).name, (await record(id)).port], ['x/y', 4000]);
-    for (const port of ['0', '65536', '-1', '1.5', '1e3', 'x']) assert.strictEqual((await s.op('update', { name: 'z', port }, id)).error, TEXT.PORT, port);
-    assert.strictEqual((await s.op('update', { name: ' ', port: '' }, id)).error, TEXT.NAME_EMPTY);
-    assert.strictEqual((await s.op('update', { name: 'a'.repeat(101), port: '' }, id)).error, TEXT.NAME_LONG);
+    for (const port of ['0', '65536', '-1', '1.5', '1e3', 'x']) assert.strictEqual((await s.op('update', { name: 'z', port }, id)).error, textOf('name.port'), port);
+    assert.strictEqual((await s.op('update', { name: ' ', port: '' }, id)).error, textOf('name.empty'));
+    assert.strictEqual((await s.op('update', { name: 'a'.repeat(101), port: '' }, id)).error, textOf('name.long'));
     assert.strictEqual((await record(id)).name, 'x/y');
     await s.op('update', { name: 'x', port: '' }, id);
     assert.strictEqual((await record(id)).port, '');
@@ -295,7 +295,7 @@ test('show files: index.html, or the folder without one', async () => {
     await s.op('show', {}, id);
     assert.deepStrictEqual(s.shown, [path.join(a, 'index.html'), a]);
     fs.renameSync(a, path.join(root, 'b'));
-    assert.strictEqual((await s.op('show', {}, id)).error, TEXT.NOT_FOUND);
+    assert.strictEqual((await s.op('show', {}, id)).error, textOf('folder.notFound'));
 });
 
 test('a name saved while a preview starts is kept; the page shows the preview; removing stops it', { timeout: 60000 }, async () => {
@@ -324,7 +324,7 @@ test('a name saved while a preview starts is kept; the page shows the preview; r
 test('a preview that cannot start says so without internals', async (t) => {
     const { id } = await s.open(H.makeSite(path.join(root, 'a')));
     t.mock.method(s.server.processManager, 'doStart', async () => { throw new Error('/secret/path'); });
-    assert.strictEqual((await s.post('/_sys/server/start', { id, 'data-t-redirect': '/index.html' })).error, TEXT.PREVIEW_FAILED);
+    assert.strictEqual((await s.post('/_sys/server/start', { id, 'data-t-redirect': '/index.html' })).error, textOf('error.preview'));
 });
 
 test('a publish that ends after the removal is still recorded', async () => {
@@ -364,11 +364,11 @@ test('without the desktop app the folder is typed; with it a sent path is ignore
     s.server.chooseFolderHandler = s.server.showFolderHandler = undefined;
     try {
         assert.ok((await s.page('/index.html')).includes('name="path"'));
-        assert.strictEqual((await s.op('open', { path: 'relative' })).error, TEXT.FULL_PATH);
+        assert.strictEqual((await s.op('open', { path: 'relative' })).error, textOf('folder.fullPath'));
         const r = await s.op('open', { path: `"${dir}"` });
         assert.strictEqual(r.error, null);
         assert.strictEqual((await s.op('create', { name: 'n', parent: root })).notice, 'created');
-        assert.strictEqual((await s.op('show', {}, r.id)).error, TEXT.DESKTOP_ONLY);
+        assert.strictEqual((await s.op('show', {}, r.id)).error, textOf('error.desktopOnly'));
         assert.ok(!(await s.page(`/project.html?id=${r.id}`)).includes('Show files'));
     } finally { [s.server.chooseFolderHandler, s.server.showFolderHandler] = handlers; }
     assert.ok(!(await s.page('/index.html')).includes('name="path"'));

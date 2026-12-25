@@ -295,7 +295,7 @@ test('#147 data source export.json and export.html: folder, warnings with labels
 
     const page = await (await fetch(`${base}/export.html?project=e9&exported=5`)).text();
     assert.ok(page.includes(`value="${path.resolve(out)}"`), 'folder filled in');
-    assert.match(page, /Exported 5 files/);
+    assert.match(page, /Exported files: 5\./);
     assert.match(page, /contact\.html/);
     assert.match(page, /admin\/inbox\.html/);
     assert.match(page, /action="\/_sys\/studio\/export\?project=e9"/);

@@ -13,6 +13,7 @@
 const messages = require('./messages.cjs');
 const { RECORD_META } = require('../lib/engine.cjs');
 const { secretNames } = require('./secret-names.cjs');
+const { t } = require('./studio-i18n/index.cjs');
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -39,12 +40,12 @@ const cleanHost = (host) => {
 // The first thing a mail account still lacks, in words for the settings screen (null = ready)
 const missingMailSetting = (cfg) => {
     const c = cfg && typeof cfg === 'object' ? cfg : {};
-    if (typeof c.user !== 'string' || !c.user) return 'User name is not set';
-    if (typeof c.pass !== 'string' || !c.pass) return 'Password is not set';
-    if (typeof c.host !== 'string' || !c.host) return 'SMTP server is not set';
+    if (typeof c.user !== 'string' || !c.user) return t('mail.noUser');
+    if (typeof c.pass !== 'string' || !c.pass) return t('mail.noPassword');
+    if (typeof c.host !== 'string' || !c.host) return t('mail.noHost');
     const port = Number(c.port);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return 'Port is not set';
-    if (c.security !== 'ssl' && c.security !== 'starttls') return 'Encryption is not set';
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return t('mail.noPort');
+    if (c.security !== 'ssl' && c.security !== 'starttls') return t('mail.noSecurity');
     return null;
 };
 
@@ -125,28 +126,28 @@ const createNotifier = (options = {}) => {
     };
 
     // An error text that is safe to log or to show: one line, no addresses, no password, no URL, at most 300 characters
-    // mail = true: a plain-English sentence for the common mail failures (what to check), the technical detail in parentheses
+    // mail = true: a plain sentence for the common mail failures (what to check), the technical detail in parentheses
     const reasonOf = (e, cfg, extra = [], mail = false) => {
         const first = e && Array.isArray(e.errors) && e.errors.length ? e.errors[0] : null;
         const code = String((e && e.code) || (first && first.code) || '');
         const raw = String((e && e.message) || (first && first.message) || (e !== null && typeof e === 'object' ? '' : e) || '').replace(CONTROL, ' ').trim();
-        const where = cfg && cfg.host ? `${cfg.host}${cfg.port ? ':' + cfg.port : ''}` : 'the mail server';
+        const where = cfg && cfg.host ? `${cfg.host}${cfg.port ? ':' + cfg.port : ''}` : t('mail.server');
         let sentence = '';
         if (mail) {
-            if (code === 'ECONNECTION' || code === 'ECONNREFUSED' || code === 'ECONNRESET') sentence = `The mail server at ${where} did not accept the connection. Check SMTP server and Port.`;
-            else if (code === 'ETIMEDOUT' || /timed? ?out|never received/i.test(raw) && !code) sentence = `The mail server at ${where} did not answer in time. Check SMTP server, Port and Encryption.`;
-            else if (code === 'EDNS' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') sentence = `The mail server name ${cfg && cfg.host ? cfg.host : ''} was not found. Check SMTP server.`.replace('name  was', 'name was');
-            else if (code === 'EAUTH') sentence = 'The mail server refused the user name or password. Gmail needs an app password, iCloud Mail an app-specific password.';
-            else if (code === 'ETLS' || (code === 'ESOCKET' && /tls|ssl|certificate|wrong version|handshake/i.test(raw)) || /^ERR_(TLS|SSL)|CERT_|SELF_SIGNED/.test(code)) sentence = 'A secure connection to the mail server could not be made. Check Encryption and Port.';
-            else if (code === 'ESOCKET') sentence = `The mail server at ${where} did not accept the connection. Check SMTP server and Port.`;
+            if (code === 'ECONNECTION' || code === 'ECONNREFUSED' || code === 'ECONNRESET') sentence = t('mail.refused', { where });
+            else if (code === 'ETIMEDOUT' || /timed? ?out|never received/i.test(raw) && !code) sentence = t('mail.slow', { where });
+            else if (code === 'EDNS' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') sentence = cfg && cfg.host ? t('mail.notFound', { host: cfg.host }) : t('mail.nameNotFound');
+            else if (code === 'EAUTH') sentence = t('mail.login');
+            else if (code === 'ETLS' || (code === 'ESOCKET' && /tls|ssl|certificate|wrong version|handshake/i.test(raw)) || /^ERR_(TLS|SSL)|CERT_|SELF_SIGNED/.test(code)) sentence = t('mail.secure');
+            else if (code === 'ESOCKET') sentence = t('mail.refused', { where });
         }
         // The detail: the server's response or the message; an empty message (AggregateError) falls back to the code
         const detail = (e && e.response && typeof e.response === 'string' ? e.response.replace(CONTROL, ' ').trim() : '') || raw || code;
-        let s = sentence ? (detail ? `${sentence} (${detail})` : sentence) : (detail || 'unknown error');
+        let s = sentence ? (detail ? t('mail.withDetail', { sentence, detail }) : sentence) : (detail || t('mail.unknown'));
         const secrets = [cfg && cfg.pass, cfg && cfg.user, ...extra].filter(x => typeof x === 'string' && x.length > 0);
         for (const secret of secrets) s = s.split(secret).join('[hidden]');
         s = s.replace(/[^\s<>"',;()]+@[^\s<>"',;()]+/g, '[address]').replace(/\s+/g, ' ').trim();
-        return Array.from(s).slice(0, MAX_REASON).join('') || 'unknown error';
+        return Array.from(s).slice(0, MAX_REASON).join('') || t('mail.unknown');
     };
 
     const subjectOf = (lang, host, entity) => (lang === 'ja'
@@ -299,13 +300,13 @@ const createNotifier = (options = {}) => {
         const c = isObj(cfg) ? cfg : {};
         const missing = missingMailSetting(c);
         if (missing) return { ok: false, error: missing };
-        if (!takeSlot()) return { ok: false, error: 'The hourly limit of 100 mails is reached. Try again later.' };
+        if (!takeSlot()) return { ok: false, error: t('mail.limit') };
         try {
             await send({
                 from: clean(c.mailFrom || c.user),
                 to: clean(c.notifyTo || c.user),
-                subject: 'Bracify test mail',
-                text: 'This is a test mail from Bracify. Mail notifications are set up.'
+                subject: t('mail.subject'),
+                text: t('mail.text')
             }, c);
             return { ok: true };
         } catch (e) {

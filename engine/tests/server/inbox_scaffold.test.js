@@ -13,7 +13,7 @@ import { JSDOM } from 'jsdom';
 // Seams assumed (internal design, brief108.md):
 //   scanner.scanWriteForms(...) form records also carry: notify (bool), autoreply (bool; only with notify), emailFields (names of
 //     type="email" controls in document order) and order (field names in document order)
-//   scanner.inboxFile(schema, { lang, labels }) -> the HTML of <entity>/inbox.html
+//   scanner.inboxFile(schema, { labels }) -> the HTML of <entity>/inbox.html, in the display language of Studio (#128)
 //   POST /_sys/studio/scaffold/inbox?project&entity (Studio server): writes <entity>/inbox.html, never overwrites
 //   studio/data/entity.html has a "Create inbox page" POST form next to the scaffold button
 
@@ -23,6 +23,7 @@ const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
 const auth = require('../../server/auth.cjs');
+const i18n = require('../../server/studio-i18n/index.cjs');
 const sqlite3 = require('sqlite3');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_SRC = path.resolve(__dirname, '../../../studio');
@@ -112,12 +113,13 @@ const schemaOf = (entity = 'contacts') => {
     const form = scanner.scanWriteForms(CONTACT_PAGE, null, null, null, { page: '/contact.html' })[0];
     return { schema, labels: form.labels };
 };
+const inJapanese = (fn) => { i18n.choose('ja'); try { return fn(); } finally { i18n.choose('auto'); } };
 const parse = (html) => new JSDOM(html).window.document;
 const textOf = (el) => el.textContent.replace(/\s+/g, ' ').trim();
 
 test('#108 inboxFile (ja): admin protection, title, error notice, source with paging, labels, delete form', () => {
     const { schema, labels } = schemaOf();
-    const html = scanner.inboxFile(schema, { lang: 'ja', labels });
+    const html = inJapanese(() => scanner.inboxFile(schema, { labels }));
     assert.strictEqual(typeof html, 'string');
     const doc = parse(html);
 
@@ -164,7 +166,7 @@ test('#108 inboxFile (ja): admin protection, title, error notice, source with pa
 
 test('#108 inboxFile (en): English title, default language en, nothing but documented attributes', () => {
     const { schema, labels } = schemaOf();
-    const html = scanner.inboxFile(schema, { lang: 'en', labels: { name: 'Name', email: 'Email', body: 'Message' } });
+    const html = scanner.inboxFile(schema, { labels: { name: 'Name', email: 'Email', body: 'Message' } });
     const doc = parse(html);
     assert.strictEqual(doc.documentElement.getAttribute('lang'), 'en');
     assert.ok(/Inbox: contacts/.test(textOf(doc.querySelector('title')) + textOf(doc.querySelector('h1') || doc.body)));
@@ -178,7 +180,7 @@ test('#108 inboxFile (en): English title, default language en, nothing but docum
     assert.ok(parse(noOpts).querySelector('meta[name="bracify-access"][content="admin"]'));
 
     // without a label the field name is shown
-    const bare = parse(scanner.inboxFile(schema, { lang: 'en', labels: {} }));
+    const bare = parse(scanner.inboxFile(schema, { labels: {} }));
     assert.ok(Array.from(bare.querySelectorAll('dt')).some(e => textOf(e) === 'name'));
 
     for (const h of [html, noOpts]) {
@@ -188,7 +190,7 @@ test('#108 inboxFile (en): English title, default language en, nothing but docum
 
 test('#108 inboxFile: labels cannot inject markup or placeholders', () => {
     const { schema } = schemaOf();
-    const html = scanner.inboxFile(schema, { lang: 'en', labels: { name: '<script>alert(1)</script>', email: '価格 {yen}', body: '"><img src=x onerror=alert(1)>' } });
+    const html = scanner.inboxFile(schema, { labels: { name: '<script>alert(1)</script>', email: '価格 {yen}', body: '"><img src=x onerror=alert(1)>' } });
     assert.ok(!/<script>alert/i.test(html), 'a label is escaped');
     assert.ok(!/<img src=x/i.test(html));
     assert.ok(!html.includes('{yen}'), 'a label holding a placeholder is not printed as one');
@@ -222,8 +224,9 @@ test('#108 Studio: scaffold/inbox writes <entity>/inbox.html once; the entity pa
     try {
         await registerProject(server, { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
 
-        await t.test('creates contacts/inbox.html from the notify form (language and labels of its page), no other file', async () => {
+        await t.test('creates contacts/inbox.html from the notify form (its labels, in the display language), no other file', async () => {
             const before = fs.readdirSync(userDir).sort();
+            // The page of the form is Japanese: the inbox follows the display language of Studio, not that page (#128)
             const r = await post(INBOX, { 'data-t-redirect': BACK });
             assert.strictEqual(r.status, 303);
             assert.strictEqual(errOf(r), null, errOf(r));
@@ -232,7 +235,8 @@ test('#108 Studio: scaffold/inbox writes <entity>/inbox.html once; the entity pa
             assert.ok(fs.existsSync(f), 'contacts/inbox.html');
             const html = fs.readFileSync(f, 'utf8');
             const doc = parse(html);
-            assert.strictEqual(doc.documentElement.getAttribute('lang'), 'ja');
+            assert.strictEqual(doc.documentElement.getAttribute('lang'), 'en');
+            assert.ok(html.includes('Inbox: contacts'));
             assert.strictEqual(doc.querySelector('meta[name="bracify-access"]').getAttribute('content'), 'admin');
             assert.ok(html.includes('お名前') && html.includes('メールアドレス'));
             assert.ok(!html.includes('パスワード'), 'the password field is left out');

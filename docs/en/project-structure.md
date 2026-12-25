@@ -34,6 +34,22 @@ project/
 
 Even with a name starting with `.`, it is safest not to keep files that nobody else may see (passwords, keys) in the project folder.
 
+## What stays out of Git
+
+When you keep a project in Git, do not put its data and keys into it. The data (`_sys/data.db`) holds personal data received by forms, and the values of password fields, as they are.
+
+The first time Bracify writes a key or a record file into `_sys`, it creates `_sys/.gitignore` if there is none. That file keeps these out:
+
+- `data.db`, `data.db-wal`, `data.db-shm` and `data.db-journal` (the database)
+- `uploads/` ([uploaded files](./files.md))
+- `session.key` and `secrets.json` (the key and the mail password), `protection.json` and `feeds/` (records and cache)
+
+`_sys/backups/` (the backups) is kept out by a `.gitignore` in that folder.
+
+- **When `_sys/.gitignore` already exists**: the lines for the database and `uploads/` are not added. A file made by an earlier version of Bracify does not have them, so add them yourself. Before the first commit, check that `data.db` is not in it.
+- **Files you already committed**: writing them in `.gitignore` does not take them out of Git. Take them out with a command such as `git rm --cached _sys/data.db`. They stay in the earlier commits.
+- **Using the project on another computer**: a project taken from Git has neither the database nor the uploaded files. Its data is only what the [data files](./data-api.md#data-files-_sysdatajson) (`_sys/data/*.json`) hold. To move everything, copy the project folder.
+
 ## Error pages (`404.html` and `500.html`)
 
 Put a `404.html` at the top of the project, and its content is returned with status 404 when a page is not found. Layouts, parts and data sources work in it as in any other page. Without it, only a short text (`Not Found`) is returned.

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Export static site | Bracify Studio</title>
+    <title>{t.common.export} | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="export" href="_sys/studio/export.json?project={?project}">
     <link rel="stylesheet" href="/common.css">
@@ -15,62 +15,56 @@
 
     <div data-t-content="main-content">
         <a href="/project.html?id={?project}"
-            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
-            Project</a>
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">{t.common.backToProject}</a>
 
-        <span class="section-label">Export static site</span>
+        <span class="section-label">{t.common.export}</span>
         <h1>{project.name}</h1>
         <p style="color: var(--text-muted);">
-            Write the site into a folder as plain HTML, with the data you edited in Studio. Upload the folder on the screen
-            of any host that serves static files (S3, Netlify, GitHub Pages, a rental server's public folder, and so on).
+            {t.export.about}
         </p>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
-        <p data-t-if="_sys.query.exported" style="color: #22c55e; overflow-wrap: anywhere;">Exported {?exported} files to
-            <code>{export.dir}</code>. Upload this folder to your host.</p>
+        <p data-t-if="_sys.query.exported" style="color: #22c55e; overflow-wrap: anywhere;">{t.export.done}</p>
 
         <div class="card" data-t-if="export.hasWarnings">
-            <span class="section-label">What does not work on a static host</span>
-            <p style="font-size: 0.9rem; color: var(--text-muted);">A static host has no Data API and no login. The export still runs.</p>
+            <span class="section-label">{t.export.warnings}</span>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">{t.export.warningsHelp}</p>
             <ul>
                 <li data-t-list="export.warnings"><code>{export.warnings.page}</code>: {export.warnings.label}</li>
             </ul>
         </div>
 
         <div class="card" data-t-if="export.hasLeftOut">
-            <span class="section-label">Not exported</span>
-            <p style="font-size: 0.9rem; color: var(--text-muted);">Files and folders whose name starts with a dot often hold keys or settings, so they are left out.</p>
+            <span class="section-label">{t.export.leftOut}</span>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">{t.export.leftOutHelp}</p>
             <ul>
                 <li data-t-list="export.leftOut"><code>{export.leftOut.name}</code></li>
             </ul>
-            <p data-t-if="export.hasHostingFiles" style="font-size: 0.9rem; color: var(--text-muted);">If your host needs <code>.htaccess</code> or <code>.nojekyll</code>, put it into the export folder yourself. An export never deletes it.</p>
+            <p data-t-if="export.hasHostingFiles" style="font-size: 0.9rem; color: var(--text-muted);">{t.export.hostingFiles}</p>
         </div>
 
         <div class="card">
             <form method="POST" action="/_sys/studio/export?project={?project}">
                 <div class="form-group">
-                    <label>Folder</label>
-                    <input type="text" name="dir" value="{export.dir}" placeholder="For example /Users/me/site-export or C:\Users\me\site-export" required>
+                    <label>{t.common.folder}</label>
+                    <input type="text" name="dir" value="{export.dir}" placeholder="{t.export.dirPlaceholder}" required>
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        The full path of a folder outside the project (you can paste it with or without quotes). The first
-                        export needs an empty folder. Exporting to the same folder again replaces the files and removes
-                        the ones the previous export wrote and this one does not. Files you added or changed yourself are
-                        never replaced or removed.
+                        {t.export.dirHelp}
                     </p>
                 </div>
                 <div style="margin-top: 1rem; display: flex; gap: 1rem;">
-                    <button type="submit" class="btn-primary">Export</button>
-                    <a href="/project.html?id={?project}" class="btn-secondary">Back</a>
+                    <button type="submit" class="btn-primary">{t.export.run}</button>
+                    <a href="/project.html?id={?project}" class="btn-secondary">{t.common.back}</a>
                 </div>
             </form>
             <form method="POST" action="/_sys/studio/export/choose?project={?project}" style="margin-top: 1rem;">
-                <button type="submit" class="btn-secondary">Choose...</button>
+                <button type="submit" class="btn-secondary">{t.export.choose}</button>
             </form>
         </div>
 
         <div class="card" data-t-if="export.last">
-            <span class="section-label">Last export</span>
-            <p style="overflow-wrap: anywhere;"><code>{export.last.dir}</code>: {export.last.files} files</p>
+            <span class="section-label">{t.export.last}</span>
+            <p style="overflow-wrap: anywhere;">{t.export.lastFiles}</p>
             <p style="font-size: 0.85rem; color: var(--text-muted);">{export.last.at}</p>
         </div>
     </div>

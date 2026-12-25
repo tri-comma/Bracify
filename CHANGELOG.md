@@ -132,9 +132,15 @@ change needs nothing from you. Otherwise check these in order. The other changes
   lost until now, are saved. Do not mix numbers and names in one list.
 - In `<script>` and `<style>` inside `<svg>` and `<math>`, `{ }` is not replaced any more, as in the rest of the page. If you
   used it there, write the value into an attribute (such as `fill="{color}"`) instead.
+- An inbox page made in Studio is now in the display language of Studio, not in the language of the page with the form (#128). Pages
+  that were already made do not change. To make one in the other language, change it in "Language / 言語" first.
 
 #### Features
 
+- **Studio in Japanese** (#128): the screens, menus and messages of Studio are in Japanese or English. At first Studio follows
+  your computer (Japanese if that is its language, otherwise English). Change it at any time in "Language / 言語" at the top of the
+  screen; your choice is there at the next start. The language of your sites and their data does not change
+  ([Display language](docs/en/studio.md#display-language), [the names of the screens in both languages](docs/en/studio-terms.md)).
 - **Export and import of data** (#131): on the "Data" screen of Studio, export data as CSV or JSON, change it in Excel or another
   program, and import it. Before anything changes you see how many records are added and changed, and an import does either everything
   or nothing. Password fields are neither exported nor imported
@@ -226,6 +232,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Fixes
 
+- A new `_sys/.gitignore` also leaves the database (`_sys/data.db`) and the uploaded files (`_sys/uploads/`) out of Git (#128). One
+  that is already there is not changed: add the lines yourself if you need them. A project checked out from Git does not have the
+  data in the database or the uploaded images ([Project structure](docs/en/project-structure.md)).
+- The check of a number field ends at once for very long input too (#128). What counts as a number does not change.
+- Studio shows only messages that Studio itself made (#128).
 - Safety fixes:
   - Studio never writes the data file (`_sys/data/*.json`) of an entity that has a password field, "Save to the file" included; the screen no longer offers that button for it.
   - Parsing and fetching external feeds can no longer stall the server for long or leave connections downloading.
@@ -360,14 +371,14 @@ change needs nothing from you. Otherwise check these in order. The other changes
   - 誰でも送れる `PUT` フォームで何件も集めている場合: 更新の前に、`id` が `__default__` の見覚えの無いレコードが無いか
     確かめ、あれば消してください。残っていると、以後の送信がその 1 件に上書きされ、だれでも読めることがあります。
 - `date` パイプは、サーバーや見ている人の端末ではなく、サイトのタイムゾーンで表示するようになりました（#122）。Studio の設定画面の
-  「Time zone」で選べます。
+  「タイムゾーン」で選べます。
   - 時差の書いてある日時（`2026-12-11T00:00:00Z` など）は、サイトのタイムゾーンの日時になります。UTC のサーバーで公開していた
     日本のサイトでは、9 時間ずれていた表示が直ります。表示を合わせるために値をずらして保存していた場合は、元に戻してください。
   - 日付だけの値（`2026-12-11`）は、いつも書いたとおりの日付になり、時刻は `00:00` です。今までは、日本では `09:00`、アメリカでは
     前の日になっていました。
   - 時差の無い日時（`datetime-local` の値など）は変わりません。
   - すでに公開しているサイトは、Studio からもう一度公開すると、PC のタイムゾーンが自動で設定されます。Studio を使わずに公開しているとき
-    （自分でサーバーを動かす・CLI ビルド）は、設定画面の「Time zone」で選んでから、公開し直してください。それまでは、サーバーや
+    （自分でサーバーを動かす・CLI ビルド）は、設定画面の「タイムゾーン」で選んでから、公開し直してください。それまでは、サーバーや
     ビルドを動かすコンピューターのタイムゾーンを使います。
 - 項目名 `_created_at` と `_updated_at` は Bracify が使います（#122）。フォームや JSON で送っても、入れ子の中でも保存されません。
   外部から取り込んだ JSON の中にこの名前があるときは、別の名前にしてから送ってください。保存済みの配列を送り直すと、その中の同じ
@@ -385,7 +396,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
     項目の無いレコードに関連するデータが出ます。
   - `{x.parent.name}` と `{x.children._length}` は、`parent_id` のあるデータで値が出ます。
   - `{books.author.name}` は、`authors.json` を別の名前で条件なしに読み込んでいるときも表示されます。
-  - Studio の Data 画面では、関連の名前が項目として出なくなりました。
+  - Studio のデータ管理の画面では、関連の名前が項目として出なくなりました。
 - プロジェクト直下の `404.html` と `500.html` が、エラーページになります（#127）。すでに同じ名前のファイルがあると、見つからない
   ページや内部エラーのときに表示され、`/404.html` を直接開いたときは 200 ではなく 404 になります。`404.html` が無いときの表示は、
   `Cannot GET /...` から `Not Found` に変わります（GET 以外のメソッドも同じ）。
@@ -413,19 +424,24 @@ change needs nothing from you. Otherwise check these in order. The other changes
   同じ一覧に、番号と名前を混ぜないでください。
 - `<svg>`・`<math>` の中の `<script>` と `<style>` でも、ページのほかの場所と同じく、`{ }` を置き換えなくなりました。使っていた場合は、
   代わりに属性（`fill="{color}"` など）に書いてください。
+- Studio で作る受信一覧のページの言語が、フォームのあるページの言語ではなく、Studio の表示言語になりました（#128）。もう作ったページは
+  変わりません。別の言語で作りたいときは、「Language / 言語」で変えてから作ってください。
 
 #### 機能
 
-- **データの書き出しと取り込み** (#131): Studio の「Data」の画面で、データを CSV か JSON に書き出し、Excel などで直して取り込めます。
+- **Studio の日本語表示** (#128): Studio の画面・メニュー・メッセージが、日本語と英語で表示されます。はじめは PC の言語に合わせます
+  （日本語なら日本語、ほかは英語）。画面の上の「Language / 言語」でいつでも変えられ、次に起動したときも残ります。サイトとそのデータ、
+  公開したサイトの言語は変わりません（[表示言語](docs/ja/studio.md#表示言語)、[画面の名前の日英の対応表](docs/ja/studio-terms.md)）。
+- **データの書き出しと取り込み** (#131): Studio の「データ管理」の画面で、データを CSV か JSON に書き出し、Excel などで直して取り込めます。
   取り込む前に、何件増えて何件変わるかを確かめられます。取り込みは、全部できるか、何も変わらないかのどちらかです。パスワードの項目は
   書き出しも取り込みもしません（[データの書き出し・取り込み・バックアップ](docs/ja/data-transfer.md)）。
-- **データのバックアップと復元** (#131): 「Data」の「Backups」で、データのバックアップを作り、一覧から戻せます。取り込みと復元の前には
+- **データのバックアップと復元** (#131): 「データ管理」の「バックアップ」で、データのバックアップを作り、一覧から戻せます。取り込みと復元の前には
   自動で作ります。アップロードしたファイルは含みません。バックアップにはパスワードと個人情報がそのまま入るので、プロジェクトのフォルダを
-  人に渡すときは、先に `_sys/backups` を消してください。`_sys/data.db` が壊れているときや開けないときは、「No entities found.」ではなく、
-  その理由とできることを「Data」の画面に表示します。
-- **レコードの検索・並び替え・ページ送り** (#131): 「Data」の画面のレコードの一覧に、検索と並び替えが付きました。**一覧は 50 件ずつの表示に変わります**。
-  「Edit」と「Delete」はいちばん左の列に移り、これまで一覧に出なかった `電話番号` のような名前の項目も表示します（編集はできません）。
-- **「Use the file」の前の自動バックアップ** (#131): 「Use the file」は、データを置き換える前にバックアップを作ります。ディスクの空きが足りないなどで
+  人に渡すときは、先に `_sys/backups` を消してください。`_sys/data.db` が壊れているときや開けないときは、「データの種類は見つかりませんでした。」ではなく、
+  その理由とできることを「データ管理」の画面に表示します。
+- **レコードの検索・並び替え・ページ送り** (#131): 「データ管理」の画面のレコードの一覧に、検索と並び替えが付きました。**一覧は 50 件ずつの表示に変わります**。
+  「編集」と「削除」はいちばん左の列に移り、これまで一覧に出なかった `電話番号` のような名前の項目も表示します（編集はできません）。
+- **「ファイルの内容を使う」の前の自動バックアップ** (#131): 「ファイルの内容を使う」は、データを置き換える前にバックアップを作ります。ディスクの空きが足りないなどで
   作れないときは、置き換えずに理由を表示します。
 - 管理者ログイン: Studio の設定画面でのパスワード設定（ハッシュで保存）、`POST /_sys/auth/login` / `logout`、
   `data-t-access="public"`、`<meta name="bracify-access" content="admin">`、`{_sys.user.role}`（#106）。
@@ -435,7 +451,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - 直しやすい入力エラー（#120）: 入力内容を残してフォームに戻る（URL には入れない）、項目ごとのメッセージ
   `{_sys.errors.項目名}`、`data-t-message`、JSON クライアントへの `errors`、Studio の雛形と examples でのエラー表示。
 - フォームの送信の受信一覧と通知（#108）: `data-t-notify` で受け付けた時刻 `received_at` を記録し、作成のたびに知らせます。
-  管理者だけが見られる受信一覧のページを Studio の Data 画面から作れます。Studio の設定画面でメールのアカウント（Gmail・
+  管理者だけが見られる受信一覧のページを Studio のデータ管理の画面から作れます。Studio の設定画面でメールのアカウント（Gmail・
   iCloud の選択肢とテストのメール。パスワードは `_sys/secrets.json` に保存）を設定すると、メール通知と `data-t-autoreply` の
   自動返信を送ります。上級者向けの Webhook（`webhookUrl` / `BRACIFY_WEBHOOK_URL`）もあります。
 - フォームからのファイルのアップロード（#107）: `enctype="multipart/form-data"` のフォームの `<input type="file">` で `{url, name, size,
@@ -455,16 +471,16 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - `data-t-source` で外部の RSS / Atom フィードを読めます（#150）。`https://` のフィードの URL を書くと、どのフィードでも同じ項目
   （`title`・`link`・`published`・`updated`・`summary`・`image`・`author`。YouTube・note を含む）のレコードの一覧になり、`_sort`・`_limit`
   などの `_` の条件も使えます。サーバーと静的なビルドが取得し（プロジェクトの HTML に書かれた URL だけ。内部のアドレスは取得しない。
-  転送を含めて全体で 10 秒・5 MB・転送 3 回まで。フィードの直下の項目だけを読む）、「Feed cache (minutes)」（既定 30 分）の間キャッシュして、
+  転送を含めて全体で 10 秒・5 MB・転送 3 回まで。フィードの直下の項目だけを読む）、「フィードを取り直す間隔（分）」（既定 30 分）の間キャッシュして、
   取得できないときは前回の内容を使います（一度も取得できていないフィードは 1 分ごとに取り直します）。ブラウザは `/_sys/feeds.json` から
-  受け取り、ローカルモードでは空の一覧です。Studio ではフィードの URL ごとに 1 行で読み取り専用で表示し、「Refresh now」で取り直せます。
+  受け取り、ローカルモードでは空の一覧です。Studio ではフィードの URL ごとに 1 行で読み取り専用で表示し、「今すぐ取り直す」で取り直せます。
 - 作成日時と更新日時（#122）: Data API と Studio で保存するレコードに、サーバーが `_created_at` と `_updated_at` を付けます。並び替え
   （`_sort=_created_at`）、表示、日・月・年での絞り込み（`_created_at:gte={_sys.today}`）に使えます。前からあるレコードは変えません。
   Studio のレコードの一覧にも表示します。Studio で編集すると、データのファイル（`_sys/data/*.json`）にもこの 2 項目が書かれ、Git の差分に
   出ます。Webhook の `record` にも入ります。
 - `{_sys.today}` と `{_sys.now}`（#122）: サイトのタイムゾーンの今日の日付と、今の日時です。本文・`data-t-if`・`data-t-source` で
   使えます。静的サイトでは書き出したときの日時のままになり、Export 画面にそのページを表示します。
-- サイトのタイムゾーン（#122）: Studio の設定画面の「Time zone」（`timeZone`）。未設定のプロジェクトを登録・公開するときに、Studio が PC の
+- サイトのタイムゾーン（#122）: Studio の設定画面の「タイムゾーン」（`timeZone`）。未設定のプロジェクトを登録・公開するときに、Studio が PC の
   タイムゾーンを保存します。
 - ローカルモードと `mock-data.json` で、`data-t-source` の演算子 `:ne`・`:gt`・`:gte`・`:lt`・`:lte` が使えるようになりました（#122）。
 - `data-t-source` のキーワード検索（#125）: `_q={?q}&_q_in=title,body` と書くと、すべての言葉を、どれかの項目に含むレコードだけになります。
@@ -484,9 +500,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
   検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
   なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
   ホスティングでは 404 にできません。
-- Studio のプロジェクトの一覧（#129）: 「New project」でフォルダと最小限のファイルを作れます。「Open project」はフォルダを選ぶだけで、
-  パスの入力は要りません。「Remove from list」はフォルダとファイルを消しません。「Show files」でフォルダを表示できます。プロジェクトの
-  フォルダは、移動したときなどに「Change folder」で選び直せます。
+- Studio のプロジェクトの一覧（#129）: 「新しく作る」でフォルダと最小限のファイルを作れます。「フォルダを開く」はフォルダを選ぶだけで、
+  パスの入力は要りません。「一覧から外す」はフォルダとファイルを消しません。「ファイルを表示」でフォルダを表示できます。プロジェクトの
+  フォルダは、移動したときなどに「フォルダを変更」で選び直せます。
 - プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存します（#129）。以前の一覧と Launcher の履歴は、最初の起動で自動で
   取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
 - Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
@@ -498,8 +514,13 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 修正
 
+- 新しく作る `_sys/.gitignore` で、データベース（`_sys/data.db`）とアップロードされたファイル（`_sys/uploads/`）も Git から除外します
+  （#128）。すでにある `_sys/.gitignore` は変えません。必要なら自分で行を足してください。Git から取り出したプロジェクトには、データベースの
+  中のデータとアップロードされた画像は入りません（[プロジェクト構成](docs/ja/project-structure.md)）。
+- 数字の欄の検証が、とても長い入力でもすぐに終わるようになりました（#128）。数字として受け付ける書き方は変わりません。
+- Studio の画面に出すメッセージは、Studio 自身が作ったものだけになりました（#128）。
 - 安全面の修正です。
-  - パスワードの項目があるエンティティは、Studio の「Save to the file」でもデータのファイル（`_sys/data/*.json`）に書かなくなります。画面にもこのボタンを出しません。
+  - パスワードの項目があるエンティティは、Studio の「ファイルに保存」でもデータのファイル（`_sys/data/*.json`）に書かなくなります。画面にもこのボタンを出しません。
   - 外部のフィードの解析と取得で、サーバーが長く止まったり、通信が続いたりすることがないようにしました。
   - 拡張子が大文字の `.HTML` のページも、静的なビルドでページとして扱います。管理者だけが見られるページは書き出しません。
   - `<xmp>`・`<iframe>`・`<noembed>`・`<noframes>`・`<noscript>` の中に表示した値が、いつもその要素の中に収まるようになりました。
@@ -526,14 +547,14 @@ change needs nothing from you. Otherwise check these in order. The other changes
   編集は、そろっている間はファイルにも書きます。Data API（フォーム）で書き込んだデータは `data.db` にだけ保存し、あとからファイルを
   書き換えても上書きしません。その後の Studio での編集もファイルには書かないので、受け付けたデータがファイルに入りません（エンティティの
   画面に「データにはファイルに無い変更があります」と表示します）。両方が変わったときは、Studio のエンティティの画面に食い違いを表示します。
-  どちらの場合も「Use the file」（消えるレコードと内容が変わるレコードの数を表示し、その間にデータが変わっていれば何もしません）か
-  「Save to the file」（フォームで受け付けたデータもファイルに入ることを表示します）を選びます。同じ `id` のレコードがあるファイル、
+  どちらの場合も「ファイルの内容を使う」（消えるレコードと内容が変わるレコードの数を表示し、その間にデータが変わっていれば何もしません）か
+  「ファイルに保存」（フォームで受け付けたデータもファイルに入ることを表示します）を選びます。同じ `id` のレコードがあるファイル、
   オブジェクトでない項目があるファイル、1 件のオブジェクトのファイルにレコードを追加したときは、Studio はファイルを書かず、理由を表示します。
   ファイルで数値だった `id` は数値のまま書きます。Studio が書く直前に書き換わったファイルや、ほかのプログラムが開いていて書けないファイルは
   そのままにして、食い違ったときとして扱います（レコードは保存します）。消したあとで作り直したファイルは、あとから作ったファイルと同じに
   扱います。外部データベースに振り分けたエンティティは、ファイルを取り込みません。以前の版の `data.db` は、一度だけファイルと比べます。
 - サイトの設定のような 1 件だけのデータを、違う `id` や `id` なしのフォームで更新しても、2 件に分かれて表示が空になることが
-  無くなりました。ファイルが壊れている間に「Save to the file」を押しても、一覧の形に変わりません（#149）。以前の版で分かれた
+  無くなりました。ファイルが壊れている間に「ファイルに保存」を押しても、一覧の形に変わりません（#149）。以前の版で分かれた
   データは自動では直しません。直し方（公開済みのサイトを含む）は「2 件に分かれたデータの直し方」を参照してください。
   分かれたデータの Studio の画面にも、1 件に戻す方法を表示します（パスワードの項目があるエンティティを除く）。
 - セキュリティ: `data-t-scope` の中で、送られたデータの項目や URL のパラメータの名前（`_sys`・`_sys.user.role` など）によって、`{_sys...}` や
@@ -554,7 +575,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
   並び替えにも使えなくなります。
 - セキュリティ: Studio がデータのファイルに書かない判定を、ページと同じ、パスワードの項目の見分け方にそろえました。読み取れないページが
   あるときも、ファイルに書きません。
-- Studio の「Edit」で保存しても、画面に無い一覧の行と、行の中の項目が消えなくなりました。一覧や入れ子をまとめて持つ項目は表示だけに
+- Studio の「編集」で保存しても、画面に無い一覧の行と、行の中の項目が消えなくなりました。一覧や入れ子をまとめて持つ項目は表示だけに
   なり、文字に変わらなくなりました。サイトのフォームで直してください。
 - 更新フォームで、`data-t-if` で表示しなかった項目と使えない状態（`disabled`）の項目の値が、いつも残るようになりました。フォームの外に
   置いた欄（`form="..."`）も同じです。一覧の行の中では残りません（一覧は丸ごと置き換えます）。

@@ -285,7 +285,7 @@ test('the folder of the backups is a file: one reason on the restore screen, whi
     assert.deepStrictEqual(await errors(address), ['The backup or the data could not be read. Go back and try again.']);
     const { error } = await s.post(p.url('backups/restore'), { backup: name, expect, entity: 'items', 'data-t-redirect': address });
     assert.ok(error);
-    assert.deepStrictEqual(await errors(`${address}&error=${encodeURIComponent(error)}`), [error]);
+    assert.deepStrictEqual(await errors(`${address}&${s.server.studioError(error)}`), [error]);
 });
 
 test('a backup holds neither the data of an external database nor names that cannot be used', async () => {

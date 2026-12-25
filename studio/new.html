@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>New project | Bracify Studio</title>
+    <title>{t.projects.new} | Bracify Studio</title>
     <link data-t-source="studio" href="_sys/studio/studio.json">
     <link rel="stylesheet" href="common.css">
     <script src="bracify.js"></script>
@@ -13,25 +13,25 @@
 <body data-t-include="_parts/layout.html">
 
     <div data-t-content="main-content">
-        <a href="index.html" class="back">&larr; Back to Projects</a>
-        <h1>New project</h1>
+        <a href="index.html" class="back">{t.common.backToProjects}</a>
+        <h1>{t.projects.new}</h1>
 
         <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
 
         <div class="card">
             <form method="POST" action="/_sys/studio/projects/create">
                 <div class="form-group">
-                    <label for="name">Project name</label>
+                    <label for="name">{t.new.name}</label>
                     <input type="text" id="name" name="name" value="{?name}" required autofocus>
-                    <p class="hint">A folder with this name is created, with the first page of the site (index.html) in it.</p>
+                    <p class="hint">{t.new.nameHelp}</p>
                 </div>
                 <div class="form-group" data-t-if="!studio.desktop">
-                    <label for="parent">Where to create it</label>
-                    <input type="text" id="parent" name="parent" placeholder="Full path of a folder" required>
+                    <label for="parent">{t.new.where}</label>
+                    <input type="text" id="parent" name="parent" placeholder="{t.new.wherePlaceholder}" required>
                 </div>
                 <div class="actions">
-                    <button type="submit" class="btn-primary"><span data-t-if="studio.desktop">Choose where to create it</span><span data-t-if="!studio.desktop">Create</span></button>
-                    <a href="index.html" class="btn-secondary">Cancel</a>
+                    <button type="submit" class="btn-primary"><span data-t-if="studio.desktop">{t.new.choosePlace}</span><span data-t-if="!studio.desktop">{t.new.create}</span></button>
+                    <a href="index.html" class="btn-secondary">{t.common.cancel}</a>
                 </div>
             </form>
         </div>

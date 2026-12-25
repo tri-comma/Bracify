@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Publish | Bracify Studio</title>
+    <title>{t.common.publish} | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="publish" href="_sys/studio/publish.json?project={?project}">
     <!-- After the sources: head elements are resolved in document order. Reload only while a publish runs. -->
@@ -17,23 +17,21 @@
 
     <div data-t-content="main-content">
         <a href="/project.html?id={?project}"
-            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
-            Project</a>
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">{t.common.backToProject}</a>
 
-        <span class="section-label">Publish</span>
+        <span class="section-label">{t.common.publish}</span>
         <h1>{project.name}</h1>
         <p style="color: var(--text-muted);">
-            Publish this project to your own Linux server over SSH, and update it later with one click.
-            Studio checks the server, installs what is missing in the user's home folder, and shows the progress below.
+            {t.publish.about}
         </p>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
 
         <div class="card" data-t-if="publish.job">
-            <span class="section-label">Progress</span>
-            <p data-t-if="publish.job.running" style="color: #f59e0b;">Publishing... this page reloads by itself. The first time can take a few minutes.</p>
-            <p data-t-if="publish.job.failed" style="color: #ef4444;">Publishing stopped. The last lines of the log below tell why. You can fix it and publish again.</p>
-            <p data-t-if="publish.job.done" style="color: #22c55e; overflow-wrap: anywhere;">Published:
+            <span class="section-label">{t.publish.progress}</span>
+            <p data-t-if="publish.job.running" style="color: #f59e0b;">{t.publish.running}</p>
+            <p data-t-if="publish.job.failed" style="color: #ef4444;">{t.publish.failed}</p>
+            <p data-t-if="publish.job.done" style="color: #22c55e; overflow-wrap: anywhere;">{t.publish.done}
                 <a href="{publish.job.url}" target="_blank">{publish.job.url}</a></p>
             <ul style="font-family: monospace; font-size: 0.85rem; padding-left: 1.25rem; overflow-wrap: anywhere;">
                 <li data-t-list="publish.job.log">{publish.job.log.line}</li>
@@ -41,7 +39,7 @@
         </div>
 
         <div class="card" data-t-if="publish.target.url !publish.job">
-            <span class="section-label">Last publish</span>
+            <span class="section-label">{t.publish.last}</span>
             <p style="overflow-wrap: anywhere;"><a href="{publish.target.url}" target="_blank">{publish.target.url}</a></p>
             <p style="font-size: 0.85rem; color: var(--text-muted);">{publish.target.at}</p>
         </div>
@@ -50,56 +48,54 @@
             <form data-t-scope="publish.target" method="POST" action="/_sys/studio/publish?project={?project}"
                 data-t-redirect="/publish.html?project={?project}">
                 <div class="form-group">
-                    <label>Server address</label>
-                    <input type="text" name="host" placeholder="203.0.113.10 or server.example.com" required>
+                    <label>{t.publish.host}</label>
+                    <input type="text" name="host" placeholder="{t.publish.hostPlaceholder}" required>
                 </div>
                 <div class="form-group">
-                    <label>SSH port</label>
+                    <label>{t.publish.port}</label>
                     <input type="number" name="port" min="1" max="65535" placeholder="22">
                 </div>
                 <div class="form-group">
-                    <label>User name</label>
+                    <label>{t.common.userName}</label>
                     <input type="text" name="user" placeholder="ubuntu" required>
                 </div>
                 <div class="form-group">
-                    <label>Password</label>
+                    <label>{t.common.password}</label>
                     <input type="password" name="password" autocomplete="off">
                     <p style="font-size: 0.85rem; color: var(--text-muted); overflow-wrap: anywhere;">
-                        Only needed the first time. The password is used once to log in and is not stored: Studio adds
-                        its own key (<code>{publish.keyPath}</code>) to the server, and uses that key from then on.
+                        {t.publish.passwordHelp}
                     </p>
                 </div>
                 <div class="form-group">
-                    <label>Or a private key (instead of the password)</label>
+                    <label>{t.publish.privateKey}</label>
                     <textarea name="privateKey" rows="4" autocomplete="off"
                         placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
-                    <input type="password" name="passphrase" autocomplete="off" placeholder="Passphrase of the key, if it has one">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">The key and its passphrase are used once and are not stored.</p>
+                    <input type="password" name="passphrase" autocomplete="off" placeholder="{t.publish.passphrase}">
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.publish.privateKeyHelp}</p>
                 </div>
                 <div class="form-group">
-                    <label>Domain (for HTTPS, optional)</label>
+                    <label>{t.publish.domain}</label>
                     <input type="text" name="domain" placeholder="www.example.com">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        With a domain, Studio sets up HTTPS (needs the <code>root</code> user, ports 80 and 443, and a DNS
-                        record that points the domain to the server). Without it, the site is served over plain HTTP on a port of the server.
+                        {t.publish.domainHelp}
                     </p>
                 </div>
 
                 <div style="margin-top: 2rem; display: flex; gap: 1rem;">
-                    <button type="submit" class="btn-primary">Publish</button>
-                    <a href="/project.html?id={?project}" class="btn-secondary">Back</a>
+                    <button type="submit" class="btn-primary">{t.publish.run}</button>
+                    <a href="/project.html?id={?project}" class="btn-secondary">{t.common.back}</a>
                 </div>
             </form>
         </div>
 
         <div class="card" data-t-if="publish.protection">
-            <h3>Refused sends on the server</h3>
+            <h3>{t.publish.refused}</h3>
             <p style="font-size: 0.9rem; color: var(--text-muted);">
-                Read from the server when you last published. Sends to public forms that were turned away as spam.
+                {t.publish.refusedHelp}
             </p>
-            <p>Today: <strong>{publish.protection.todaySum}</strong> &nbsp; In total: <strong>{publish.protection.totalSum}</strong></p>
+            <p>{t.publish.today} &nbsp; {t.publish.total}</p>
             <div data-t-if="publish.protection.hasNearCap">
-                <p style="font-size: 0.9rem; color: #f59e0b;">Close to the record limit:</p>
+                <p style="font-size: 0.9rem; color: #f59e0b;">{t.common.nearCap}</p>
                 <ul>
                     <li data-t-list="publish.protection.nearCapList">{publish.protection.nearCapList.entity}: {publish.protection.nearCapList.count} / {publish.protection.nearCapList.cap}</li>
                 </ul>
@@ -107,14 +103,13 @@
         </div>
 
         <div class="card" data-t-if="publish.target.hasFingerprint">
-            <span class="section-label">Server</span>
+            <span class="section-label">{t.publish.server}</span>
             <p style="font-size: 0.85rem; color: var(--text-muted); overflow-wrap: anywhere;">
-                Studio recorded this server's key ({publish.target.fingerprint}) and refuses to connect to a server with a different key.
-                If you rebuilt the server, forget it here and publish again with the password.
+                {t.publish.serverHelp}
             </p>
             <form method="POST" action="/_sys/studio/publish/forget?project={?project}"
                 data-t-redirect="/publish.html?project={?project}">
-                <button type="submit" class="btn-secondary">Forget server</button>
+                <button type="submit" class="btn-secondary">{t.publish.forget}</button>
             </form>
         </div>
     </div>

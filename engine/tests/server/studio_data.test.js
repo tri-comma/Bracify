@@ -317,8 +317,10 @@ test('CRUD via SSR forms hits the target project DB only', async (t) => {
     });
 
     await t.test('error page displays the message', async () => {
-        const html = await page(ENT + '&error=' + encodeURIComponent('title is required'));
+        const html = await page(ENT + '&' + server.studioError('title is required'));
         assert.ok(html.includes('title is required'));
+        // Only a message that Studio made (#128)
+        assert.ok(!(await page(ENT + '&error=' + encodeURIComponent('title is required'))).includes('title is required'));
     });
 
     await t.test('falls back to Referer when data-t-redirect is absent', async () => {

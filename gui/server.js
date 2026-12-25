@@ -2,6 +2,7 @@ const fs = require('fs');
 const EngineServer = require('@bracify/engine/server/index.cjs');
 const db = require('@bracify/engine/server/db/index.cjs');
 const migrate = require('@bracify/engine/server/studio-migrate.cjs');
+const i18n = require('@bracify/engine/server/studio-i18n/index.cjs');
 const sqlite3 = require('sqlite3'); // Use Electron-compatible sqlite3
 
 // The Studio server of the desktop app. Studio's own data is in dataDir, never in the app's folder.
@@ -25,6 +26,8 @@ class SystemServer {
     async openStudio(studioDir) {
         fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
         await this.engine.setCurrentProjectPath(studioDir);
+        // Without it, Studio goes on in the language of the computer
+        await i18n.load(db).catch((e) => this.logger(`[Studio] The display language could not be read: ${e.message}`));
         await db.quickCheck();
     }
 

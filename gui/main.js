@@ -2,10 +2,10 @@ const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const path = require('path');
 const { keyPaths } = require('@bracify/engine/server/publish/studio-key.cjs');
 const SystemServer = require('./server');
-const { startStudio, startProblem } = require('./start-studio');
+const { startStudio, startProblem, startDetail } = require('./start-studio');
 const { whereToOpen, isWebUrl, loadFailed } = require('./navigation');
 const { openLog } = require('./log');
-const TEXT = require('./text');
+const { t, setPcLanguage, setOnChange } = require('@bracify/engine/server/studio-i18n/index.cjs');
 
 const STUDIO_DIR = path.join(__dirname, '..', 'studio');
 const QUIT_TIMEOUT_MS = 10000;
@@ -36,7 +36,7 @@ const openInBrowser = (url) => shell.openExternal(url).catch((e) => logger(`Coul
 
 // A message box on the window when there is one. options: { message, detail, buttons: [[label, answer], ...], ... }
 async function ask({ buttons, ...options }) {
-    const all = { type: 'warning', title: TEXT.APP, noLink: true, buttons: buttons.map(b => b[0]), ...options };
+    const all = { type: 'warning', title: t('gui.app'), noLink: true, buttons: buttons.map(b => b[0]), ...options };
     const window = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null;
     const { response } = await (window ? dialog.showMessageBox(window, all) : dialog.showMessageBox(all));
     return buttons[response][1];
@@ -62,9 +62,9 @@ async function chooseFolder({ title, buttonLabel } = {}) {
 }
 
 const askAboutEarlierList = (files) => askWithLog({
-    message: TEXT.EARLIER_LIST,
-    detail: TEXT.EARLIER_LIST_DETAIL(files),
-    buttons: [[TEXT.TRY_AGAIN, 'retry'], [TEXT.SKIP, 'skip'], [TEXT.SHOW_LOG, 'log'], [TEXT.QUIT, 'quit']],
+    message: t('gui.earlierList'),
+    detail: t('gui.earlierListDetail', { files: files.join('\n') }),
+    buttons: [[t('gui.tryAgain'), 'retry'], [t('gui.skip'), 'skip'], [t('gui.showLog'), 'log'], [t('gui.quit'), 'quit']],
     cancelId: 3
 });
 
@@ -73,9 +73,9 @@ async function reportProblem(error) {
     for (;;) {
         logger(`Studio could not start: ${(error && error.stack) || error}`);
         const problem = startProblem(error), { newList } = problem;
-        const buttons = [[TEXT.TRY_AGAIN, 'retry'], ...(newList ? [[TEXT.NEW_LIST, 'new']] : []), [TEXT.SHOW_LOG, 'log'], [TEXT.QUIT, 'quit']];
-        const detail = TEXT.startDetail(problem, { dataDir, list });
-        const answer = await askWithLog({ type: 'error', message: TEXT.START_FAILED, detail, buttons, cancelId: buttons.length - 1 });
+        const buttons = [[t('gui.tryAgain'), 'retry'], ...(newList ? [[t('gui.newList'), 'new']] : []), [t('gui.showLog'), 'log'], [t('gui.quit'), 'quit']];
+        const detail = startDetail(problem, { dataDir, list });
+        const answer = await askWithLog({ type: 'error', message: t('gui.startFailed'), detail, buttons, cancelId: buttons.length - 1 });
         if (answer !== 'new') return answer === 'retry';
         try {
             logger(`The damaged project list is kept as ${SystemServer.setAsideDatabase(dataDir)}`);
@@ -90,7 +90,7 @@ function createWindow() {
         height: 800,
         minWidth: 480,
         minHeight: 400,
-        title: TEXT.APP,
+        title: t('gui.app'),
         backgroundColor: '#0a0a0c',
         show: false,
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
@@ -209,8 +209,8 @@ async function quit() {
     if (publishing || exporting) {
         quitState = 'asking';
         const answer = await ask({
-            message: publishing ? TEXT.QUIT_PUBLISHING : TEXT.QUIT_EXPORTING,
-            buttons: [[TEXT.KEEP_RUNNING, 'keep'], [TEXT.QUIT, 'quit']],
+            message: t(publishing ? 'gui.quitPublishing' : 'gui.quitExporting'),
+            buttons: [[t('gui.keepRunning'), 'keep'], [t('gui.quit'), 'quit']],
             defaultId: 0,
             cancelId: 0
         });
@@ -230,25 +230,31 @@ async function quit() {
     app.quit();
 }
 
+// Written out item by item: the names Electron gives to its roles are always English
 function setMenu() {
-    const { VIEW, BACK, HELP, DOCUMENTATION, SHOW_LOG } = TEXT.MENU;
+    const mac = process.platform === 'darwin', line = { type: 'separator' };
+    const roles = (...names) => names.map(role => ({ role, label: t(`menu.${role}`) }));
+    const goBack = () => { if (mainWindow && mainWindow.webContents.canGoBack()) mainWindow.webContents.goBack(); };
+    // The rest of the Edit menu of a Mac, as in the default one of Electron
+    const macEdit = [
+        ...roles('pasteAndMatchStyle', 'delete', 'selectAll'), line,
+        { label: t('menu.substitutions'), submenu: [...roles('showSubstitutions'), line, ...roles('toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement')] },
+        { label: t('menu.speech'), submenu: roles('startSpeaking', 'stopSpeaking') }
+    ];
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-        ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-        { role: 'editMenu' },
+        ...(mac ? [{ role: 'appMenu', label: t('gui.app'), submenu: [...roles('about'), line, ...roles('services'), line, ...roles('hide', 'hideOthers', 'unhide'), line, ...roles('quit')] }] : []),
+        { role: 'editMenu', label: t('menu.edit'), submenu: [...roles('undo', 'redo'), line, ...roles('cut', 'copy', 'paste'), ...(mac ? macEdit : [...roles('delete'), line, ...roles('selectAll')])] },
         {
-            label: VIEW,
-            submenu: [
-                { label: BACK, accelerator: process.platform === 'darwin' ? 'Cmd+[' : 'Alt+Left', click: () => { if (mainWindow && mainWindow.webContents.canGoBack()) mainWindow.webContents.goBack(); } },
-                { role: 'reload' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }
-            ]
+            label: t('menu.view'),
+            submenu: [{ label: t('menu.back'), accelerator: mac ? 'Cmd+[' : 'Alt+Left', click: goBack }, ...roles('reload'), line, ...roles('resetZoom', 'zoomIn', 'zoomOut')]
         },
-        { role: 'windowMenu' },
+        { role: 'windowMenu', label: t('menu.window'), submenu: [...roles('minimize', 'zoom'), ...(mac ? [line, ...roles('front')] : roles('close'))] },
         {
-            label: HELP,
             role: 'help',
+            label: t('menu.help'),
             submenu: [
-                { label: DOCUMENTATION, click: () => openInBrowser(TEXT.DOCUMENTATION_URL) },
-                { label: SHOW_LOG, click: showLog }
+                { label: t('common.documentation'), click: () => openInBrowser(t('common.documentationUrl')) },
+                { label: t('gui.showLog'), click: showLog }
             ]
         }
     ]));
@@ -274,6 +280,9 @@ if (!app.requestSingleInstanceLock()) {
     app.whenReady().then(() => {
         if (quitState) return;
         log = openLog([dataDir, app.getPath('userData')]);
+        // The first language of the system; the language chosen in Studio is read when its data is open, and changes the menu
+        setPcLanguage(app.getPreferredSystemLanguages()[0] || app.getLocale());
+        setOnChange(setMenu);
         setMenu();
         begin(open);
     });

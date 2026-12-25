@@ -3,6 +3,7 @@ const net = require('net');
 const path = require('path');
 const fs = require('fs');
 const UserError = require('./user-error.cjs');
+const { t } = require('./studio-i18n/index.cjs');
 
 const START_SCRIPT = path.join(__dirname, '..', 'start.cjs');
 const DEFAULT_PORT = 3000;
@@ -63,14 +64,14 @@ class ProcessManager {
      * Start a project server. Resolves to { id, pid, port, path, startedAt }.
      */
     async start(projectId, projectPath, port) {
-        if (!projectId && projectId !== 0) throw new UserError('Project id is required');
+        if (!projectId && projectId !== 0) throw new UserError(t('error.projectId'));
         projectId = String(projectId);
         // Synchronous guard: check + set before any await
         if (this.processes.has(projectId)) {
-            throw new UserError(`The preview is already running (port ${this.processes.get(projectId).port}).`);
+            throw new UserError(t('error.previewRunning', { port: this.processes.get(projectId).port }));
         }
         if (this.starting.has(projectId)) {
-            throw new UserError('The preview is already starting.');
+            throw new UserError(t('error.previewStarting'));
         }
         const job = this.doStart(projectId, projectPath, port);
         this.starting.set(projectId, job);
@@ -89,11 +90,11 @@ class ProcessManager {
     }
 
     async doStart(projectId, projectPath, port) {
-        if (!projectPath || typeof projectPath !== 'string') throw new UserError('Project path is required');
+        if (!projectPath || typeof projectPath !== 'string') throw new UserError(t('error.projectPathRequired'));
         const resolved = path.resolve(projectPath);
         let stat;
         try { stat = fs.statSync(resolved); } catch (e) { stat = null; }
-        if (!stat || !stat.isDirectory()) throw new UserError('Project directory not found');
+        if (!stat || !stat.isDirectory()) throw new UserError(t('error.projectDirectory'));
 
         // The probed port can be taken by another process before the child binds it:
         // retry with the next port when the child fails with EADDRINUSE.

@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const UserError = require('./user-error.cjs');
 const staticBuild = require('./static-build.cjs');
-const TEXT = require('./studio-text.cjs');
+const { t, number } = require('./studio-i18n/index.cjs');
 const { dotUnit, isHostingFile } = require('./public-path.cjs');
 
 // Studio side of exporting a project as a static site into a folder (Issue #147).
@@ -15,26 +15,10 @@ const { dotUnit, isHostingFile } = require('./public-path.cjs');
 // Studio's own `projects` record keeps exportDir (the folder) and exportFiles ({ dir, files, hashes, at }: what the last
 // export wrote, with the sha256 of each file's content, so only files still as written are ever replaced or deleted).
 
-const KIND_LABELS = {
-    form: 'A form on this page saves data (it sends to _sys/data/). On a static host, sending it saves nothing.',
-    query: 'What this page shows depends on the page address (like a page for one item). That part stays empty on a static host.',
-    today: 'This page uses the current date. It stays at the day of the export: export again to update it.',
-    admin: 'Only the administrator can see this page. It is not exported.'
-};
-
 // File-system errors in plain words (docs/ja/concept.md: the user knows HTML, not error codes)
-const FS_MESSAGES = {
-    EACCES: 'Studio is not allowed to write there. Choose another folder, or allow writing to it.',
-    EPERM: 'Studio is not allowed to write there. Choose another folder, or allow writing to it.',
-    ENOSPC: 'The disk is full. Make some free space, then export again.',
-    EROFS: 'That place cannot be written to (it is read-only). Choose another folder.',
-    ENOTDIR: 'A file is in the way where a folder is needed. Move or rename that file, then export again.',
-    EEXIST: 'A file is in the way where a folder is needed. Move or rename that file, then export again.'
-};
-const STOPPED = 'Studio was closed during the export.';
+const FS_KEYS = { EACCES: 'notAllowed', EPERM: 'notAllowed', ENOSPC: 'full', EROFS: 'readOnly', ENOTDIR: 'inTheWay', EEXIST: 'inTheWay' };
 const STOP_WAIT_MS = 5000; // for the page being made when Studio is closed; quitting itself waits 10 seconds
-const FS_SHORT = { EACCES: 'no permission', EPERM: 'no permission', ENOSPC: 'the disk is full', EROFS: 'read-only', ENOTDIR: 'a file is in the way', EEXIST: 'a file is in the way' };
-const explain = (e) => e && e.userSafe ? e.message : (e && FS_MESSAGES[e.code]) || 'Something went wrong. See the Studio log for details.';
+const explain = (e) => e && e.userSafe ? e.message : t(e && FS_KEYS[e.code] ? `export.fs.${FS_KEYS[e.code]}` : 'export.unexpected');
 
 const pageUrl = (id, extra = '') => `/export.html?project=${encodeURIComponent(String(id || ''))}${extra}`;
 // Paths that differ only in case are the same folder for the project checks, on every platform (macOS and Windows do
@@ -177,28 +161,29 @@ function contentOf(target, unit) {
 }
 
 // "a, b, c and 2 more"
-const listOf = (items) => items.length <= 5 ? items.join(', ') : `${items.slice(0, 5).join(', ')} and ${items.length - 5} more`;
+const listOf = (items) => items.length <= 5 ? items.join(t('list.separator')) : t('export.andMore', { files: items.slice(0, 5).join(t('list.separator')), more: number(items.length - 5) });
 
 // What the screen says about an export that wrote some files but not all (docs/ja/deployment.md); '' when all went well
 function reportOf(result, leftovers) {
     const out = [];
-    if (leftovers.length) out.push(`An earlier version of Bracify exported these, and the folder still has them: ${listOf(leftovers)}. They are not only what was exported, so nothing in them was deleted. They may hold passwords or keys: check them before you upload the folder.`);
+    const say = (key, files) => out.push(t(`export.report.${key}`, { files: listOf(files) }));
+    if (leftovers.length) say('leftovers', leftovers);
     const byReason = (reason) => result.notWritten.filter(n => n.reason === reason).map(n => n.file);
-    if (result.skippedRendered.length) out.push(`Only the administrator can see these pages (found once the data was filled in), so they were not exported: ${listOf(result.skippedRendered)}.`);
-    if (result.skippedNoData.length) out.push(`These pages have no data to show (data-t-required), so they were not exported: ${listOf(result.skippedNoData)}.`);
+    if (result.skippedRendered.length) say('admin', result.skippedRendered);
+    if (result.skippedNoData.length) say('noData', result.skippedNoData);
     const unbuilt = result.errors.filter(e => !e.code).map(e => e.page);
-    if (unbuilt.length) out.push(`These pages could not be made, so they were not written (if the last export wrote them, that copy is kept): ${listOf(unbuilt)}. See the Studio log for details.`);
-    const unwritten = result.errors.filter(e => e.code).map(e => `${e.page} (${FS_SHORT[e.code] || 'could not be exported'})`);
-    if (unwritten.length) out.push(`These files could not be exported (if the last export wrote them, that copy is kept): ${listOf(unwritten)}.`);
+    if (unbuilt.length) say('unbuilt', unbuilt);
+    const unwritten = result.errors.filter(e => e.code).map(e => t('export.fileProblem', { file: e.page, problem: t(`export.short.${FS_KEYS[e.code] || 'other'}`) }));
+    if (unwritten.length) say('unwritten', unwritten);
     const yours = byReason('yours');
-    if (yours.length) out.push(`These files in the folder were added or changed by you, so they were kept and the new ones were not written: ${listOf(yours)}. Move or rename them, then export again.`);
+    if (yours.length) say('yours', yours);
     const unknown = byReason('unknown');
-    if (unknown.length) out.push(`These files were exported by an older version of Studio, which cannot tell whether you changed them, so they were kept and not replaced: ${listOf(unknown)}. Delete them (or choose a new, empty folder), then export again.`);
+    if (unknown.length) say('unknown', unknown);
     const link = byReason('link');
-    if (link.length) out.push(`These were not written, because the way to them in the folder is a link to another place: ${listOf(link)}.`);
+    if (link.length) say('link', link);
     const blocked = byReason('blocked');
-    if (blocked.length) out.push(`These were not written, because a file or folder of the same name is in the way: ${listOf(blocked)}.`);
-    if (result.links.length) out.push(`These are links to other places (symbolic links) in the project, so they were not exported: ${listOf(result.links)}.`);
+    if (blocked.length) say('blocked', blocked);
+    if (result.links.length) say('links', result.links);
     return out.join(' ');
 }
 
@@ -215,7 +200,7 @@ class StudioExport {
     // Accepts exports (again)
     open() {
         this.stopping = false;
-        this.tooLate = new Promise((resolve, reject) => { this.giveUp = () => reject(new UserError(STOPPED)); });
+        this.tooLate = new Promise((resolve, reject) => { this.giveUp = () => reject(new UserError(t('export.stopped'))); });
         this.tooLate.catch(() => { });
     }
 
@@ -239,7 +224,7 @@ class StudioExport {
     async describe(id) {
         const rec = await this.findRecord(id);
         const projectPath = await this.studioData.resolveProjectPath(id);
-        const warnings = (await staticBuild.warnings(projectPath)).map(w => ({ ...w, label: KIND_LABELS[w.kind] }));
+        const warnings = (await staticBuild.warnings(projectPath)).map(w => ({ ...w, label: t(`export.kind.${w.kind}`) }));
         const leftOut = staticBuild.leftOut(projectPath).map(name => ({ name }));
         const last = rec.exportFiles && typeof rec.exportFiles === 'object' && Array.isArray(rec.exportFiles.files) ? rec.exportFiles : null;
         return {
@@ -249,31 +234,31 @@ class StudioExport {
             leftOut,
             hasLeftOut: leftOut.length > 0,
             hasHostingFiles: leftOut.some(l => isHostingFile(l.name)),
-            last: last ? { dir: String(last.dir || ''), at: String(last.at || ''), files: last.files.length } : null
+            last: last ? { dir: String(last.dir || ''), at: String(last.at || ''), files: last.files.length, filesText: t('export.files', { n: last.files.length }) } : null
         };
     }
 
     // The folder checks (docs/ja/deployment.md "書き出し先のフォルダ"); returns the resolved folder
     checkFolder(dir, projectPath, rec) {
-        if (typeof dir !== 'string' || !dir.trim()) throw new UserError('Enter the folder to export to.');
+        if (typeof dir !== 'string' || !dir.trim()) throw new UserError(t('export.enterFolder'));
         dir = dir.trim();
         // A path copied with "Copy as path" (Windows) or from a terminal comes wrapped in quotes
         const quoted = /^(["'])(.*)\1$/s.exec(dir);
         if (quoted) dir = quoted[2].trim();
-        if (!dir) throw new UserError('Enter the folder to export to.');
-        if (!path.isAbsolute(dir)) throw new UserError('Enter the full path of the folder (for example /Users/me/site-export on a Mac, C:\\Users\\me\\site-export on Windows).');
+        if (!dir) throw new UserError(t('export.enterFolder'));
+        if (!path.isAbsolute(dir)) throw new UserError(t('export.enterFullPath'));
         const target = path.resolve(dir);
         const realTarget = realish(target), realProject = realish(projectPath);
         if (norm(realTarget) === norm(realProject) || isWithin(realTarget, realProject) || isWithin(realProject, realTarget)) {
-            throw new UserError('Choose a folder outside the project folder (not the project folder, a folder inside it, or a folder that contains it).');
+            throw new UserError(t('export.outside'));
         }
-        if ([...this.active.values()].some(a => sameFolder(realish(a.target), realTarget))) throw new UserError('Another export to this folder is running. Wait until it ends.');
+        if ([...this.active.values()].some(a => sameFolder(realish(a.target), realTarget))) throw new UserError(t('export.sameFolder'));
         if (fs.existsSync(target)) {
-            if (!fs.statSync(target).isDirectory()) throw new UserError('That path is a file, not a folder.');
+            if (!fs.statSync(target).isDirectory()) throw new UserError(t('export.isFile'));
             const previous = rec.exportFiles && typeof rec.exportFiles === 'object' && typeof rec.exportFiles.dir === 'string' ? path.resolve(rec.exportFiles.dir) : null;
             const again = previous && sameFolder(previous, target);
             if (!again && fs.readdirSync(target).length) {
-                throw new UserError('The folder is not empty. Choose an empty folder for the first export, so that no other files are deleted or overwritten.');
+                throw new UserError(t('export.notEmpty'));
             }
         }
         return target;
@@ -343,11 +328,11 @@ class StudioExport {
                 // Lets other requests be answered between two files
                 beforeFile: async () => {
                     await new Promise((resolve) => setImmediate(resolve));
-                    if (this.stopping) throw new UserError(STOPPED);
+                    if (this.stopping) throw new UserError(t('export.stopped'));
                 },
                 // Nothing may be written any more once the record is about to be saved
                 writer: (relative, content) => {
-                    if (this.stopping) throw new UserError(STOPPED);
+                    if (this.stopping) throw new UserError(t('export.stopped'));
                     return write(relative, content);
                 },
                 log: () => { },
@@ -356,7 +341,7 @@ class StudioExport {
             result = await Promise.race([build, this.tooLate]);
             // Finished all the same, but with files refused by the writer above: treated like one that broke off, so that
             // nothing is deleted
-            if (this.stopping) throw new UserError(STOPPED);
+            if (this.stopping) throw new UserError(t('export.stopped'));
         } catch (e) {
             failure = e;
         }
@@ -395,7 +380,7 @@ class StudioExport {
     register(app) {
         const fail = (res, id, e, extra = '') => {
             this.logger(`[Studio] export error: ${e.message}`);
-            res.redirect(303, pageUrl(id, extra + '&error=' + encodeURIComponent(explain(e).slice(0, 1500))));
+            res.redirect(303, pageUrl(id, `${extra}&${this.server.studioError(explain(e), 1500)}`));
         };
 
         app.post('/_sys/studio/export', async (req, res) => {
@@ -403,12 +388,12 @@ class StudioExport {
             const id = (req.query || {}).project;
             let locked = false, building = false, done;
             try {
-                if (this.stopping) throw new UserError(STOPPED);
+                if (this.stopping) throw new UserError(t('export.stopped'));
                 await this.studioData.resolveProjectPath(id);
                 // From one record, read last: "Change folder" may have run during the check
                 const rec = await this.findRecord(id);
                 const projectPath = path.resolve(rec.path);
-                if (this.running.has(id)) throw new UserError('An export of this project is already running.');
+                if (this.running.has(id)) throw new UserError(t('export.running'));
                 this.running.add(id);
                 locked = true;
                 const target = this.checkFolder((req.body || {}).dir, projectPath, rec);
@@ -423,7 +408,7 @@ class StudioExport {
                 // A failure partway: the files written so far are recorded (exportTo), so the same folder works again
                 if (building) {
                     this.logger(`[Studio] export stopped partway: ${e.message}`);
-                    if (!e.nothingWritten) e = new UserError(`${explain(e)} The files written so far are kept and recorded, so you can export to the same folder again.`);
+                    if (!e.nothingWritten) e = new UserError(t('export.partway', { reason: explain(e) }));
                 }
                 fail(res, id, e);
             } finally {
@@ -437,8 +422,8 @@ class StudioExport {
             const id = (req.query || {}).project;
             try {
                 await this.studioData.resolveProjectPath(id);
-                if (!this.studioData.projects.desktop) throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
-                const picked = await this.studioData.projects.chooseFolder(TEXT.CHOOSE_EXPORT);
+                if (!this.studioData.projects.desktop) throw new UserError(t('export.chooseDesktop'));
+                const picked = await this.studioData.projects.chooseFolder({ title: t('choose.exportTitle'), buttonLabel: t('choose.exportButton') });
                 if (typeof picked === 'string' && picked) await this.saveRecord(id, { exportDir: path.resolve(picked) });
                 res.redirect(303, pageUrl(id));
             } catch (e) {

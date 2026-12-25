@@ -4,17 +4,19 @@ const crypto = require('crypto');
 const scanner = require('./schema-scanner.cjs');
 const uploads = require('./uploads.cjs');
 const { RECORD_META, sameContent } = require('../lib/engine.cjs');
-const { unguard, inspect, counted } = require('./transfer-format.cjs');
+const { unguard, inspect } = require('./transfer-format.cjs');
 const { cellText, valueAt, isBlank, isPart } = require('./transfer-fields.cjs');
+const { t, number } = require('./studio-i18n/index.cjs');
 
-const MODES = [['add', 'Add new records'], ['update', 'Update records with the same id'], ['replace', 'Replace all records']];
-const DATE_ORDERS = [['ymd', 'Year/Month/Day'], ['mdy', 'Month/Day/Year'], ['dmy', 'Day/Month/Year']];
+// [value, the key of its text]
+const MODES = ['add', 'update', 'replace'].map(v => [v, `import.mode.${v}`]);
+const DATE_ORDERS = ['ymd', 'mdy', 'dmy'].map(v => [v, `import.dates.${v}`]);
 const SHOWN = { errors: 50, changes: 10, added: 3, removed: 20, lines: 10 };
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const EXPONENT = /^[+-]?\d+(?:\.\d+)?e[+-]?\d+$/i;
 const BROKEN = /^(?:#{3,}|#(?:N\/A|NAME\?|REF!|VALUE!|DIV\/0!|NUM!|NULL!|SPILL!|CALC!))$/;
 const CELL_MAX = 32767; // characters of a cell in Excel
-const NUMBER_MAX = 100; // characters: the check of a number takes a time that grows with the square of its length
+const NUMBER_MAX = 100; // characters: longer numbers are not accepted
 
 // Whether a name looks like that of a password. Full-width letters and half-width kana are the same as the usual ones. An unknown name
 // with "pass" counts as one: a value that is hidden for nothing does less harm than a password that is shown.
@@ -29,11 +31,11 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const toLf = (s) => s.replace(/\r\n?/g, '\n');
 const short = (v) => {
-    const chars = Array.from(isBlank(v) ? '(empty)' : (typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 220));
+    const chars = Array.from(isBlank(v) ? t('import.empty') : (typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 220));
     return chars.length > 100 ? chars.slice(0, 100).join('') + '...' : chars.join('');
 };
 // Names for a sentence, the first 20
-const listed = (names) => `${names.slice(0, 20).map(n => short(n)).join(', ')}${names.length > 20 ? ' ...' : ''}`;
+const listed = (names) => `${names.slice(0, 20).map(n => short(n)).join(t('list.separator'))}${names.length > 20 ? ' ...' : ''}`;
 const sameValue = (a, b) => (isBlank(a) && isBlank(b)) || sameContent({ v: a }, { v: b });
 
 // --- Dates and times as spreadsheets write them ---
@@ -81,10 +83,6 @@ const READ = {
 };
 // Whether a text has the chosen order, but no order makes it a day (30 February)
 const isNoDay = (text, order) => !!dateParts(text, order) && !Object.keys(DATES).some(o => readDate(text, o));
-const NOT_READ = {
-    date: 'is not a date in the chosen "Date order"', 'datetime-local': 'is not a date and time in the chosen "Date order"',
-    time: 'is not a time (such as 09:30)', month: 'is not a month (such as 2026-12)', week: 'is not a week (such as 2026-W05)'
-};
 
 // --- Columns and fields ---
 const badName = (name) => name === '' || name.length > 200 || CONTROL.test(name) || !name.split('.').every(isPart) || (name.startsWith('_') && !RECORD_META.includes(name));
@@ -92,10 +90,10 @@ const badName = (name) => name === '' || name.length > 200 || CONTROL.test(name)
 // Where each column of a CSV goes: [{ header, name (null: not imported), locked, invalid, candidates }]. chosen: the user's choices
 // ({ name }, 'new' or 'skip') by column.
 function mapColumns(header, chosen, info) {
-    const targets = ['id', ...info.targets.map(t => t.name), ...RECORD_META];
+    const targets = ['id', ...info.targets.map(({ name }) => name), ...RECORD_META];
     const plain = (s) => s.trim().toLowerCase();
     const byName = new Map();
-    for (const t of targets) byName.set(plain(t), [...(byName.get(plain(t)) || []), t]);
+    for (const name of targets) byName.set(plain(name), [...(byName.get(plain(name)) || []), name]);
     const barred = (name) => info.passwordNames.has(name) || info.fileNames.has(name);
     const columns = header.map((h, i) => {
         const column = { index: i, header: h, name: null, locked: false, invalid: false, isNew: false };
@@ -121,12 +119,12 @@ function columnErrors(columns, columnOf) {
     const errors = [];
     const headers = new Set(), names = new Map();
     for (const c of columns) {
-        if (c.header === '' && !c.name) errors.push(`Column ${c.index + 1} has no name in the first row.`);
-        else if (headers.has(c.header)) errors.push(`The column "${short(c.header)}" is in the file twice.`);
+        if (c.header === '' && !c.name) errors.push(t('column.noName', { column: c.index + 1 }));
+        else if (headers.has(c.header)) errors.push(t('column.twice', { name: short(c.header) }));
         headers.add(c.header);
         if (c.name === null) continue;
         if (names.get(c.name) === c.header) continue; // said above
-        if (names.has(c.name)) errors.push(`The columns "${short(names.get(c.name))}" and "${short(c.header)}" both go to "${short(c.name)}". Choose "Do not import" for one of them.`);
+        if (names.has(c.name)) errors.push(t('column.sameField', { first: short(names.get(c.name)), second: short(c.header), field: short(c.name) }));
         else names.set(c.name, c.header);
     }
     const paths = Array.from(names.keys()).map(name => ({ name, path: columnOf(name).path }));
@@ -134,22 +132,22 @@ function columnErrors(columns, columnOf) {
     for (const { name, path } of paths) {
         for (let i = 1; i < path.length; i++) {
             const parent = byPath.get(JSON.stringify(path.slice(0, i)));
-            if (parent !== undefined) errors.push(`"${short(parent)}" and "${short(name)}" cannot both be imported: one is a part of the other. Choose "Do not import" for one of them.`);
+            if (parent !== undefined) errors.push(t('column.partOf', { first: short(parent), second: short(name) }));
         }
     }
     return errors;
 }
 
 // --- Values ---
-const problem = (text) => ({ error: text });
+const problem = (key) => ({ error: t(`cell.${key}`) });
 // A list or a group from the file. stored: the value it replaces (a whole number that was rounded is fine when it is the same)
 const checkNested = (value, stored) => {
     const found = inspect(value);
-    if (found.unsafe) return `has the name "${found.unsafe}", which cannot be used`;
-    if (found.tooDeep) return 'has lists or groups nested too deep';
-    if (found.infinite) return 'has a number that is too large';
+    if (found.unsafe) return t('cell.unsafe', { name: found.unsafe });
+    if (found.tooDeep) return t('cell.deep');
+    if (found.infinite) return t('cell.infinite');
     const lost = found.large.find(([path, v]) => valueAt(stored, path) !== v);
-    return lost ? `has a whole number with too many digits${lost[0].length ? ` ("${short(lost[0].join('.'))}")` : ''}: the last ones would change. Write it as a text, in quotation marks` : null;
+    return !lost ? null : lost[0].length ? t('cell.digitsAt', { name: short(lost[0].join('.')) }) : t('cell.digits');
 };
 
 // One cell of a CSV: { same } (as exported: the stored value stays), { value }, { none } (no value) or { error }
@@ -164,35 +162,35 @@ function convertCell(cell, column, stored, info, options) {
         if (stored === undefined) return { none: true };
         return kind === 'text' && typeof stored !== 'object' ? { value: '' } : kind === 'checkbox' ? { value: false } : { none: true };
     }
-    if (BROKEN.test(cell)) return problem('was broken by the spreadsheet: it shows ##### or an error instead of the value');
-    if (cell.length === CELL_MAX) return problem('has 32,767 characters, the most a cell in Excel holds, so its end may be missing. Use a JSON file for long texts');
+    if (BROKEN.test(cell)) return problem('broken');
+    if (cell.length === CELL_MAX) return problem('excelMax');
     const trimmed = text.trim();
     if (isText) {
         if (!format) return { value: text };
         const value = READ[format](trimmed, options.dates);
         if (value !== null) return { value };
-        return problem((format === 'date' || format === 'datetime-local') && isNoDay(trimmed.split(/[T ]/)[0], options.dates) ? 'is not a day that exists' : NOT_READ[format]);
+        return problem((format === 'date' || format === 'datetime-local') && isNoDay(trimmed.split(/[T ]/)[0], options.dates) ? 'noDay' : format);
     }
     if (kind === 'number') {
-        if (trimmed.length > NUMBER_MAX) return problem('must be a number');
+        if (trimmed.length > NUMBER_MAX) return problem('number');
         // What Excel writes for a long number: the digits after the first ones are gone
-        if (text === cell && EXPONENT.test(trimmed)) return problem('has lost digits in the spreadsheet (such as 4.90123E+12). Export the data again, and leave this column as it is');
+        if (text === cell && EXPONENT.test(trimmed)) return problem('lostDigits');
         const digits = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(trimmed) ? trimmed.replace(/,/g, '') : trimmed;
-        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(digits)) return problem('must be a number');
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(digits)) return problem('number');
         const n = Number(digits);
-        if (!Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n))) return problem('is a number that is too large');
+        if (!Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n))) return problem('tooLarge');
         return { value: n === 0 ? 0 : n, rounded: digitsOf(digits) !== digitsOf(String(n)) };
     }
     if (kind === 'checkbox') {
         const v = { true: true, 1: true, false: false, 0: false }[trimmed.toLowerCase()];
-        return v === undefined && !column.inForm ? problem('must be TRUE or FALSE') : { value: v === undefined ? text : v };
+        return v === undefined && !column.inForm ? problem('boolean') : { value: v === undefined ? text : v };
     }
     if (kind === 'multi' && trimmed[0] !== '[') return { value: [text] };
     let value;
     try { value = JSON.parse(trimmed); } catch (e) { value = undefined; }
-    if (value === null || typeof value !== 'object') return problem(kind === 'multi' ? 'must be one value or a list such as ["red","blue"]' : 'must be a list or a group of values written as JSON');
+    if (value === null || typeof value !== 'object') return problem(kind === 'multi' ? 'multi' : 'json');
     const wrong = checkNested(value, stored);
-    return wrong ? problem(wrong) : { value };
+    return wrong ? { error: wrong } : { value };
 }
 
 // A decimal number as its digits and the place of its point: 1.50, 0.15e1 and 1.5 are the same
@@ -254,7 +252,8 @@ const leavesOf = (record) => {
 
 // Lines of the file with the same note: "Rows 3, 7 and 5 more: ..."
 class Notes {
-    constructor(word) { this.word = word; this.byText = new Map(); }
+    // of: 'rows' or 'records'
+    constructor(of) { this.of = of; this.byText = new Map(); }
     add(text, line) {
         if (!this.byText.has(text)) this.byText.set(text, { lines: [], count: 0 });
         const note = this.byText.get(text);
@@ -263,8 +262,8 @@ class Notes {
     }
     list() {
         return Array.from(this.byText, ([text, { lines, count }]) => {
-            const more = count - lines.length;
-            return `${this.word}${count > 1 ? 's' : ''} ${lines.join(', ')}${more ? ` and ${more.toLocaleString('en-US')} more` : ''}: ${text}`;
+            const more = count - lines.length, params = { n: count, lines: lines.join(t('list.separator')) };
+            return t('import.at', { where: more ? t(`import.${this.of}More`, { ...params, more: number(more) }) : t(`import.${this.of}`, params), text });
         });
     }
 }
@@ -279,20 +278,20 @@ class Notes {
 async function planImport(file, info, stored, single, options) {
     const isCsv = file.type === 'csv';
     const mode = single ? 'update' : options.mode;
-    const word = isCsv ? 'Row' : 'Record';
+    const of = isCsv ? 'rows' : 'records';
     const out = {
         mode, columns: [], targets: [], usesDates: false, counts: { added: 0, updated: 0, unchanged: 0, skipped: 0, removed: 0 },
         errors: [], errorCount: 0, warnings: [], changes: [], added: [], removedIds: [], puts: [], replace: mode === 'replace', canImport: false, allSkipped: false, passwordNotice: ''
     };
     const fail = (text, line) => {
-        if (++out.errorCount <= SHOWN.errors) out.errors.push(line === undefined ? text : `${word} ${line}: ${text}`);
+        if (++out.errorCount <= SHOWN.errors) out.errors.push(line === undefined ? text : t('import.at', { where: t(`import.${of}`, { n: 1, lines: line }), text }));
     };
-    const notes = new Notes(word);
+    const notes = new Notes(of);
 
     // --- The file as a whole ---
-    if (!file.rows.length) { fail('The file has no records.'); return out; }
-    if (single && file.rows.length > 1) { fail('This data holds one record (site settings, for example), so the file must hold one record too.'); return out; }
-    if (file.single && !single && stored.size) { fail('The file holds one record without [ ], and this data is a list of records. Put the record in [ ] and give it an id, and choose the file again.'); return out; }
+    if (!file.rows.length) { fail(t('plan.noRecords')); return out; }
+    if (single && file.rows.length > 1) { fail(t('plan.single')); return out; }
+    if (file.single && !single && stored.size) { fail(t('plan.notSingle')); return out; }
 
     let columns = [], locked = [];
     if (isCsv) {
@@ -302,7 +301,7 @@ async function planImport(file, info, stored, single, options) {
         columns = mapped.columns.filter(c => c.name !== null).map(c => ({ ...c, ...(c.name === 'id' || RECORD_META.includes(c.name) ? { path: null } : info.columnOf(c.name)) }));
         out.usesDates = columns.some(c => c.format === 'date' || c.format === 'datetime-local');
         locked = mapped.columns.filter(c => c.locked).map(c => ({ ...c, path: info.columnOf(c.header).path }));
-        if (!out.errorCount && !columns.length) fail('No column of the file is imported.');
+        if (!out.errorCount && !columns.length) fail(t('plan.noColumn'));
         if (out.errorCount) return out;
     }
     const idColumn = columns.find(c => c.name === 'id');
@@ -317,7 +316,7 @@ async function planImport(file, info, stored, single, options) {
         return stored.has(id) ? id : stored.has(cell) ? cell : id === cell && EXPONENT.test(cell) ? null : id;
     };
     if (mode === 'update' && !single && !(file.single && !stored.size) && file.rows.every(r => { const id = rawId(r); return id === undefined || id === ''; })) {
-        fail(`The file has no id${idColumn || !isCsv ? 's' : ' column'}, so it is not known which records to update. Export the data to get a file with the ids, or choose "Add new records".`);
+        fail(t(idColumn || !isCsv ? 'plan.noIds' : 'plan.noIdColumn'));
         return out;
     }
 
@@ -335,24 +334,24 @@ async function planImport(file, info, stored, single, options) {
 
         // The id
         let id = rawId(row);
-        if (id === null || (id !== undefined && !['string', 'number'].includes(typeof id))) { fail('the id cannot be read. A long number may have lost digits in the spreadsheet: export the data again, and leave the id column as it is.', line); continue; }
+        if (id === null || (id !== undefined && !['string', 'number'].includes(typeof id))) { fail(t('plan.idUnread'), line); continue; }
         id = id === undefined ? '' : String(id);
         if (single) {
-            if (id !== '' && id !== '__default__') { fail('this data holds one record without an id. Leave the id empty.', line); continue; }
+            if (id !== '' && id !== '__default__') { fail(t('plan.idNotEmpty'), line); continue; }
             id = '__default__';
         } else if (id === '' && file.single) id = '__default__';
         const known = id !== '' && stored.has(id);
         if (id !== '' && !known) {
-            const wrong = id.length > 200 ? 'the id is longer than 200 characters.'
-                : id !== id.trim() ? 'the id has a space before or after it.'
-                    : CONTROL.test(id) || !id.isWellFormed() ? 'the id has a character that cannot be used.'
-                        : id.includes('{') && id.includes('}') ? 'the id has { and } in it, which cannot be used.'
-                            : BROKEN.test(id) ? 'the id was broken by the spreadsheet.'
-                                : id === '__default__' && (stored.size || file.rows.length > 1) ? 'the id "__default__" is only for data that holds one record.' : null;
-            if (wrong) { fail(wrong, line); continue; }
+            const wrong = id.length > 200 ? 'plan.idLong'
+                : id !== id.trim() ? 'plan.idSpace'
+                    : CONTROL.test(id) || !id.isWellFormed() ? 'plan.idCharacter'
+                        : id.includes('{') && id.includes('}') ? 'plan.idBraces'
+                            : BROKEN.test(id) ? 'plan.idBroken'
+                                : id === '__default__' && (stored.size || file.rows.length > 1) ? 'plan.idDefault' : null;
+            if (wrong) { fail(t(wrong), line); continue; }
         }
         if (id !== '') {
-            if (seen.has(id)) { fail(`the id "${short(id)}" is the same as in ${word.toLowerCase()} ${seen.get(id)}. Each record needs an id of its own.`, line); continue; }
+            if (seen.has(id)) { fail(t(isCsv ? 'plan.idSameRow' : 'plan.idSameRecord', { id: short(id), line: seen.get(id) }), line); continue; }
             seen.set(id, line);
         }
         if (known && mode === 'add') { out.counts.skipped++; continue; }
@@ -373,26 +372,26 @@ async function planImport(file, info, stored, single, options) {
                 const now = before ? valueAt(before, column.path) : undefined;
                 const cell = row.cells[column.index];
                 const r = convertCell(cell, column, now, info, options);
-                if (r.error) { fail(`${short(column.name)} ${r.error}: "${short(cell)}"`, line); continue; }
+                if (r.error) { fail(t('import.cellProblem', { name: short(column.name), problem: r.error, value: short(cell) }), line); continue; }
                 if (r.none) { removeAt(next, column.path); continue; }
                 if (r.same && now === undefined) continue;
                 let value = r.same ? structuredClone(now) : r.value;
                 if (!r.same && typeof value === 'object') {
                     value = info.fileNames.takeOut(info.passwordNames.takeOut(value, column.path, foundPassword), column.path, foundFile(before));
                 }
-                if (!putAt(next, column.path, value)) { fail(`${short(column.name)} cannot be saved: "${short(column.path.slice(0, -1).join('.'))}" is not a group of values in this record.`, line); continue; }
+                if (!putAt(next, column.path, value)) { fail(t('plan.notGroup', { name: short(column.name), group: short(column.path.slice(0, -1).join('.')) }), line); continue; }
                 if (r.same) continue;
                 if (typeof value === 'string' && !column.format) {
-                    if (typeof now === 'string' && /^0\d+$/.test(now) && value === now.replace(/^0+/, '')) notes.add(`${short(column.name)} may have lost the 0 at its start in the spreadsheet.`, line);
-                    else if (unguard(cell) === cell && EXPONENT.test(value) && /e\+/i.test(value)) notes.add(`${short(column.name)} may have lost digits in the spreadsheet (such as 1.23E+11).`, line);
+                    if (typeof now === 'string' && /^0\d+$/.test(now) && value === now.replace(/^0+/, '')) notes.add(t('plan.lostZero', { name: short(column.name) }), line);
+                    else if (unguard(cell) === cell && EXPONENT.test(value) && /e\+/i.test(value)) notes.add(t('plan.lostDigits', { name: short(column.name) }), line);
                 }
-                if (r.rounded) notes.add(`${short(column.name)} has more digits than can be kept, so the last ones change.`, line);
-                if (typeof value === 'number' && !column.inForm && /^'?0\d/.test(cell)) notes.add(`${short(column.name)} is a number in this data, so the 0 at its start is not kept.`, line);
+                if (r.rounded) notes.add(t('plan.rounded', { name: short(column.name) }), line);
+                if (typeof value === 'number' && !column.inForm && /^'?0\d/.test(cell)) notes.add(t('plan.zeroNotKept', { name: short(column.name) }), line);
             }
             for (const c of metaColumns) times[c.name] = unguard(row.cells[c.index]);
         } else {
             const wrong = checkNested(row.record, before || undefined);
-            if (wrong) { fail(`the record ${wrong}.`, line); continue; }
+            if (wrong) { fail(t('import.recordProblem', { problem: wrong }), line); continue; }
             const { id: _, ...sent } = row.record;
             info.passwordNames.takeOut(sent, [], foundPassword);
             info.fileNames.takeOut(sent, [], foundFile(before));
@@ -406,7 +405,7 @@ async function planImport(file, info, stored, single, options) {
             // Passwords and files are never in the file: the stored ones stay
             if (info.passwords.length || info.files.length) {
                 next = nullsKept(info.kept, next, before, info.kept.strip(structuredClone(before))) ? null : info.kept.refillLists(before, next, info.choices);
-                if (!next) { fail('a stored password or file would be lost, because the list or group it is in changed. Change that field with "Edit" or with a form of the project, and leave it as it is in the file.', line); continue; }
+                if (!next) { fail(t('plan.secretLost'), line); continue; }
             }
             for (const key of RECORD_META) { if (hasOwn(before, key)) next[key] = before[key]; else delete next[key]; }
             if (hasOwn(before, 'id')) next = { ...next, id: before.id }; // a number in the data file stays one
@@ -420,18 +419,19 @@ async function planImport(file, info, stored, single, options) {
         };
         const checked = new Map(Array.from(info.plan).filter(([name]) => info.kept.kindOf(name) !== 'secret' && differs(name)));
         const long = Array.from(checked).filter(([name, p]) => p.kind === 'number' && String(scanner.getPath(next, name)).length > NUMBER_MAX);
-        for (const [name] of long) { fail(`${name} must be a number`, line); checked.delete(name); }
+        for (const [name] of long) { fail(t('field.number', { field: name }), line); checked.delete(name); }
         let wrong = scanner.typeErrorsStructured(checked, next, { json: true });
         if (!wrong.length) wrong = scanner.validateWriteFormsErrors(info.forms, next).filter(e => checked.has(e.field));
         for (const e of wrong) {
             const v = scanner.getPath(next, e.field);
-            fail(scanner.legacyText(e) + (isBlank(v) || typeof v === 'object' ? '' : `: "${short(v)}"`), line);
+            const text = scanner.legacyText(e);
+            fail(isBlank(v) || typeof v === 'object' ? text : t('import.withValue', { text, value: short(v) }), line);
         }
         if (out.errorCount > errorsBefore) continue;
         scanner.coerceRecord(checked, next, { json: true, partial: true });
         if (before && sameContent(before, next)) { out.counts.unchanged++; out.puts.push({ id, json: old.json, keep: true }); continue; }
 
-        for (const key of RECORD_META) if (!before && !isBlank(times[key]) && !isTime(times[key])) notes.add(`the time in ${key} cannot be read, so the time of the import is used.`, line);
+        for (const key of RECORD_META) if (!before && !isBlank(times[key]) && !isTime(times[key])) notes.add(t('plan.timeUnread', { name: key }), line);
         out.counts[before ? 'updated' : 'added']++;
         out.puts.push({ id, line, record: next, isNew: !before, times });
 
@@ -442,7 +442,7 @@ async function planImport(file, info, stored, single, options) {
             const names = Array.from(new Set([...was.keys(), ...shown.keys()])).filter(n => !(was.has(n) && shown.has(n) && sameContent({ v: was.get(n) }, { v: shown.get(n) })));
             out.changes.push({ id: short(id), fields: names.map(n => ({ name: short(n), before: short(was.get(n)), after: short(shown.get(n)) })) });
         } else if (!before && out.added.length < SHOWN.added) {
-            out.added.push({ id: id === '' ? 'new' : short(id), fields: Array.from(shown, ([n, v]) => ({ name: short(n), value: short(v) })).filter(f => f.value !== '(empty)') });
+            out.added.push({ id: id === '' ? t('import.newId') : short(id), fields: Array.from(shown).filter(([, v]) => !isBlank(v)).map(([n, v]) => ({ name: short(n), value: short(v) })) });
         }
     }
 
@@ -450,7 +450,7 @@ async function planImport(file, info, stored, single, options) {
     const { warnings } = out;
     const { added, updated, skipped } = out.counts;
     if (!out.errorCount && added && info.passwords.length) {
-        out.passwordNotice = `The new records have no password (${listed(info.passwords)}), because passwords are never imported. After the import, enter them with a form of the project.`;
+        out.passwordNotice = t('plan.noPasswords', { names: listed(info.passwords) });
         warnings.push(out.passwordNotice);
     }
     // With errors, not every line was read: what is missing in the file is not known
@@ -463,28 +463,27 @@ async function planImport(file, info, stored, single, options) {
             if (info.passwords.length && !sameContent(record, info.withoutPasswords(record))) withPassword++;
             files += uploads.collectIds(record).size;
         }
-        if (withPassword) warnings.push(`The passwords of ${counted(withPassword, 'record')} that ${withPassword === 1 ? 'is' : 'are'} not in the file are removed with ${withPassword === 1 ? 'it' : 'them'}.`);
-        if (files) warnings.push(`${counted(files, 'uploaded file')} of the removed records ${files === 1 ? 'stays' : 'stay'} in _sys/uploads, and may still open for those who know the address. For files nobody may see, delete the records with "Delete" on the Data screen instead.`);
+        if (withPassword) warnings.push(t('plan.passwordsRemoved', { n: withPassword }));
+        if (files) warnings.push(t('plan.filesStay', { n: files }));
         const names = new Set(isCsv ? fields.map(f => f.path[0]) : given);
         const missing = info.columns.filter(c => !c.isFile && (isCsv ? !fields.some(f => f.path.every((key, i) => c.path[i] === key)) : !names.has(c.path[0])));
         const lost = missing.filter(c => Array.from(seen.keys()).some(id => stored.has(id) && !isBlank(valueAt(stored.get(id).record, c.path))));
-        if (lost.length) warnings.push(`These fields get no values from the file, so their values are removed from every record: ${listed(lost.map(c => c.name))}`);
+        if (lost.length) warnings.push(t('plan.valuesRemoved', { names: listed(lost.map(c => c.name)) }));
     }
-    if (foundPasswords.size) warnings.push(`Passwords are not imported: ${listed([...foundPasswords])}. The stored ones stay.`);
-    if (foundFiles.size) warnings.push(`Files are not imported: ${listed([...foundFiles])}. The stored ones stay. Add new ones with a form of the project.`);
+    if (foundPasswords.size) warnings.push(t('plan.passwordsSkipped', { names: listed([...foundPasswords]) }));
+    if (foundFiles.size) warnings.push(t('plan.filesSkipped', { names: listed([...foundFiles]) }));
     const fresh = out.columns.filter(c => c.isNew).map(c => c.name);
-    if (fresh.length) warnings.push(`New fields: ${listed(fresh)}. Choose "Do not import" if you do not need them.`);
+    if (fresh.length) warnings.push(t('plan.newFields', { names: listed(fresh) }));
     const secretLike = isCsv ? fresh.filter(looksLikePassword) : Array.from(given).filter(n => looksLikePassword(n) && !info.tops.includes(n));
     // The Data screen hides the values of the names the forms cannot have (extraFields in studio-data.cjs)
     const isHiddenThere = (name) => !scanner.FIELD_NAME_RE.test(isCsv ? info.columnOf(name).path[0] : name);
-    for (const [names, end] of [
-        [secretLike.filter(n => !isHiddenThere(n)), 'saved, exported and shown like any other text.'],
-        [secretLike.filter(isHiddenThere), 'saved and exported like any other text. The Data screen shows them as "Hidden".']
-    ]) if (names.length) warnings.push(`${listed(names)}: no form of the project has a password field with this name, so the values would be ${end}`);
+    const secretShown = secretLike.filter(n => !isHiddenThere(n)), secretHidden = secretLike.filter(isHiddenThere);
+    if (secretShown.length) warnings.push(t('plan.secretShown', { names: listed(secretShown) }));
+    if (secretHidden.length) warnings.push(t('plan.secretHidden', { names: listed(secretHidden) }));
     // The Data screen has no input for a name the forms cannot have
     const isShownOnly = (name) => !scanner.FIELD_NAME_RE.test(name) && !name.startsWith('_') && !looksLikePassword(name) && !info.tops.includes(name);
     const shownOnly = Array.from(new Set(isCsv ? fresh.map(n => info.columnOf(n).path[0]) : given)).filter(isShownOnly);
-    if (shownOnly.length) warnings.push(`The Data screen will show ${listed(shownOnly)} but cannot edit them, because their names have characters other than A-Z, a-z, 0-9, "_", "-" and ".". To edit them there, first make a form for this data in which the input has a name such as tel and the label ${short(shownOnly[0])}, then choose this file again.`);
+    if (shownOnly.length) warnings.push(t('plan.shownOnly', { names: listed(shownOnly), label: short(shownOnly[0]) }));
     warnings.push(...notes.list().slice(0, SHOWN.errors));
 
     out.allSkipped = !out.errorCount && skipped === file.rows.length;

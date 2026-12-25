@@ -5,6 +5,7 @@ const { isRecordMeta, toText } = require('../lib/engine.cjs');
 const { isMissing } = require('./public-path.cjs');
 const { isEveryField, holeMatcher } = require('./name-patterns.cjs');
 const { logText } = require('./log-text.cjs');
+const { t, current } = require('./studio-i18n/index.cjs');
 
 // Studio Data Manager: collect entities / schema info from a project's HTML (Issue #9)
 
@@ -251,25 +252,13 @@ const isBlank = (x) => x === undefined || x === null || x === '';
 const submittedItems = (v) => Array.isArray(v) ? v.filter(x => !isBlank(x)) : (isBlank(v) ? [] : [v]);
 
 // Structured validation errors (#120): { field, code, params }. The Data API turns them into localized messages
-// (messages.cjs); legacyText() renders the old English string for callers that still need one (Studio).
+// (messages.cjs); legacyText() gives the text of Studio and of the server's own errors, in the
+// display language of Studio. params.why: which field.* text an 'invalid' one has there.
 const verr = (field, code, params) => ({ field, code, params: params || {} });
 
-const legacyText = (e) => {
-    const n = e.params && e.params.n;
-    switch (e.code) {
-        case 'required': return `${e.field} is required`;
-        case 'maxlength': return `${e.field} must be at most ${n} characters`;
-        case 'minlength': return `${e.field} must be at least ${n} characters`;
-        case 'number': return `${e.field} must be a number`;
-        case 'min': return `${e.field} must be at least ${n}`;
-        case 'max': return `${e.field} must be at most ${n}`;
-        case 'email': return `${e.field} must be a valid email address`;
-        case 'date': return `${e.field} must be a valid date (YYYY-MM-DD)`;
-        case 'choice': return `${e.field} must be one of: ${((e.params && e.params.options) || []).join(', ')}`;
-        case 'pattern': return `${e.field} does not match the required pattern`;
-        default: return `${e.field} ${(e.params && e.params.legacy) || 'has an invalid value'}`;
-    }
-};
+const LIMIT_CODES = ['maxlength', 'minlength', 'number', 'min', 'max', 'email', 'date', 'pattern', 'required'];
+const legacyText = ({ field, code, params = {} }) => (code === 'choice' ? t('field.choice', { field, options: (params.options || []).join(t('list.separator')) })
+    : t(`field.${LIMIT_CODES.includes(code) ? code : params.why || 'invalid'}`, { field, limit: params.n }));
 
 // Per-value checks (one element for multi-value fields)
 const checkValue = (f, s, errors) => {
@@ -292,7 +281,7 @@ const checkValue = (f, s, errors) => {
         if (!f.options.includes(s)) errors.push(verr(f.name, 'choice', { options: f.options }));
     }
     if (f.pattern && !(f.patternSkipped || NESTED_QUANTIFIER_RE.test(f.pattern))) {
-        if (s.length > MAX_PATTERN_INPUT) { errors.push(verr(f.name, 'invalid', { legacy: `is too long to validate (max ${MAX_PATTERN_INPUT} characters)` })); return; }
+        if (s.length > MAX_PATTERN_INPUT) { errors.push(verr(f.name, 'invalid', { why: 'tooLong', n: MAX_PATTERN_INPUT })); return; }
         let re = null;
         try { re = new RegExp('^(?:' + f.pattern + ')$'); } catch (e) { /* invalid pattern: ignore */ }
         if (re && !re.test(s)) errors.push(verr(f.name, 'pattern'));
@@ -314,7 +303,7 @@ const validateRecordErrors = (schema, data) => {
         if (f.type !== 'object') {
             // A scalar field takes one scalar; arrays only for multi-value controls (select[multiple], checkbox groups)
             if (items.some(x => typeof x === 'object') || (Array.isArray(v) && !(f.multiple || f.group))) {
-                errors.push(verr(f.name, 'invalid', { legacy: 'must be a single value' }));
+                errors.push(verr(f.name, 'invalid', { why: 'single' }));
                 continue;
             }
         }
@@ -652,7 +641,7 @@ const validateWriteForms = (forms, data, opts = {}) => validateWriteFormsErrors(
 // -> array of strings. A field is typed only when every form declaring it agrees on the kind.
 
 const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // Integers beyond this lose precision as a JS number: refuse them instead of silently rounding
 const tooLarge = (n) => Number.isInteger(n) && Math.abs(n) > Number.MAX_SAFE_INTEGER;
@@ -704,7 +693,7 @@ const buildTypePlan = (forms) => {
  */
 const typeErrorsStructured = (plan, data, opts = {}) => {
     const errors = new Map();
-    const add = (e) => errors.set(e.field + '\0' + e.code + '\0' + ((e.params && e.params.legacy) || ''), e);
+    const add = (e) => errors.set(e.field + '\0' + e.code + '\0' + ((e.params && e.params.why) || ''), e);
     for (const [name, { kind, required, values, allowNumber }] of plan) {
         if (name.indexOf('.') !== -1) {
             const segs = name.split('.');
@@ -713,7 +702,7 @@ const typeErrorsStructured = (plan, data, opts = {}) => {
                 if (!hasOwn(cur, segs[i])) break;
                 const v = cur[segs[i]];
                 if (v === null || typeof v !== 'object' || (Array.isArray(v) && !isIndex(segs[i + 1]))) {
-                    add(verr(segs.slice(0, i + 1).join('.'), 'invalid', { legacy: 'must be an object' }));
+                    add(verr(segs.slice(0, i + 1).join('.'), 'invalid', { why: 'object' }));
                     break;
                 }
                 cur = v;
@@ -725,19 +714,19 @@ const typeErrorsStructured = (plan, data, opts = {}) => {
             const ok = typeof v === 'number' ? Number.isFinite(v)
                 : typeof v === 'string' && (v.trim() === '' || (NUMBER_RE.test(v.trim()) && Number.isFinite(Number(v))));
             if (!ok) add(verr(name, 'number'));
-            else if (tooLarge(typeof v === 'number' ? v : Number(v.trim()))) add(verr(name, 'invalid', { legacy: 'is too large' }));
+            else if (tooLarge(typeof v === 'number' ? v : Number(v.trim()))) add(verr(name, 'invalid', { why: 'tooLarge' }));
         } else if (kind === 'checkbox') {
             if (opts.json) {
-                const t = typeof v === 'string' ? v.toLowerCase() : v;
-                const known = typeof v === 'boolean' || t === '' || t === 'true' || t === 'false' || t === 'on' || (typeof v === 'string' && values.includes(v));
-                if (!known) add(verr(name, 'invalid', { legacy: 'must be true or false' }));
+                const low = typeof v === 'string' ? v.toLowerCase() : v;
+                const known = typeof v === 'boolean' || low === '' || low === 'true' || low === 'false' || low === 'on' || (typeof v === 'string' && values.includes(v));
+                if (!known) add(verr(name, 'invalid', { why: 'boolean' }));
                 // false means "not checked": it does not satisfy a required checkbox
-                else if (required && (t === false || t === 'false')) add(verr(name, 'required'));
+                else if (required && (low === false || low === 'false')) add(verr(name, 'required'));
             }
         } else if (kind === 'multi') {
-            if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) add(verr(name, 'invalid', { legacy: 'must be a list of strings' }));
+            if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) add(verr(name, 'invalid', { why: 'strings' }));
         } else if (typeof v === 'boolean' || (typeof v === 'number' && !(allowNumber && Number.isFinite(v)))) {
-            add(verr(name, 'invalid', { legacy: 'must be a string' }));
+            add(verr(name, 'invalid', { why: 'string' }));
         }
     }
     return Array.from(errors.values());
@@ -846,7 +835,7 @@ const scaffoldFiles = (schema) => {
             : `<td><a data-t-if="${url}" href="{${url}}">{${e}.${f.name}.name}</a></td>`;
     };
     const head = (title) => `<!DOCTYPE html>
-<html lang="en">
+<html lang="${current()}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -854,10 +843,10 @@ const scaffoldFiles = (schema) => {
     <link data-t-source="${e}" href="_sys/data/${e}.json">
     <script src="../bracify.js"></script>
 </head>`;
-    const index = `${head(e + ' list')}
+    const index = `${head(t('scaffold.listTitle', { entity: e }))}
 <body>
     <h1>${esc(e)}</h1>
-    <p><a href="edit.html">+ New</a></p>
+    <p><a href="edit.html">${esc(t('scaffold.new'))}</a></p>
     <table>
         <thead>
             <tr>${listed.map(f => `<th>${esc(f.name)}</th>`).join('')}<th></th></tr>
@@ -866,10 +855,10 @@ const scaffoldFiles = (schema) => {
             <tr data-t-list="${e}">
                 ${listed.map(listCell).join('\n                ')}
                 <td>
-                    <a href="edit.html?id={${e}.id}">Edit</a>
+                    <a href="edit.html?id={${e}.id}">${esc(t('scaffold.edit'))}</a>
                     <form method="POST" action="/_sys/data/${e}.json?id={${e}.id}&_method=DELETE" style="display:inline">
                         <input type="hidden" name="data-t-redirect" value="index.html">
-                        <button type="submit">Delete</button>
+                        <button type="submit">${esc(t('scaffold.delete'))}</button>
                     </form>
                 </td>
             </tr>
@@ -892,11 +881,11 @@ const scaffoldFiles = (schema) => {
     const enctype = hasFile ? ' enctype="multipart/form-data"' : '';
     const summary = `<p data-t-if="_sys.query.error" class="error">{_sys.query.error}</p>`;
     const edit = `<!DOCTYPE html>
-<html lang="en">
+<html lang="${current()}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${esc(e)} edit</title>
+    <title>${esc(t('scaffold.editTitle', { entity: e }))}</title>
     <link data-t-source="${e}" href="_sys/data/${e}.json?id={?id}&_limit=1">
     <script src="../bracify.js"></script>
 </head>
@@ -907,15 +896,15 @@ const scaffoldFiles = (schema) => {
         ${summary}
         <input type="hidden" name="id">
 ${editRows}
-        <button type="submit">Save</button>
-        <a href="index.html">Cancel</a>
+        <button type="submit">${esc(t('scaffold.save'))}</button>
+        <a href="index.html">${esc(t('scaffold.cancel'))}</a>
     </form>
     <!-- Create: empty form (no ?id=) -->
     <form data-t-if="!_sys.query.id" method="POST" action="/_sys/data/${e}.json"${enctype} data-t-redirect="index.html">
         ${summary}
 ${rows}
-        <button type="submit">Save</button>
-        <a href="index.html">Cancel</a>
+        <button type="submit">${esc(t('scaffold.save'))}</button>
+        <a href="index.html">${esc(t('scaffold.cancel'))}</a>
     </form>
 </body>
 </html>
@@ -925,16 +914,10 @@ ${rows}
 
 // The inbox page of an entity (#108): <entity>/inbox.html, only the administrator can open it. Newest first, 50 per page,
 // every field with its label, the time received and a delete button. Documented Bracify attributes only.
-// opts.lang: <html lang> of the notify form's page (default en); opts.labels: { field name: label } of that form.
+// opts.labels: { field name: label } of the notify form.
 const INBOX_PAGE = 50;
 const inboxFile = (schema, opts = {}) => {
     const e = schema.entity;
-    const rawLang = typeof opts.lang === 'string' ? opts.lang.trim() : '';
-    const lang = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(rawLang) ? rawLang : 'en';
-    const ja = /^ja/i.test(lang);
-    const t = ja
-        ? { inbox: '受信一覧', received: '受信日時', del: '削除', prev: '前へ', next: '次へ', none: '受信したものはまだありません。' }
-        : { inbox: 'Inbox', received: 'Received at', del: 'Delete', prev: 'Previous', next: 'Next', none: 'Nothing has been received yet.' };
     const labels = opts.labels && typeof opts.labels === 'object' ? opts.labels : {};
     const shown = schema.fields.filter(f => f.name !== 'id' && f.name !== 'received_at' && f.type !== 'object' && f.type !== 'password');
     // A label is text: markup is escaped and a label holding a placeholder brace is not used (the field name is shown instead)
@@ -946,9 +929,9 @@ const inboxFile = (schema, opts = {}) => {
     const rows = shown.map(f => f.type === 'file'
         ? `                <dt data-t-if="${e}.${f.name}.url">${esc(labelOf(f.name))}</dt>\n                <dd data-t-if="${e}.${f.name}.url"><a href="{${e}.${f.name}.url}">{${e}.${f.name}.name}</a></dd>`
         : `                <dt>${esc(labelOf(f.name))}</dt>\n                <dd style="white-space: pre-wrap">{${e}.${f.name}}</dd>`).join('\n');
-    const title = `${t.inbox}: ${e}`;
+    const title = `${t('scaffold.inbox')}: ${e}`;
     return `<!DOCTYPE html>
-<html lang="${esc(lang)}">
+<html lang="${current()}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -960,21 +943,21 @@ const inboxFile = (schema, opts = {}) => {
 <body>
     <h1>${esc(title)}</h1>
     <p data-t-if="_sys.query.error" class="error">{_sys.query.error}</p>
-    <p data-t-if="!${e}">${t.none}</p>
+    <p data-t-if="!${e}">${esc(t('scaffold.none'))}</p>
     <div data-t-list="${e}" class="inbox-item">
         <dl>
-            <dt>${t.received}</dt>
+            <dt>${esc(t('scaffold.received'))}</dt>
             <dd>{${e}.received_at}</dd>
 ${rows}
         </dl>
         <form method="POST" action="/_sys/data/${e}.json?_method=DELETE&id={${e}.id}">
-            <button type="submit">${t.del}</button>
+            <button type="submit">${esc(t('scaffold.delete'))}</button>
         </form>
         <hr>
     </div>
     <p>
-        <a data-t-if="_sys.query._offset:gt=0" href="?_offset={_sys.query._offset - ${INBOX_PAGE}}">${t.prev}</a>
-        <a data-t-if="${e}._total:gt={_sys.query._offset + ${INBOX_PAGE}}" href="?_offset={_sys.query._offset + ${INBOX_PAGE}}">${t.next}</a>
+        <a data-t-if="_sys.query._offset:gt=0" href="?_offset={_sys.query._offset - ${INBOX_PAGE}}">${esc(t('scaffold.previous'))}</a>
+        <a data-t-if="${e}._total:gt={_sys.query._offset + ${INBOX_PAGE}}" href="?_offset={_sys.query._offset + ${INBOX_PAGE}}">${esc(t('scaffold.next'))}</a>
     </p>
 </body>
 </html>
@@ -1115,7 +1098,7 @@ const addDynamicInputs = async (keys, normKey, formsOf, parts, read) => {
 const unread = (e, file) => Object.assign(e, { projectFile: file });
 const scanFailure = (e) => {
     if (!e || !e.code) return logText(e && e.message);
-    const reason = { EACCES: 'no permission to read it', EPERM: 'no permission to read it', EBUSY: 'another program is using it' }[e.code] || 'it cannot be read';
+    const reason = t(`scan.${{ EACCES: 'permission', EPERM: 'permission', EBUSY: 'busy' }[e.code] || 'other'}`);
     return logText(`${e.projectFile ? `${e.projectFile}: ` : ''}${reason} (${e.code})`);
 };
 

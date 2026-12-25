@@ -8,6 +8,7 @@ Bracify のリファレンスです。日本語版が原本で、英語版は [d
 - [インストールと起動](./install.md): Bracify Studio のダウンロード、起動、新しい版への入れ替え、困ったとき
 - [設定一覧](./settings.md): 利用者が変えられる設定と、その設定方法
 - [Bracify Studio](./studio.md): Studio の起動と終了、プロジェクトの一覧、データ管理・設定・公開・書き出しの画面
+- [Studio の用語](./studio-terms.md): Studio の画面の名前と用語の、日本語と英語の対応表
 - [プロジェクト構成とレンダリング仕様](./project-structure.md): ディレクトリ構成、エラーページ（`404.html`・`500.html`）、SSR / CSR / SPA ルーティング、クライアント側エンジンの読み込み
 - [カスタム属性リファレンス](./attributes.md): `data-t-include` / `data-t-source` / `data-t-required` / プレースホルダー / `data-t-list` / `data-t-if` / `data-t-redirect` / フォーム
 - [加工フィルタ（パイプ）](./pipes.md): パイプ構文と標準フィルタ（`date` / `number` / `currency` / `lines` / `markdown` など）

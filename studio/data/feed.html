@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Feed | Bracify Studio</title>
+    <title>{t.common.feed} | Bracify Studio</title>
     <link data-t-source="feed" href="_sys/studio/feed.json?project={?project}&url={?url}">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
@@ -14,25 +14,23 @@
 
     <div data-t-content="main-content">
         <a href="/data/index.html?project={?project}"
-            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
-            Entities</a>
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">{t.common.backToEntities}</a>
 
-        <span class="section-label">Feed</span>
+        <span class="section-label">{t.common.feed}</span>
         <h1 data-t-if="feed">{feed.name}</h1>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
-        <p data-t-if="!feed" style="color: var(--text-muted);">This is not a feed of the project.</p>
+        <p data-t-if="!feed" style="color: var(--text-muted);">{t.feed.notOfProject}</p>
 
         <div class="card" data-t-if="feed" style="margin-bottom: 2rem;">
             <p style="overflow-wrap: anywhere;"><a href="{feed.url}" target="_blank" rel="noopener">{feed.url}</a></p>
-            <p data-t-if="feed.fetched" style="font-size: 0.9rem; color: var(--text-muted);">Last fetched: {feed.fetchedAt} ({feed.count} items)</p>
-            <p data-t-if="!feed.fetched" style="font-size: 0.9rem; color: var(--text-muted);">Not fetched yet.</p>
-            <p data-t-if="feed.hasError" style="color: #ef4444; overflow-wrap: anywhere;">The last fetch failed: {feed.error}</p>
-            <p style="font-size: 0.85rem; color: var(--text-muted);">Read-only: the items come from the feed. Pages show them with the
-                fields title, link, published, updated, summary, image and author.</p>
+            <p data-t-if="feed.fetched" style="font-size: 0.9rem; color: var(--text-muted);">{t.feed.lastFetched}</p>
+            <p data-t-if="!feed.fetched" style="font-size: 0.9rem; color: var(--text-muted);">{t.feed.notFetched}</p>
+            <p data-t-if="feed.hasError" style="color: #ef4444; overflow-wrap: anywhere;">{t.feed.lastFailed}</p>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">{t.feed.about}</p>
             <form method="POST" action="/_sys/studio/feeds/refresh?project={?project}&url={feed.urlParam}">
                 <input type="hidden" name="data-t-redirect" value="/data/feed.html?project={?project}&url={feed.urlParam}">
-                <button type="submit" class="btn-secondary">Refresh now</button>
+                <button type="submit" class="btn-secondary">{t.feed.refresh}</button>
             </form>
         </div>
 
@@ -40,10 +38,10 @@
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>Title</th>
-                        <th>Published</th>
-                        <th>Image</th>
-                        <th>Summary</th>
+                        <th>{t.feed.title}</th>
+                        <th>{t.feed.published}</th>
+                        <th>{t.feed.image}</th>
+                        <th>{t.feed.summary}</th>
                     </tr>
                 </thead>
                 <tbody>

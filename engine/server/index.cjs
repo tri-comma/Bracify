@@ -7,7 +7,7 @@ const db = require('./db/index.cjs');
 const ProcessManager = require('./process-manager.cjs');
 const StudioData = require('./studio-data.cjs');
 const studioGuard = require('./studio-guard.cjs');
-const studioText = require('./studio-text.cjs');
+const i18n = require('./studio-i18n/index.cjs');
 const Bracify = require('../lib/engine.cjs');
 const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
@@ -309,10 +309,21 @@ class EngineServer {
         return this.manageProjects ? logUrl(req.url) : req.url;
     }
 
+    // The HTML of a Studio screen with its texts ({t.key}) in the display language (#128); that of a site stays as it is
+    withTexts(html) {
+        return this.manageProjects && typeof html === 'string' ? i18n.page(html) : html;
+    }
+
+    // The screens that were read so far have the texts of the earlier language
+    languageChanged() {
+        this.templateCache.clear();
+        this.templateGen++;
+    }
+
     // Reads an include file confined to the project (no traversal, no _sys, no symlink escape).
     // Returns '' (empty include) for rejected paths, null when the file does not exist.
     resolveInclude(includePath, folder) {
-        try { return readInclude(this.currentProjectPath, includePath, folder, console.warn); } catch (e) { return null; }
+        try { return this.withTexts(readInclude(this.currentProjectPath, includePath, folder, console.warn)); } catch (e) { return null; }
     }
 
     setup() {
@@ -920,7 +931,7 @@ class EngineServer {
             return out;
         };
 
-        const fail = (code) => Object.assign(new UserError(messages.refusal('en', code)), { code });
+        const fail = (code) => Object.assign(new UserError(messages.refusal(this.manageProjects ? i18n.current() : 'en', code)), { code });
         // For one send: whether `part` may be written into the container (a list takes numbers only: a name would be lost when it is
         // saved, and `length` would change the list). Throws numberTooLarge when all lists together would grow too much.
         this.listGuard = () => {
@@ -991,7 +1002,7 @@ class EngineServer {
                 back(null);
             } catch (e) {
                 this.logger(`[Engine] Server control error: ${e.message}`);
-                back(e.userSafe ? e.message : (action === 'start' ? studioText.PREVIEW_FAILED : studioText.UNEXPECTED));
+                back(e.userSafe ? e.message : (action === 'start' ? i18n.t('error.preview') : i18n.t('error.unexpected')));
             }
         };
         this.app.post('/_sys/server/start', serverControl('start'));
@@ -1169,7 +1180,7 @@ class EngineServer {
         }
         // Load and resolve SSI for the first time
         const gen = this.templateGen;
-        const html = fs.readFileSync(filePath, 'utf-8');
+        const html = this.withTexts(fs.readFileSync(filePath, 'utf-8'));
         this.logger(`[Bracify] SSR Cache Miss: ${reqPath}`);
         // Resolve the includes / layouts once (no data, no bindings) and cache the result (avoid binding current
         // data into the cache). The page protection needs the composed document, and nothing may be
@@ -1186,12 +1197,41 @@ class EngineServer {
         }
     }
 
+    // The _sys.query of a Studio screen (#128): what the screens show as a text of Studio must come from Studio, and not from
+    // an address that somebody else made
+    studioQuery(req) {
+        const { errorKey, ...query } = buildSysQuery(req);
+        if (query.error !== undefined && !this.isStudioError(query.error, errorKey)) delete query.error;
+        for (const name of ['entity', 'scaffolded']) if (query[name] !== undefined && !schemaScanner.isValidEntityName(query[name])) delete query[name];
+        if (query.exported !== undefined && !/^\d{1,9}$/.test(query.exported)) delete query.exported;
+        return query;
+    }
+
+    isStudioError(text, key) {
+        const own = Buffer.from(this.studioErrorKey(text)), given = Buffer.from(String(key));
+        return own.length === given.length && crypto.timingSafeEqual(own, given);
+    }
+
+    studioErrorKey(text) {
+        return this.studioData.seal(text).slice(0, 32);
+    }
+
+    // error=<message>&errorKey=<its mark>, for the address of a Studio screen. At most `max` characters, and so few bytes that
+    // the address stays below what Node takes (16 KB of headers): a Japanese character takes 9 there
+    studioError(message, max = 300) {
+        const chars = Array.from(String(message).toWellFormed()).slice(0, max);
+        let size = chars.reduce((n, c) => n + encodeURIComponent(c).length, 0);
+        while (size > 12000) size -= encodeURIComponent(chars.pop()).length;
+        const text = chars.join('');
+        return `error=${encodeURIComponent(text)}&errorKey=${this.studioErrorKey(text)}`;
+    }
+
     // The _sys values every page has
     pageSys(req) {
         const { timeZone } = settings.effective(this.currentProjectPath);
         const { now, ...day } = Bracify.sysTime(this.now(), timeZone);
         const sys = {
-            query: buildSysQuery(req),
+            query: this.manageProjects ? this.studioQuery(req) : buildSysQuery(req),
             params: req.params,
             user: { role: req.bracifyUser ? req.bracifyUser.role : '' },
             ...day // today and __timeZone (#122)
@@ -1987,7 +2027,8 @@ class EngineServer {
         let url = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
         const hash = hashIdx >= 0 ? base.slice(hashIdx) : '';
         url = url.replace(/([?&])error=[^&]*&?/, '$1').replace(/[?&]$/, '');
-        url += (url.includes('?') ? '&' : '?') + 'error=' + encodeURIComponent(Array.from(String(error)).slice(0, 300).join(''));
+        if (this.manageProjects) url = url.replace(/([?&])errorKey=[^&]*&?/, '$1').replace(/[?&]$/, '');
+        url += (url.includes('?') ? '&' : '?') + (this.manageProjects ? this.studioError(error) : 'error=' + encodeURIComponent(Array.from(String(error)).slice(0, 300).join('')));
         return url + hash;
     }
 

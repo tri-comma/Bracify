@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Data Manager | Bracify Studio</title>
+    <title>{t.data.title} | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="entities" href="_sys/studio/entities.json?project={?project}">
     <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
@@ -16,26 +16,25 @@
 
     <div data-t-content="main-content">
         <a href="/project.html?id={?project}"
-            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
-            Project</a>
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">{t.common.backToProject}</a>
 
-        <span class="section-label">Data Manager</span>
+        <span class="section-label">{t.data.title}</span>
         <h1>{project.name}</h1>
-        <p style="color: var(--text-muted);">Entities discovered from the project's HTML and data.</p>
-        <p><a href="/data/backups.html?project={?project}" class="btn-secondary">Backups</a></p>
+        <p style="color: var(--text-muted);">{t.data.about}</p>
+        <p><a href="/data/backups.html?project={?project}" class="btn-secondary">{t.common.backups}</a></p>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
-        <p data-t-if="_sys.query.scaffolded" style="color: #22c55e;">Scaffold created for {?scaffolded}.</p>
+        <p data-t-if="_sys.query.scaffolded" style="color: #22c55e;">{t.data.scaffolded}</p>
         <div class="stack" data-t-include="_parts/data-file.html"></div>
 
         <div class="card" data-t-if="!datafile.cannotOpen">
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>Entity</th>
-                        <th>Fields</th>
-                        <th>Records</th>
-                        <th>Used in</th>
+                        <th>{t.data.entity}</th>
+                        <th>{t.data.fields}</th>
+                        <th>{t.data.records}</th>
+                        <th>{t.data.usedIn}</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -46,23 +45,23 @@
                                 style="color: var(--accent); font-weight: 500;">{entities.entity}</a>
                             <a data-t-if="entities.isFeed" href="/data/feed.html?project={?project}&url={entities.urlParam}"
                                 style="color: var(--accent); font-weight: 500;">{entities.entity}</a>
-                            <span data-t-if="entities.isFeed" style="font-size: 0.8rem; color: var(--text-muted);">Feed</span>
+                            <span data-t-if="entities.isFeed" style="font-size: 0.8rem; color: var(--text-muted);">{t.common.feed}</span>
                         </td>
                         <td>{entities.fieldCount}</td>
-                        <td><span data-t-if="!entities.isUnreadable">{entities.count}</span><span data-t-if="entities.isUnreadable" class="message-error">Cannot be read</span></td>
-                        <td><span data-t-if="!entities.isFeed">{entities.fileCount} file(s)</span><span data-t-if="entities.isFeed" style="overflow-wrap: anywhere;">{entities.url}</span></td>
+                        <td><span data-t-if="!entities.isUnreadable">{entities.count}</span><span data-t-if="entities.isUnreadable" class="message-error">{t.data.unreadable}</span></td>
+                        <td><span data-t-if="!entities.isFeed" class="short">{entities.filesText}</span><span data-t-if="entities.isFeed" style="overflow-wrap: anywhere;">{entities.url}</span></td>
                         <td>
                             <form data-t-if="!entities.isFeed" method="POST" action="/_sys/studio/scaffold?project={?project}&entity={entities.entity}">
                                 <input type="hidden" name="data-t-redirect"
                                     value="/data/index.html?project={?project}&scaffolded={entities.entity}">
-                                <button type="submit" class="btn-secondary">Scaffold</button>
+                                <button type="submit" class="btn-secondary">{t.data.scaffold}</button>
                             </form>
                         </td>
                     </tr>
                 </tbody>
             </table>
-            <p data-t-if="entities._length=0 !datafile.isDamaged" style="color: var(--text-muted);">No entities found.</p>
-            <p data-t-if="!entities entities._length:ne=0 !datafile.isDamaged" class="message-error">The data could not be read. Try again.</p>
+            <p data-t-if="entities._length=0 !datafile.isDamaged" style="color: var(--text-muted);">{t.data.none}</p>
+            <p data-t-if="!entities entities._length:ne=0 !datafile.isDamaged" class="message-error">{t.data.failed}</p>
         </div>
     </div>
 

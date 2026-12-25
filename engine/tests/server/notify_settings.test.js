@@ -34,7 +34,7 @@ after(() => { if (savedEnv === undefined) delete process.env[ENV]; else process.
 const PASSWORD = 'MAIL-PASSWORD-MARKER-71c2';
 const USER = 'sender@example.test';
 const TO = 'owner@example.test';
-const GITIGNORE = ['feeds/', 'protection.json', 'secrets.json', 'session.key'];
+const GITIGNORE = ['data.db', 'data.db-journal', 'data.db-shm', 'data.db-wal', 'feeds/', 'protection.json', 'secrets.json', 'session.key', 'uploads/'];
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const copyDir = (src, dest) => {
@@ -483,8 +483,10 @@ test('#108 settings.html: the Email card', async (t) => {
         const sentPage = await page('/settings.html?project=u&mail=sent');
         assert.notStrictEqual(sentPage, plain);
         assert.ok(/test mail/i.test(sentPage.replace(plain, '')) || (sentPage.match(/test mail/gi) || []).length > (plain.match(/test mail/gi) || []).length, 'a notice about the test mail');
-        const err = await page('/settings.html?project=u&error=' + encodeURIComponent('Could not send the test mail: nope'));
+        const err = await page('/settings.html?project=u&' + server.studioError('Could not send the test mail: nope'));
         assert.ok(err.includes('Could not send the test mail: nope'));
+        // Only a message that Studio made (#128)
+        assert.ok(!(await page('/settings.html?project=u&error=' + encodeURIComponent('Could not send the test mail: nope'))).includes('nope'));
     });
 });
 
