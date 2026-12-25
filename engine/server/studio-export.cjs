@@ -1,9 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const staticBuild = require('./static-build.cjs');
+const TEXT = require('./studio-text.cjs');
 const { dotUnit, isHostingFile } = require('./public-path.cjs');
 
 // Studio side of exporting a project as a static site into a folder (Issue #147).
@@ -31,6 +31,8 @@ const FS_MESSAGES = {
     ENOTDIR: 'A file is in the way where a folder is needed. Move or rename that file, then export again.',
     EEXIST: 'A file is in the way where a folder is needed. Move or rename that file, then export again.'
 };
+const STOPPED = 'Studio was closed during the export.';
+const STOP_WAIT_MS = 5000; // for the page being made when Studio is closed; quitting itself waits 10 seconds
 const FS_SHORT = { EACCES: 'no permission', EPERM: 'no permission', ENOSPC: 'the disk is full', EROFS: 'read-only', ENOTDIR: 'a file is in the way', EEXIST: 'a file is in the way' };
 const explain = (e) => e && e.userSafe ? e.message : (e && FS_MESSAGES[e.code]) || 'Something went wrong. See the Studio log for details.';
 
@@ -206,18 +208,31 @@ class StudioExport {
         this.server = studioData.server;
         this.logger = studioData.logger;
         this.running = new Set(); // project ids being exported
+        this.active = new Map(); // project id -> { target, done } (done: a promise, after the record is saved)
+        this.open();
     }
 
-    async findRecord(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
-        const record = ((await db.find('projects', { id })) || [])[0];
-        if (!record) throw new UserError(`Project not found: ${id}`);
-        return record;
+    // Accepts exports (again)
+    open() {
+        this.stopping = false;
+        this.tooLate = new Promise((resolve, reject) => { this.giveUp = () => reject(new UserError(STOPPED)); });
+        this.tooLate.catch(() => { });
     }
 
-    async saveRecord(id, fields) {
-        const rec = await this.findRecord(id);
-        await db.save('projects', id, { ...rec, ...fields, id });
+    // Ends the running exports after the page they are at; resolves when each has recorded what it wrote
+    async stop() {
+        this.stopping = true;
+        const timer = setTimeout(this.giveUp, STOP_WAIT_MS);
+        await Promise.all([...this.active.values()].map(a => a.done));
+        clearTimeout(timer);
+    }
+
+    findRecord(id) {
+        return this.studioData.projects.findRecord(id);
+    }
+
+    saveRecord(id, fields) {
+        return this.studioData.projects.update(id, fields);
     }
 
     // The SSR data source
@@ -252,6 +267,7 @@ class StudioExport {
         if (norm(realTarget) === norm(realProject) || isWithin(realTarget, realProject) || isWithin(realProject, realTarget)) {
             throw new UserError('Choose a folder outside the project folder (not the project folder, a folder inside it, or a folder that contains it).');
         }
+        if ([...this.active.values()].some(a => sameFolder(realish(a.target), realTarget))) throw new UserError('Another export to this folder is running. Wait until it ends.');
         if (fs.existsSync(target)) {
             if (!fs.statSync(target).isDirectory()) throw new UserError('That path is a file, not a folder.');
             const previous = rec.exportFiles && typeof rec.exportFiles === 'object' && typeof rec.exportFiles.dir === 'string' ? path.resolve(rec.exportFiles.dir) : null;
@@ -319,14 +335,28 @@ class StudioExport {
         const prev = previousEntries(rec, target);
         const written = new Map();
         let result = null, failure = null;
+        const write = safeWriter(target, prev, written);
         try {
-            result = await staticBuild.build({
+            const build = staticBuild.build({
                 inputDir: projectPath,
                 outputDir: target,
-                writer: safeWriter(target, prev, written),
+                // Lets other requests be answered between two files
+                beforeFile: async () => {
+                    await new Promise((resolve) => setImmediate(resolve));
+                    if (this.stopping) throw new UserError(STOPPED);
+                },
+                // Nothing may be written any more once the record is about to be saved
+                writer: (relative, content) => {
+                    if (this.stopping) throw new UserError(STOPPED);
+                    return write(relative, content);
+                },
                 log: () => { },
                 warn: (line) => this.logger(`[Studio] export: ${line}`)
             });
+            result = await Promise.race([build, this.tooLate]);
+            // Finished all the same, but with files refused by the writer above: treated like one that broke off, so that
+            // nothing is deleted
+            if (this.stopping) throw new UserError(STOPPED);
         } catch (e) {
             failure = e;
         }
@@ -356,7 +386,8 @@ class StudioExport {
             files.add(f);
             if (hash) hashes[f] = hash;
         }
-        await this.saveRecord(id, { exportDir: target, exportFiles: { dir: target, files: Array.from(files), hashes, at: new Date().toISOString() } });
+        // Not exportDir: another folder may have been chosen meanwhile, for the next export
+        await this.saveRecord(id, { exportFiles: { dir: target, files: Array.from(files), hashes, at: new Date().toISOString() } });
         if (failure) throw failure;
         return { result, report: reportOf(result, leftovers.map(l => l.name)) };
     }
@@ -370,14 +401,18 @@ class StudioExport {
         app.post('/_sys/studio/export', async (req, res) => {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
-            let locked = false, building = false;
+            let locked = false, building = false, done;
             try {
-                const projectPath = await this.studioData.resolveProjectPath(id);
+                if (this.stopping) throw new UserError(STOPPED);
+                await this.studioData.resolveProjectPath(id);
+                // From one record, read last: "Change folder" may have run during the check
                 const rec = await this.findRecord(id);
+                const projectPath = path.resolve(rec.path);
                 if (this.running.has(id)) throw new UserError('An export of this project is already running.');
                 this.running.add(id);
                 locked = true;
                 const target = this.checkFolder((req.body || {}).dir, projectPath, rec);
+                this.active.set(id, { target, done: new Promise((resolve) => { done = resolve; }) });
                 await this.saveRecord(id, { exportDir: target });
                 building = true;
                 const { result, report } = await this.exportTo(id, projectPath, target, rec);
@@ -393,6 +428,7 @@ class StudioExport {
                 fail(res, id, e);
             } finally {
                 if (locked) this.running.delete(id);
+                if (done) { this.active.delete(id); done(); }
             }
         });
 
@@ -401,9 +437,8 @@ class StudioExport {
             const id = (req.query || {}).project;
             try {
                 await this.studioData.resolveProjectPath(id);
-                const choose = this.server.chooseFolderHandler;
-                if (typeof choose !== 'function') throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
-                const picked = await choose();
+                if (!this.studioData.projects.desktop) throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
+                const picked = await this.studioData.projects.chooseFolder(TEXT.CHOOSE_EXPORT);
                 if (typeof picked === 'string' && picked) await this.saveRecord(id, { exportDir: path.resolve(picked) });
                 res.redirect(303, pageUrl(id));
             } catch (e) {

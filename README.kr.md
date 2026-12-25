@@ -38,11 +38,11 @@ Bracify는 '마크업만으로 앱을 만들 수 있다'는 심플함을 추구�
 
 ### 1. 준비
 
-Bracify Studio를 실행하고 새 작업 폴더를 선택합니다. 현재 Studio는 소스에서 실행합니다(Node.js 필요). 저장소 루트에서 `npm install`을 한 번 실행한 뒤 `npm start`로 시작합니다. 자세한 내용은 [Studio](./docs/en/studio.md)를 참고하세요.
+Bracify Studio를 실행하고 "New project"로 새 프로젝트를 만듭니다(폴더와 `index.html`이 만들어집니다). 현재 Studio는 소스에서 실행합니다(Node.js 필요). 저장소 루트에서 `npm install`을 한 번 실행한 뒤 `npm start`로 시작합니다. 자세한 내용은 [Studio](./docs/en/studio.md)를 참고하세요.
 
 ### 2. HTML 작성
 
-`index.html` 파일을 생성하고 다음 내용을 작성합니다.
+만들어진 `index.html`을 평소 쓰는 편집기로 열고(Studio의 "Show files"로 위치를 볼 수 있습니다) 내용을 다음과 같이 바꿉니다.
 
 ```html
 <!DOCTYPE html>
@@ -72,7 +72,7 @@ Bracify Studio를 실행하고 새 작업 폴더를 선택합니다. 현재 Stud
 
 ### 4. 실행
 
-Studio에서 `Start Server` 버튼을 누르고 `localhost:3000`을 열면 `Hello Bracify!`가 표시됩니다.
+Studio에서 "Start preview"를 누른 다음 "Open preview"를 누르면 브라우저에 `Hello Bracify!`가 표시됩니다.
 서버는 시작 시 `index.html`과 `info.json`을 읽고, 메모리에서 SSI(Server Side Includes)를 해결하여 응답을 반환합니다.
 파일을 편집하고 저장하면 OS 수준의 모니터링을 통해 메모리의 템플릿이 즉시 업데이트됩니다.
 
@@ -183,7 +183,7 @@ Bracify는 초기 단계의 프로젝트입니다. 다음 사항을 이해하고
 | 파일 | 내용 |
 | --- | --- |
 | [`docs/en/README.md`](./docs/en/README.md) | 문서 목차 |
-| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio(런처, 관리 대시보드, 데이터 관리, 스캐폴드) |
+| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio(프로젝트 목록, 미리보기, 데이터 관리, 스캐폴드) |
 | [`docs/en/project-structure.md`](./docs/en/project-structure.md) | 프로젝트 구조, 렌더링(SSR / CSR / SPA), 클라이언트 측 엔진 로드 |
 | [`docs/en/attributes.md`](./docs/en/attributes.md) | 커스텀 속성(`data-t-include`, `data-t-source`, `data-t-list`, `data-t-if` 등), 폼과 데이터 저장 |
 | [`docs/en/pipes.md`](./docs/en/pipes.md) | 파이프(필터)와 기본 제공 필터 |

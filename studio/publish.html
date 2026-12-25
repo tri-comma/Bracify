@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Publish | Bracify Studio</title>
-    <link data-t-source="project" href="_sys/data/projects.json?id={?project}&_limit=1">
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="publish" href="_sys/studio/publish.json?project={?project}">
     <!-- After the sources: head elements are resolved in document order. Reload only while a publish runs. -->
     <meta data-t-if="publish.job.running" http-equiv="refresh" content="2">

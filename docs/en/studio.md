@@ -1,33 +1,56 @@
-# Development Tools (Bracify Studio)
+# Bracify Studio
 
 [← Documentation index](./README.md) | Language: [日本語](../ja/studio.md) | **English**
 
-`Bracify` provides a dedicated GUI tool (code name: **Bracify Studio**) to maximize the developer experience.
-This tool operates in a hybrid configuration of an Electron-based "Launcher" and an "Admin Dashboard (Web App)" built with `Bracify` itself.
+`Bracify` comes with an app for all the work of building a site: **Bracify Studio**.
+Studio is a desktop app (built on Electron), and its screens are made with `Bracify` itself. The screens work without JavaScript (plain `<form>` elements and SSR).
 
-## 1. Bracify Launcher (Desktop)
+## 1. Starting and quitting
 
-A lightweight wrapper application to launch the Admin Dashboard.
+- **Start**: When you start Studio, the list of your projects (Projects) appears in the Studio window. There is nothing else to start and no port to choose.
+- **Starting it twice**: No second window opens. The window that is already open comes to the front. If Studio is just quitting, it opens again after it has quit.
+- **Quit**: Closing the window ends Studio and stops every running preview. While a publish or an export is in progress, Studio asks before it quits.
+- **When it cannot start**: Studio shows the reason, with "Try again", "Show log" and "Quit".
+- **Outside links**: Pages outside Studio, such as previews, published sites and the documentation, open in your usual browser.
+- **Log**: "Help" > "Show log" in the menu shows the file with the log of Studio and the previews. Use it when something goes wrong.
 
-- **System Server**: Starts a system management API server upon application launch.
-- **Launch**: Automatically opens the Admin Dashboard in a browser (or Electron window).
+### Where the project list is stored
 
-## 2. Admin Dashboard (Web)
+The project list is stored in `.bracify/studio/data.db` in your home folder. It is not stored in Studio's own app folder, so the list stays when you replace Studio with a new version.
 
-An integrated management screen that consolidates all operations.
+The list of an earlier version, and the folders you opened in the Launcher, are brought over automatically the first time you start the new version. The original files are not changed. If they cannot be brought over, Studio tells you at startup, and you can try again or start without them. If you start without them, Studio tries again the next time it starts (it tells you only the first time). Folders that were not found because they are on an external disk are also brought over once you connect the disk and start Studio. Damaged records are skipped and written to the log, and your home folder or a whole disk in the history is not brought over.
 
-- **Project Control**:
-  - **Open Project**: Opens a folder selection dialog via the system API to load projects.
-  - **Start/Stop Server**: Specifies a port number to start the preview server for the target project.
-  - **Concurrent multi-project execution**: Each project runs as an independent child process (`node engine/start.cjs <path> <port> --dev`, in development mode, so [the preview updates by itself](#3-automatic-preview-updates) when you save), so several can run at the same time.
-    - Start/stop uses plain `<form method="POST">` (SSR), no JavaScript required.
-      - `POST /_sys/server/start` (field: `id` = project ID)
-      - `POST /_sys/server/stop` (field: `id`)
-      - After processing, redirects (303) to `data-t-redirect`, else the Referer, else `/`. On failure it redirects back with `?error=message` appended so the page can show `{?error}`.
-    - The `port` of the `projects` entity is used. If empty, probing starts at 3000; if the configured port is busy, free ports are probed upward from that port. The port actually used overwrites `port` in the record.
-    - This feature is enabled only on the server running as the system server (Studio); elsewhere `/_sys/server/*` returns 404. POSTs whose `Origin` header does not match `Host` are rejected with 403. If a child process exits unexpectedly, `status` is updated to `stopped`.
-    - The result (`status` = `running`/`stopped`, `pid`, actual `port`) is written back to the project record and shown on the dashboard.
-    - Stopping the system server also stops all child processes it started.
+If the list file is damaged and cannot be opened, you can choose "Start with a new list" at startup. The damaged file is renamed and kept, and Studio brings over the list of the earlier version again. Open the projects you added after that with "Open project". A project opened again this way has no record of where it was published, so the next publish creates it on the server as a new site. The earlier site stays on the server, and the data collected there does not move to the new site. A domain used by the earlier site also stays with it: publishing with the same domain ends with an error, and the domain keeps showing the earlier site.
+
+## 2. Screens and features
+
+- **Projects** (the project list):
+  - **"New project"**: Enter a name, press "Choose where to create it", and choose the place. A folder with that name is created there, with the minimum files (`index.html` and `bracify.js`).
+    - If a folder or file with the same name is already there, nothing is created and Studio tells you. Existing files are never overwritten.
+    - The name becomes the folder name, so it cannot contain `\ / : * ? " < > |`. It also cannot start or end with `.`, be a name Windows does not allow (such as `CON` or `NUL`), or be longer than 80 characters (fewer in some scripts: 200 bytes in UTF-8). Letters of any language can be used.
+    - A project cannot be created inside a project in the list.
+  - **"Open project"**: Opens a window for choosing a folder. The folder is added to the list, and its project screen opens. You never type a path.
+    - If the folder is already in the list, it is not added twice; its project screen opens.
+    - A whole disk, your home folder and Studio's own folders cannot be chosen. Choose the folder of the site.
+  - When a project is created or opened and no site time zone is saved yet, the time zone of this computer is saved in `_sys/settings.json` ([settings](./settings.md#settings-the-user-decides)).
+  - **When the folder is missing**: If the folder was moved or deleted, or is on an external disk that is not connected, "Folder not found" is shown. If you moved it, press "Change folder" on the project screen and choose where it is now.
+- **Project screen** (`studio/project.html?id=<id>`):
+  - **"Start preview", "Open preview", "Stop preview"**: Start the preview server, see the site in your usual browser, and stop it. Several projects can run at the same time. A preview can be opened only on the computer that runs Studio. To check on a phone, publish the site first and open it there.
+  - **"Show files"**: Shows the project folder in Explorer, Finder or the like, with `index.html` selected if there is one. To edit a page, open the file shown there with your usual editor.
+  - **"Change folder"**: Chooses another folder for the project. The name, port, publish target and export folder are kept, and the next publish sends the content of the new folder.
+    - It cannot be used during a preview, a publish or an export. Stop the preview or wait until it ends.
+    - The folder of another project in the list cannot be chosen. To use it, remove that project from the list, then choose again.
+  - **"Name", "Port"**: Change the name shown in the list and the port of the preview (empty: the first free port from 3000). Changing the name does not rename the folder.
+  - **"Data", "Settings", "Publish", "Export static site"**: Open the screens described below.
+  - **"Remove from list"**: After a confirmation screen, removes the project from the list. **The folder and its files are not deleted.** A published site also stays online.
+    - A running preview is stopped. While a publish or an export is in progress, the project cannot be removed until it ends.
+    - If you open the same folder again with "Open project", its name, port, publish target and export folder come back. For this, these records stay in Studio's data.
+- **How previews work (reference)**:
+  - The preview of each project runs as an independent child process (`engine/start.cjs <path> <port> --dev`, in development mode, so [the preview updates by itself](#3-automatic-preview-updates) when you save).
+  - `POST /_sys/server/start` and `POST /_sys/server/stop` (field: `id`) start and stop it, then redirect (303) to `data-t-redirect`, else the Referer, else `/`. On failure, `?error=message` is appended.
+  - Free ports are searched upward from "Port" (3000 when empty), and the port actually used is saved in "Port". A port that another app uses is never chosen.
+  - When Studio ends, even unexpectedly, the previews end too.
+- **Protection of Studio's operations**: Studio and its previews can be opened only on the computer that runs Studio. Studio accepts operations only from its own screens; calls from other sites and from pages in a preview are refused with 403. The project list cannot be changed through the [Data API](./data-api.md).
 - **Data Manager**:
   - Automatically collects entities and schema from the project's HTML, and provides data listing, create/edit/delete (CRUD) and scaffolding. The pages are `studio/data/index.html?project=<id>` (entity list) and `studio/data/entity.html?project=<id>&entity=<name>` (schema, records, create form), all JavaScript-free SSR forms.
   - **Entity discovery**: scans every `*.html` in the project (excluding `node_modules`, `_sys` and files and folders starting with `.`; `_parts` is included) and collects entities from:
@@ -78,8 +101,6 @@ An integrated management screen that consolidates all operations.
   - SSR data source: `_sys/studio/export.json?project=<id>`. Returns the export folder (`{export.dir}`), the list of what does not work on a static host (`export.warnings`; each item has `page` (the page path) and `kind` (`form`, `query`, `admin` or `today`)), the list of names starting with `.` that are not exported (`export.leftOut`; each item has `name`, the path, ending with `/` for a folder), and the record of the last export (`{export.last.at}`, `{export.last.files}`).
   - The export folder and the list of files written last time (with a hash of each file's content) are stored in Studio's own `projects` record (`exportDir`, `exportFiles`).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
-- **API Monitor**:
-  - Check communication logs.
 
 ## 3. Automatic preview updates
 
@@ -109,7 +130,6 @@ Reload the page yourself in these cases:
 - **Data sent from a form in the preview**: it appears on the screen after sending, but other tabs do not update.
 - **When there is data received from forms and the like**: editing and saving the data file of the same data (`_sys/data/*.json`) may not change what is shown. Choose in Studio which data to use ([data files](./data-api.md#data-files-_sysdatajson)).
 - **When you move or rename a whole folder**: changes to the files in it may not be noticed. If the page is still old after you reload it, stop the preview and start it again.
-- **When you open the preview by anything other than `localhost` or an IP address**: for safety, a preview opened by a name such as `http://my-pc:3000/` does not update by itself. To check on a phone, open it by IP address, such as `http://192.168.1.10:3000/`.
 - **When the preview is embedded in another screen**: a preview shown inside a frame (`<iframe>`) of another page, such as a browser built into an editor, does not update by itself. Open it directly in a browser tab.
 - **When the page has a strict CSP (limits on what it may load)**: a page that does not allow scripts and connections of its own site does not update by itself.
 - **Data in an external database**: changing it in Studio does not update the preview.

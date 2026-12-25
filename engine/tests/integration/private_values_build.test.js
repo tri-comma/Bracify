@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { ADMIN, page, source, dom, rm, write, project, withSite } = require('../helpers/private.cjs');
 const staticBuild = require('../../server/static-build.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.resolve(here, '../../../cli/index.js');
 const STUDIO = path.resolve(here, '../../../studio');
@@ -116,11 +117,11 @@ const withStudio = async (fn) => {
     await withSite(files, { manageProjects: true }, fn);
 };
 // A project that an earlier version exported with all of its names, and the folder it was exported to
-const exported = async ({ json, db }, id, now = {}) => {
+const exported = async ({ server, db }, id, now = {}) => {
     const root = make(Object.fromEntries(OLD.map(f => [f, f === 'index.html' ? page('x') : f])));
     const out = make(Object.fromEntries(OLD.map(f => [f, f])));
     write(out, now);
-    assert.ok((await json('POST', '/_sys/data/projects.json', { id, name: id, path: root, port: '0', status: 'stopped' })).status < 400);
+    await registerProject(server, { id, name: id, path: root, port: '0', status: 'stopped' });
     const rec = (await db.find('projects', { id }))[0];
     await db.save('projects', id, { ...rec, exportDir: out, exportFiles: { dir: out, files: OLD, hashes: Object.fromEntries(OLD.map(f => [f, sha(f)])), at: '2026-01-01T00:00:00.000Z' } });
     return { root, out };

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Remove from list | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
+    <link rel="stylesheet" href="common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <div data-t-if="!project.id">
+            <h1>Remove from list</h1>
+            <p data-t-if="project.unreadable" class="message-error">The project list could not be read. See the log (Help &gt; Show log).</p>
+            <p data-t-if="!project.unreadable">This project is not in the list.</p>
+            <p><a href="index.html" class="btn-secondary">Projects</a></p>
+        </div>
+
+        <div data-t-if="project.id">
+            <a href="project.html?id={project.id}" class="back">&larr; Back to Project</a>
+            <h1>Remove "{project.name}" from the list?</h1>
+
+            <div class="card">
+                <div class="path">{project.path}</div>
+                <ul>
+                    <li><strong>The folder and its files are not deleted.</strong></li>
+                    <li data-t-if="project.previewing">The preview will be stopped.</li>
+                    <li data-t-if="project.published">The published site stays online: {project.published}</li>
+                    <li>To bring the project back, press "Open project" and choose the same folder.</li>
+                </ul>
+                <p data-t-if="project.publishing" class="hint">Publishing is in progress. You can remove the project when it ends.</p>
+                <p data-t-if="project.exporting" class="hint">An export is in progress. You can remove the project when it ends.</p>
+                <div class="actions">
+                    <form data-t-if="!project.publishing !project.exporting" method="POST" action="/_sys/studio/projects/remove?project={project.id}">
+                        <button type="submit" class="btn-primary">Remove from list</button>
+                    </form>
+                    <a href="project.html?id={project.id}" class="btn-secondary">Cancel</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</body>
+
+</html>

@@ -85,7 +85,11 @@ class SQLiteAdapter extends BaseAdapter {
         if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
 
         await new Promise((resolve, reject) => {
-            this.db = new this.sqlite3.Database(dbPath, (err) => err ? reject(err) : resolve());
+            this.db = new this.sqlite3.Database(dbPath, (err) => {
+                if (!err) return resolve();
+                this.db = null; // closing a connection that never opened would wait forever
+                reject(err);
+            });
         });
 
         const db = this.db;

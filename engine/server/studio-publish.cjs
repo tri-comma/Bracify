@@ -1,5 +1,5 @@
+const path = require('path');
 const crypto = require('crypto');
-const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 
@@ -41,11 +41,8 @@ class StudioPublish {
         this.deadlineMs = JOB_DEADLINE_MS;
     }
 
-    async findRecord(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
-        const record = ((await db.find('projects', { id })) || [])[0];
-        if (!record) throw new UserError(`Project not found: ${id}`);
-        return record;
+    findRecord(id) {
+        return this.studioData.projects.findRecord(id);
     }
 
     // The SSR data source
@@ -82,8 +79,7 @@ class StudioPublish {
 
     // Partial update of Studio's own record
     async saveTarget(id, fields) {
-        const rec = await this.findRecord(id);
-        await db.save('projects', id, { ...rec, ...fields, id });
+        await this.studioData.projects.update(id, fields);
     }
 
     // Before the files are collected (#122): a site without a time zone would run in that of its server
@@ -107,7 +103,7 @@ class StudioPublish {
             ...opts,
             transport: require('./publish/ssh.cjs'),
             keyStore: require('./publish/studio-key.cjs'),
-            enginePath: require('path').resolve(__dirname, '..')
+            enginePath: path.resolve(__dirname, '..')
         }));
         const targetFields = { publish_host: target.host, publish_port: target.port, publish_user: target.user, publish_domain: target.domain };
         // A different server: nothing recorded for the previous one applies any more
@@ -177,8 +173,10 @@ class StudioPublish {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
             try {
-                const projectPath = await this.studioData.resolveProjectPath(id);
+                await this.studioData.resolveProjectPath(id);
+                // From one record, read last: "Change folder" may have run during the check
                 const rec = await this.findRecord(id);
+                const projectPath = path.resolve(rec.path);
                 const running = this.jobs.get(id);
                 if (running && running.status === 'running') return res.redirect(303, pageUrl(id, `&job=${running.id}`));
 
@@ -210,6 +208,7 @@ class StudioPublish {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
             try {
+                await this.findRecord(id); // saveTarget also writes to a removed project
                 await this.saveTarget(id, { publish_fingerprint: '' });
                 this.server.redirectBack(req, res, null);
             } catch (e) {

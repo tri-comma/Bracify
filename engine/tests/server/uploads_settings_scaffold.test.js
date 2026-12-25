@@ -24,6 +24,7 @@ import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
 const sqlite3 = require('sqlite3');
@@ -85,7 +86,7 @@ async function withStudio({ userFiles = {}, seed = {} } = {}, fn) {
     const post = (url, fields = {}, headers = {}) => fetch(base + url, {
         method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(fields).toString()
     });
-    await post('/_sys/data/projects.json', { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
+    await registerProject(server, { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
     try { await fn({ base, post, userDir, studioDir, page: async (p) => (await fetch(base + p)).text() }); }
     finally { await server.stop(); await rmDir(tmpRoot); }
 }

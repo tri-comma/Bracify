@@ -89,7 +89,7 @@ Forms, URL queries and today's date that are only inside a part chosen by the da
 - When you export to the same folder as last time, the files are replaced with the new content, and files written last time but not this time (a deleted page, for example) are deleted. Files and folders starting with `.` that an earlier version exported are deleted too, if everything in them is as it was exported. If anything has changed (a `.git` you use in the export folder, for example), nothing in it is deleted and its name is shown, so check it before you upload. `.htaccess` and `.nojekyll` are not deleted and count as files you added yourself.
 - Only files exactly as the previous export wrote them are replaced or deleted. Studio remembers a fingerprint (hash) of each file it wrote and compares it at the next export. Files you added yourself, and exported files you changed afterwards, are never replaced or deleted. When a new page would have the same name as such a file, that page is not written and the reason is shown.
 - Symbolic links (links pointing somewhere else) inside the export folder are not followed. When a file would have to be written through one, that file is not written and the reason is shown (so files outside the folder are never changed or deleted).
-- If the export fails partway (a full disk, for example), the files written so far are still recorded. Fix the cause and export to the same folder again.
+- If the export fails partway (a full disk, for example), or you quit Studio partway, the files written so far are still recorded. You can export to the same folder again (after a failure, fix the cause first).
 - The export folder and the list of files written last time are stored in Studio's own data, not in the project, so they are never published.
 
 ## CLI build
@@ -126,7 +126,7 @@ node engine/start.cjs <project-path> [port] [--dev]
 ```
 
 - **Production mode (default)**: files are not watched. Restart the server after changing HTML or parts. Changes to the settings file (`_sys/settings.json`, see [Settings](./settings.md)) apply from the next request without a restart. Write protection and page protection are enforced ([Admin login and write protection](./auth.md)).
-- **Development mode (`--dev`)**: changes to HTML and parts are picked up from the next request. Open pages also [update by themselves](./studio.md#3-automatic-preview-updates) (pages in production mode do not include this). Studio adds `--dev` automatically to the preview servers it starts. Write protection and page protection are not enforced; a warning is logged for each write that production mode would refuse.
+- **Development mode (`--dev`)**: changes to HTML and parts are picked up from the next request. Open pages also [update by themselves](./studio.md#3-automatic-preview-updates) (pages in production mode do not include this). Studio adds `--dev` automatically to the preview servers it starts. When you start the server yourself, only pages opened by `localhost` or an IP address update by themselves. Write protection and page protection are not enforced; a warning is logged for each write that production mode would refuse.
 - **Where to publish**: publish the site at the top of a domain. Publishing in a subfolder such as `https://example.com/shop/` is not supported (a site exported as a static site can be published there).
 - **Port**: the port argument, then the `PORT` environment variable, then 3000.
 
@@ -145,8 +145,8 @@ With `BRACIFY_DATA_DIR`, the seed data (`_sys/data/*.json`) and the settings fil
 There is no downloadable installer yet. You start Studio from the repository.
 
 1. Install Node.js, get the repository, and run `npm install` at the root (this sets up Electron for Studio and the native SQLite module).
-2. Run `npm start` at the root to launch Studio (the Launcher).
-3. In the Launcher, select a working folder, start the server, and open the Admin Dashboard.
+2. Run `npm start` at the root to launch Studio. The list of your projects appears.
+3. Create a project with "New project", or open an existing folder with "Open project", then press "Start preview" ([Bracify Studio](./studio.md)).
 4. Edit `index.html`, `_parts/header.html`, etc. When you save, open pages [update by themselves](./studio.md#3-automatic-preview-updates).
 5. To publish, publish to your own server from Studio, export a static site, or run server mode on a host that runs Node.js, as described under "Deployment" above.
 

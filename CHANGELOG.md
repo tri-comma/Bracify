@@ -48,7 +48,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
   2. Set an admin password on the Studio settings screen, and add a login page (`/_sys/auth/login`) for admin pages.
   3. Protect admin pages with `<meta name="bracify-access" content="admin">`.
   Development mode (`--dev`, the Studio preview) only logs a warning.
-- `/_sys/api/open-project` and `/_sys/api/close-project` exist only on the Studio server; elsewhere they are 404 (#106).
+- Starting Studio now shows your project list in the Studio window. The Launcher and the dashboard at `localhost:3000` are
+  gone (#129).
+- Studio and its previews can be opened only on that computer. A preview can no longer be seen from a phone on the same
+  Wi-Fi. To check on a phone, publish the site first and open it there (#129).
+- `/_sys/api/open-project`, `/_sys/api/close-project` and Data API writes on the Studio server were removed (#129).
+- Closing the window quits Studio and stops the previews, on macOS too (#129).
 - A refused Data API form send (a validation error and so on) goes back to the page it was sent from (the `Referer`)
   instead of `data-t-redirect`, which is now used only on success (#120). To migrate, show `{_sys.query.error}` on
   the form's page instead of the `data-t-redirect` page. The messages changed too: they use the field's `<label>` text
@@ -167,6 +172,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
   engines as empty pages (#127). If data of the page cannot be read (a database that is down, a broken data file), the
   answer is 500, not 404. Static builds do not write out pages whose required data is missing; pages that depend on the
   URL (`?id=...`) cannot answer 404 on a static host.
+- Studio's project list (#129): "New project" creates a folder with the minimum files. "Open project" lets you choose a
+  folder instead of typing a path. "Remove from list" never deletes the folder or its files. "Show files" shows the
+  folder, and "Change folder" points a project to another folder, such as one you moved.
+- The project list is stored in `.bracify/studio/data.db` in your home folder (#129). The earlier list and the Launcher's
+  history are brought over on the first start, and anything that could not be read is tried again on the next start. The
+  original files are not changed.
 - The Studio preview updates by itself when you save (#132): pages, parts, CSS, JavaScript, images,
   `_sys/data/*.json`, and changes made on Studio's data screens. A CSS change keeps what you have typed, and while you
   are filling in a form you choose when to update. Published sites are not affected.
@@ -216,6 +227,10 @@ change needs nothing from you. Otherwise check these in order. The other changes
   of file (#127).
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
+- Studio did not start when "Start Server" was pressed in the Launcher (#129).
+- If you quit Studio during an export, the files written so far are recorded, and you can export to the same folder again
+  (#129).
+- Stronger checks keep Studio's operations from being called from outside its own screens (#129).
 - Security: password fields with a name such as `user[password]`, or placed outside the form with `form="..."`, are
   recognized everywhere: in pages, notification mail, the webhook and the input kept after an input error. For entities
   with `data-t-notify`, file fields not handed to a page cannot be used in its conditions or sorting either.
@@ -271,7 +286,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
   2. Studio の設定画面で管理者パスワードを設定し、管理用のページのためにログイン画面（`/_sys/auth/login`）を用意します。
   3. 管理用のページを `<meta name="bracify-access" content="admin">` で保護します。
   開発モード（`--dev`、Studio のプレビュー）では警告をログに出すだけです。
-- `/_sys/api/open-project` と `/_sys/api/close-project` は Studio のサーバーだけにあり、それ以外では 404 になります（#106）。
+- Studio を起動すると、プロジェクトの一覧がそのまま Studio のウィンドウに出ます。Launcher の画面と、`localhost:3000` の管理画面は
+  無くなりました（#129）。
+- Studio とプレビューは、その PC の中からだけ開けます。同じ Wi-Fi のスマートフォンからプレビューを見られなくなりました。
+  スマートフォンで確かめるときは、公開してから、そのサイトを開いてください（#129）。
+- `/_sys/api/open-project`・`/_sys/api/close-project` と、Studio のサーバーでの Data API の書き込みを廃止しました（#129）。
+- ウィンドウを閉じると、macOS でも Studio が終わり、プレビューも止まります（#129）。
 - Data API へのフォームの送信が拒否されたとき（入力エラーなど）は、`data-t-redirect` ではなく送信したページ（`Referer`）に
   戻ります。`data-t-redirect` は成功したときだけ使います（#120）。移行手順: `{_sys.query.error}` の表示を、`data-t-redirect` の
   ページからフォームのページへ移してください。メッセージの文も変わり、項目名には `<label>` の文字列を使い、ページの
@@ -379,6 +399,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
   検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
   なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
   ホスティングでは 404 にできません。
+- Studio のプロジェクトの一覧（#129）: 「New project」でフォルダと最小限のファイルを作れます。「Open project」はフォルダを選ぶだけで、
+  パスの入力は要りません。「Remove from list」はフォルダとファイルを消しません。「Show files」でフォルダを表示できます。プロジェクトの
+  フォルダは、移動したときなどに「Change folder」で選び直せます。
+- プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存します（#129）。以前の一覧と Launcher の履歴は、最初の起動で自動で
+  取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
 - Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
   データ管理での変更が対象です。CSS だけなら入力中の内容は消えません。フォームに入力中は、更新するかどうかを選べます。公開したサイトには
   影響しません。
@@ -425,6 +450,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
+- Launcher で「Start Server」を押しても Studio が起動しなかった不具合を直しました（#129）。
+- 書き出しの途中で Studio を終了しても、それまでに書いたファイルを記録し、同じフォルダにもう一度書き出せるようにしました（#129）。
+- Studio の操作を、Studio の画面以外から呼び出せないようにする確認を強めました（#129）。
 - セキュリティ: `user[password]` のような名前の欄と、`form="..."` でフォームの外に置いた欄も、ページ・通知メール・Webhook・入力エラーで
   戻ったページのすべてで、パスワードの項目として扱います。`data-t-notify` のエンティティでは、ページに渡さないファイルの項目を、条件や
   並び替えにも使えなくなります。

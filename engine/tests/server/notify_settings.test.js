@@ -20,6 +20,7 @@ import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const settings = require('../../server/settings.cjs');
 const sqlite3 = require('sqlite3');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +76,7 @@ const setup = () => ready || (ready = (async () => {
     await server.start();
     await server.setCurrentProjectPath(studioDir);
     base = `http://localhost:${server.port}`;
-    await post('/_sys/data/projects.json', { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
+    await registerProject(server, { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
 })());
 after(async () => { if (ready) { try { await server.stop(); } catch (e) { console.error('cleanup failed:', e.message); } } });
 
@@ -96,7 +97,7 @@ const source = async () => {
     return JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data.s;
 };
 // a project registered on the Studio server
-const registerProject = async (id) => { const d = newDir(); await post('/_sys/data/projects.json', { id, name: id, path: d, port: '0', status: 'stopped' }); return d; };
+const newProject = async (id) => { const d = newDir(); await registerProject(server, { id, name: id, path: d, port: '0', status: 'stopped' }); return d; };
 
 // ---------------------------------------------------------------------------------------------
 // Validation of every new key (the screen)
@@ -372,7 +373,7 @@ test('#108 mail password: saved to _sys/secrets.json only, kept when empty, remo
 
 test('#108 _sys/.gitignore: created with secrets.json when the password is saved, an existing one is never touched', async () => {
     await setup();
-    const fresh = await registerProject('fresh');
+    const fresh = await newProject('fresh');
     assert.ok(!fs.existsSync(path.join(fresh, '_sys', '.gitignore')));
     const r = await post('/_sys/studio/settings?project=fresh', { smtpPassword: PASSWORD, 'data-t-redirect': '/settings.html?project=fresh' });
     assert.strictEqual(errOf(r), null);
@@ -382,17 +383,17 @@ test('#108 _sys/.gitignore: created with secrets.json when the password is saved
     const lines = (d) => fs.readFileSync(path.join(d, '_sys', '.gitignore'), 'utf8');
     const savePw = (id) => post(`/_sys/studio/settings?project=${id}`, { smtpPassword: PASSWORD, 'data-t-redirect': `/settings.html?project=${id}` });
     // the older two-line file (#106 / #124) gains exactly the secrets.json line, the old lines stay as they are
-    const old = await registerProject('old');
+    const old = await newProject('old');
     fs.writeFileSync(path.join(old, '_sys', '.gitignore'), 'session.key\nprotection.json\n');
     await savePw('old');
     assert.strictEqual(lines(old), 'session.key\nprotection.json\nsecrets.json\n');
     // a user's own file: kept, the line is appended (a newline first when the file lacks one)
-    const mine = await registerProject('mine');
+    const mine = await newProject('mine');
     fs.writeFileSync(path.join(mine, '_sys', '.gitignore'), 'mine\n# my note\n*.log');
     await savePw('mine');
     assert.strictEqual(lines(mine), 'mine\n# my note\n*.log\nsecrets.json\n');
     // a file that already has the line is unchanged, and saving again adds nothing
-    const has = await registerProject('has');
+    const has = await newProject('has');
     fs.writeFileSync(path.join(has, '_sys', '.gitignore'), 'a\n  secrets.json  \nb\n');
     await savePw('has');
     await savePw('has');
