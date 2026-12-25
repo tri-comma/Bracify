@@ -96,6 +96,7 @@ export async function packageApp({ head, stage, packages, work, target, version,
     if (!built) throw new Error('packager made nothing');
     const folder = path.join(work, folderName(version));
     fs.renameSync(built, folder);
+    fs.chmodSync(folder, 0o755); // packager leaves it readable only by the user who built it
     fs.rmSync(path.join(folder, 'version'), { force: true });
     fs.renameSync(path.join(folder, 'LICENSE'), path.join(folder, 'LICENSE.electron.txt'));
     fs.copyFileSync(path.join(head, 'LICENSE'), path.join(folder, 'LICENSE.txt'));
