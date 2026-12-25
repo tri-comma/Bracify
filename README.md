@@ -38,11 +38,11 @@ Bracifyは「マークアップだけでアプリが作れる」というシン�
 
 ### 1. 準備
 
-Bracify Studio を起動し、新しい作業フォルダを選択します。Studio は現在ソースから起動します（Node.js が必要です）。リポジトリのルートで `npm install` を一度実行し、`npm start` で起動します。詳細は [Studio](./docs/ja/studio.md) を参照してください。
+Bracify Studio を起動し、「New project」で新しいプロジェクトを作ります（フォルダと `index.html` ができます）。Studio は現在ソースから起動します（Node.js が必要です）。リポジトリのルートで `npm install` を一度実行し、`npm start` で起動します。詳細は [Studio](./docs/ja/studio.md) を参照してください。
 
 ### 2. HTMLの作成
 
-`index.html` というファイルを作成し、以下の内容を記述します。
+できた `index.html` をいつものエディタで開き（Studio の「Show files」で場所を表示できます）、以下の内容に書き換えます。
 
 ```html
 <!DOCTYPE html>
@@ -72,7 +72,7 @@ Bracify Studio を起動し、新しい作業フォルダを選択します。St
 
 ### 4. 実行
 
-Studio で `Start Server` ボタンを押し、`localhost:3000` を開くと `Hello Bracify!` と表示されます。
+Studio で「Start preview」を押し、「Open preview」を押すと、ブラウザに `Hello Bracify!` と表示されます。
 サーバーは起動時に `index.html` と `info.json` を読み込み、メモリ上で SSI（部品結合）を解決してレスポンスを返します。
 ファイルを編集して保存すると、OSレベルの監視により、メモリ上のテンプレートも即座に更新されます。
 
@@ -183,7 +183,7 @@ Bracify は開発初期のプロジェクトです。次の点を理解した上
 | ファイル | 内容 |
 | --- | --- |
 | [`docs/ja/README.md`](./docs/ja/README.md) | ドキュメントの目次 |
-| [`docs/ja/studio.md`](./docs/ja/studio.md) | Bracify Studio（ランチャー、管理ダッシュボード、データ管理、Scaffold） |
+| [`docs/ja/studio.md`](./docs/ja/studio.md) | Bracify Studio（プロジェクトの一覧、プレビュー、データ管理、Scaffold） |
 | [`docs/ja/project-structure.md`](./docs/ja/project-structure.md) | プロジェクト構成、レンダリング仕様（SSR / CSR / SPA）、クライアント側エンジンの読み込み |
 | [`docs/ja/attributes.md`](./docs/ja/attributes.md) | カスタム属性（`data-t-include` `data-t-source` `data-t-list` `data-t-if` など）、フォームとデータ保存 |
 | [`docs/ja/pipes.md`](./docs/ja/pipes.md) | パイプ（加工フィルタ）と標準フィルタ |

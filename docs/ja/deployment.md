@@ -141,8 +141,8 @@ node engine/start.cjs <プロジェクトのパス> [ポート] [--dev]
 現時点では、配布済みのインストーラーはありません。Studio はリポジトリから起動します。
 
 1. Node.js をインストールし、リポジトリを取得して、ルートで `npm install` を実行します（Studio 用の Electron と、SQLite のネイティブモジュールがセットアップされます）。
-2. ルートで `npm start` を実行して、Studio（Launcher）を起動します。
-3. Launcher で作業フォルダを選択してサーバーを起動し、Admin Dashboard を開きます。
+2. ルートで `npm start` を実行して、Studio を起動します。プロジェクトの一覧が表示されます。
+3. 「New project」で新しく作るか、「Open project」で今あるフォルダを開き、「Start preview」を押します（[Bracify Studio](./studio.md)）。
 4. `index.html` や `_parts/header.html` などを編集します。保存すると、サーバーが変更を検知して反映します。
 5. 公開するときは、上の「デプロイメント」のとおり、Studio から自分のサーバーへ公開するか、静的サイトとして書き出すか、Node.js が動くホストでサーバーモードを動かします。
 

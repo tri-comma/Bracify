@@ -104,5 +104,5 @@ SSR だけで表示するページには `<script>` は不要ですが、SPA 遷
 サブフォルダのページでは相対パスにします（例: `<script src="../bracify.js"></script>`）。
 
 - **サーバーモード**: サーバーが仮想パス `/bracify.js`（ルートのみ）でエンジンを `text/javascript` として配信します。プロジェクトに同名のファイルがあっても、SSR とブラウザのエンジンのバージョンを揃えるため、常にサーバー側のエンジンが優先されます。ETag による条件付きリクエストにも対応します。
-- **ローカル開発モード（`file://`）**: サーバーがないため、`bracify.js` をプロジェクト内（ページから相対パスで届く場所）に置く必要があります。Studio の雛形生成と CLI ビルドは自動で作成します。それ以外の場合は、リポジトリの `engine/lib/engine.cjs` を `bracify.js` としてコピーしてください（[`examples/`](../../examples/) は `npm run sync:examples` でコピーを更新します）。
+- **ローカル開発モード（`file://`）**: サーバーがないため、`bracify.js` をプロジェクト内（ページから相対パスで届く場所）に置く必要があります。Studio の「New project」・雛形生成と CLI ビルドは自動で作成します。それ以外の場合は、リポジトリの `engine/lib/engine.cjs` を `bracify.js` としてコピーしてください（[`examples/`](../../examples/) は `npm run sync:examples` でコピーを更新します）。
 - **互換性**: 従来の `/engine/engine.cjs` も引き続き配信されます（`text/javascript`）。SPA 遷移時は `bracify.js`・`engine.js`・`engine.cjs` のいずれのファイル名でもエンジン本体と判定され、再読み込みされません。
