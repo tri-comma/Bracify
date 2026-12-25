@@ -85,7 +85,11 @@ class SQLiteAdapter extends BaseAdapter {
         if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
 
         await new Promise((resolve, reject) => {
-            this.db = new this.sqlite3.Database(dbPath, (err) => err ? reject(err) : resolve());
+            this.db = new this.sqlite3.Database(dbPath, (err) => {
+                if (!err) return resolve();
+                this.db = null; // closing a connection that never opened would wait forever
+                reject(err);
+            });
         });
 
         const db = this.db;
@@ -531,6 +535,11 @@ class SQLiteAdapter extends BaseAdapter {
                 else { this.db = null; resolve(); }
             });
         });
+    }
+
+    // Changes when another connection (the Studio server) wrote to the database, never by this one's own writes (#132)
+    async dataVersion() {
+        return (await this._get('PRAGMA data_version')).data_version;
     }
 
     async list() {

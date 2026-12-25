@@ -2,6 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
 const { isRecordMeta } = require('../lib/engine.cjs');
+const { isMissing } = require('./public-path.cjs');
+const { isEveryField, holeMatcher } = require('./name-patterns.cjs');
+const { logText } = require('./log-text.cjs');
 
 // Studio Data Manager: collect entities / schema info from a project's HTML (Issue #9)
 
@@ -9,7 +12,7 @@ const ENTITY_RE = /^[a-zA-Z0-9_-]+$/;
 const isValidEntityName = (name) => typeof name === 'string' && ENTITY_RE.test(name) && !name.startsWith('_');
 
 // Written by the server into public forms (#124): never schema fields
-const RESERVED_FIELDS = new Set(['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-hp', 'data-t-ts']);
+const RESERVED_FIELDS = new Set(['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', 'data-t-hp', 'data-t-ts']);
 // ... nor are the created / updated times (#122), which the server sets
 const isReserved = (name) => RESERVED_FIELDS.has(name) || isRecordMeta(name);
 // The form of a confirmation page (#121) saves what the input page left pending: it is no write form of the entity
@@ -20,25 +23,36 @@ const NESTED_QUANTIFIER_RE = /\([^)]*[+*][^)]*\)[+*{]/;
 const MAX_PATTERN_INPUT = 1000;
 const SKIP_DIRS = new Set(['node_modules', '_sys']);
 
-const walkHtml = (dir, out = []) => {
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return out; }
-    for (const e of entries) {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) {
-            if (SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue;
-            walkHtml(full, out);
-        } else if (e.isFile() && e.name.toLowerCase().endsWith('.html')) {
-            out.push(full);
+// The HTML files of a project, without the files and folders whose name starts with ".". options.dots: an array that takes the
+// HTML files under such names (.git excepted; with options.htm the .htm ones too). options.onError(error, dir): a folder that cannot be read (without it, and
+// under such a name, the folder counts as empty). options.htm: an array that takes the .htm files.
+const walkHtml = (root, options = {}) => {
+    const out = [];
+    const walk = (dir, dot) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
+            if (options.onError && !dot && !isMissing(e)) options.onError(e, dir);
+            return;
         }
-    }
+        for (const e of entries) {
+            const hidden = dot || e.name.startsWith('.');
+            if (hidden && !options.dots) continue;
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) {
+                if (!SKIP_DIRS.has(e.name) && e.name !== '.git') walk(full, hidden);
+            } else if (e.isFile() && e.name.toLowerCase().endsWith('.html')) {
+                (hidden ? options.dots : out).push(full);
+            } else if (options.htm && e.isFile() && e.name.toLowerCase().endsWith('.htm')) (hidden ? options.dots : options.htm).push(full);
+        }
+    };
+    walk(root, false);
     return out;
 };
 
 // "_sys/data/foo.json?x=1" -> "foo" (null when not a data href)
 const entityFromHref = (href) => {
     if (!href) return null;
-    const m = String(href).match(/_sys[\/\\]data[\/\\]([a-zA-Z0-9_-]+)\.json(?:\?.*)?$/);
+    const m = String(href).trim().match(/_sys[\/\\]data[\/\\]([a-zA-Z0-9_-]+)\.json(?:\?[^#]*)?(?:#.*)?$/);
     return m && isValidEntityName(m[1]) ? m[1] : null;
 };
 
@@ -161,6 +175,8 @@ const scan = (projectPath, opts = {}) => {
                     checkboxes.add(name);
                 }
                 addField(ent, fieldFromControl(el));
+                // So is a select with several values
+                if (el.tagName === 'SELECT' && el.hasAttribute('multiple') && ent.fields.has(name)) ent.fields.get(name).group = true;
             });
         });
 
@@ -321,6 +337,43 @@ const isWriteForm = (form) => {
     return !/[?&]_method=delete(?:[&#]|$)/i.test(form.getAttribute('action') || '');
 };
 
+// What a form does with its entity: 'POST', 'PUT' or 'DELETE' (from the action's _method, else the method), null for a form that
+// does not write
+const formKind = (form) => {
+    const method = (form.getAttribute('method') || '').toLowerCase();
+    const override = ((form.getAttribute('action') || '').match(/[?&]_method=([A-Za-z]+)(?:[&#]|$)/) || [])[1];
+    const kind = override ? override.toUpperCase() : '';
+    if (isWriteForm(form)) return kind === 'PUT' || (method === 'put' && kind !== 'DELETE') ? 'PUT' : 'POST';
+    return method === 'post' && kind === 'DELETE' ? 'DELETE' : null;
+};
+
+// The password and file inputs among some controls: { all: [names], passwords: [names] }
+const secretInputs = (controls) => {
+    const out = { all: [], passwords: [] };
+    for (const c of controls) {
+        const name = c.getAttribute('name');
+        const type = String(c.getAttribute('type') || '').toLowerCase();
+        if (!name || c.tagName.toLowerCase() !== 'input' || (type !== 'password' && type !== 'file')) continue;
+        out.all.push(name);
+        if (type === 'password') out.passwords.push(name);
+    }
+    return out;
+};
+
+// The names of some controls: choices: those a visitor cannot leave empty by clearing them (a <select> may have no empty option);
+// texts: the others that are not passwords or files
+const CHOICE_TYPES = new Set(['checkbox', 'radio', 'hidden', 'range', 'color']);
+const entryNames = (controls) => {
+    const out = { choices: [], texts: [] };
+    for (const c of controls) {
+        const name = c.getAttribute('name'), tag = c.tagName.toLowerCase();
+        const type = tag === 'input' ? String(c.getAttribute('type') || '').toLowerCase() : '';
+        if (!name || ['password', 'file', 'submit', 'button', 'reset', 'image'].includes(type)) continue;
+        (tag === 'select' || CHOICE_TYPES.has(type) ? out.choices : out.texts).push(name);
+    }
+    return out;
+};
+
 // Options that are templated (e.g. value="{authors.id}") are only known at render time: no enum check then
 const staticOptions = (values) => values.some(v => v.indexOf('{') !== -1) ? null : values;
 
@@ -445,13 +498,17 @@ const collectChoices = (controls) => {
  * @param {{includeDelete?: boolean, page?: string}} [options] page: URL path of the page the forms live on (recorded on each form, #120).
  *   includeDelete also lists POST ?_method=DELETE forms (kind 'DELETE'); they are
  *   never validation forms, but data-t-access (#106) can open them. leadsToOutside(path): whether a partial may (transitively)
- *   contain a control with a form="id" attribute (#125); without it such controls are found only in the parts filled anyway
+ *   contain a control with a form="id" attribute (#125); without it such controls are found only in the parts filled anyway.
+ *   onDocument(document) is told the document before anything is filled in
  * @returns {Array<{entity: string, fields: Map<string, object>, kind: string, access: string}>} one entry per write form;
- *   kind is POST, PUT or DELETE (from the action's _method, else POST); access is the trimmed, lower-cased data-t-access
+ *   kind is POST, PUT or DELETE (see formKind); access is the trimmed, lower-cased data-t-access. secret: the names of the
+ *   password / file inputs in the form, secretOutside: those tied to it by form="id", passwords: the password ones of both.
+ *   id: the id of the <form>, or null. dynamicParts: the data-t-include paths with a "{ }" inside the form
  */
 const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {}) => {
     let document;
     try { document = new JSDOM(html).window.document; } catch (e) { return []; }
+    if (options.onDocument) options.onDocument(document);
     if (resolveInclude) expandIncludes(document.documentElement, resolveInclude, leadsToForm || (() => false), onLayout || (() => {}));
     // The <html lang> of the composed document, layouts included (#120: the language of the messages)
     const lang = document.documentElement.getAttribute('lang') || '';
@@ -460,14 +517,8 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
     document.querySelectorAll('form').forEach(form => {
         const entity = entityFromHref(form.getAttribute('action'));
         if (!entity || isConfirmForm(form)) return;
-        const action = form.getAttribute('action') || '';
-        const override = (action.match(/[?&]_method=([A-Za-z]+)(?:[&#]|$)/) || [])[1];
-        const overrideKind = override ? override.toUpperCase() : '';
-        const method = (form.getAttribute('method') || '').toLowerCase();
-        let kind;
-        if (isWriteForm(form)) kind = overrideKind === 'PUT' || (method === 'put' && overrideKind !== 'DELETE') ? 'PUT' : 'POST';
-        else if (options.includeDelete && method === 'post' && overrideKind === 'DELETE') kind = 'DELETE';
-        else return;
+        const kind = formKind(form);
+        if (!kind || (kind === 'DELETE' && !options.includeDelete)) return;
         const access = String(form.getAttribute('data-t-access') || '').trim().toLowerCase();
         const fields = new Map();
         const labels = Object.create(null), messages = Object.create(null), types = Object.create(null);
@@ -476,12 +527,8 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         const countByName = new Map();
         for (const c of controls) { const n = c.getAttribute('name'); if (n) countByName.set(n, (countByName.get(n) || 0) + 1); }
         // Every named password / file control, whatever its name looks like: its value is never kept (#120)
-        const secret = [];
-        for (const c of controls) {
-            const n = c.getAttribute('name');
-            const t = String(c.getAttribute('type') || '').toLowerCase();
-            if (n && c.tagName.toLowerCase() === 'input' && (t === 'password' || t === 'file')) secret.push(n);
-        }
+        const { all: secret, passwords } = secretInputs(controls);
+        const dynamicParts = [form, ...form.querySelectorAll('[data-t-include]')].filter(el => (el.getAttribute('data-t-include') || '').includes('{')).map(el => el.getAttribute('data-t-include'));
         controls.forEach(el => {
             const name = el.getAttribute('name');
             if (!name || isReserved(name) || !FIELD_NAME_RE.test(name)) return;
@@ -539,17 +586,25 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         // Confirmation page (#121): the page declared by data-t-confirm (resolved against this page) and the text of each choice
         const confirm = String(form.getAttribute('data-t-confirm') || '').trim();
         out.push({
-            entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, notify, autoreply, emailFields, order: Array.from(fields.keys()),
-            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls)
+            id: form.getAttribute('id'), entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, passwords, dynamicParts, notify, autoreply, emailFields, order: Array.from(fields.keys()),
+            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls), entries: entryNames(controls)
         });
         if (form.getAttribute('id')) byFormId.push([form.getAttribute('id'), out[out.length - 1]]);
     });
-    // The password / file controls tied to a form by form="id" (secretOutside), for the keyword search only (#125). They may
+    // The password / file controls tied to a form by form="id" (secretOutside, #125). They may
     // be in any part, so the includes that lead to one are filled now that the forms have been read.
     if (byFormId.length) {
         if (resolveInclude && options.leadsToOutside) expandIncludes(document.documentElement, resolveInclude, options.leadsToOutside, () => {});
-        const outside = Array.from(document.querySelectorAll('input[form][name]')).filter(c => ['password', 'file'].includes(String(c.getAttribute('type') || '').toLowerCase()));
-        for (const [id, entry] of byFormId) entry.secretOutside = outside.filter(c => c.getAttribute('form') === id && c.getAttribute('name')).map(c => c.getAttribute('name'));
+        const outside = Array.from(document.querySelectorAll('input[form][name], select[form][name], textarea[form][name]'));
+        for (const [id, entry] of byFormId) {
+            const own = outside.filter(c => c.getAttribute('form') === id);
+            const { all, passwords } = secretInputs(own);
+            const { choices, texts } = entryNames(own);
+            entry.entries.choices.push(...choices);
+            entry.entries.texts.push(...texts);
+            entry.secretOutside = all;
+            entry.passwords.push(...passwords);
+        }
     }
     return out;
 };
@@ -773,6 +828,7 @@ const inputFor = (f, withId) => {
 const scaffoldFiles = (schema) => {
     const e = schema.entity;
     const fields = schema.fields.filter(f => f.name !== 'id' && f.type !== 'object');
+    const listed = fields.filter(f => f.type !== 'password'); // the list page does not get a password
     const nameOf = (f) => f.name;
     const hasFile = fields.some(f => f.type === 'file');
     // A file value is { url, name, size, type } (#107): the list page shows an image for an accept that mentions image/, else a link
@@ -798,11 +854,11 @@ const scaffoldFiles = (schema) => {
     <p><a href="edit.html">+ New</a></p>
     <table>
         <thead>
-            <tr>${fields.map(f => `<th>${esc(f.name)}</th>`).join('')}<th></th></tr>
+            <tr>${listed.map(f => `<th>${esc(f.name)}</th>`).join('')}<th></th></tr>
         </thead>
         <tbody>
             <tr data-t-list="${e}">
-                ${fields.map(listCell).join('\n                ')}
+                ${listed.map(listCell).join('\n                ')}
                 <td>
                     <a href="edit.html?id={${e}.id}">Edit</a>
                     <form method="POST" action="/_sys/data/${e}.json?id={${e}.id}&_method=DELETE" style="display:inline">
@@ -919,10 +975,152 @@ ${rows}
 `;
 };
 
+// An include whose path is known only at render time
+const DYNAMIC_INCLUDE_RE = /data-t-include\s*=\s*(?:"[^"]*\{|'[^']*\{|[^\s"'>]*\{)/i;
+
+// The names of some inputs, each once
+const nameGroup = () => ({ all: new Set(), passwords: new Set() });
+const addNames = (group, names) => {
+    for (const n of names.all) group.all.add(n);
+    for (const n of names.passwords) group.passwords.add(n);
+};
+
+// What an HTML file brings into a page, as names only (nothing of the document is kept): all: its password and file inputs; free:
+// those that belong to no form yet; owned: Map(id -> those with form="id"); includes: { path, free: the free ones inside it, inner:
+// the paths of the includes inside it }
+const partFrom = (document) => {
+    const part = { all: nameGroup(), free: nameGroup(), owned: new Map(), includes: [] };
+    const free = [];
+    for (const el of document.querySelectorAll('input[name]')) {
+        const names = secretInputs([el]);
+        if (!names.all.length) continue;
+        addNames(part.all, names);
+        const owner = el.getAttribute('form');
+        if (owner !== null) {
+            if (!part.owned.has(owner)) part.owned.set(owner, nameGroup());
+            addNames(part.owned.get(owner), names);
+        } else if (!el.closest('form')) { addNames(part.free, names); free.push([el, names]); }
+    }
+    for (const el of document.querySelectorAll('[data-t-include]')) {
+        const include = { path: el.getAttribute('data-t-include'), free: nameGroup(), inner: [] };
+        if (!include.path) continue;
+        for (const [input, names] of free) if (el.contains(input)) addNames(include.free, names);
+        if (!el.closest('form')) include.inner = Array.from(el.querySelectorAll('[data-t-include]'), e => e.getAttribute('data-t-include')).filter(Boolean);
+        part.includes.push(include);
+    }
+    return part;
+};
+
+// Adds the password and file inputs that reach a form through such an include to `secretOutside` and `passwords` of the form (so
+// only their names count): those of every file that the path can stand for, and of the parts that those include. Three ways: the
+// include is in the form; the form and an input with form="id" are in different files of a page; or the part holds the form and
+// the page fills it (a layout). Which file it is depends on the visitor, so all of them count.
+//   keys: the files (as normKey gives them); formsOf: Map(key -> the forms found there); parts: Map(key -> partFrom), for the
+//   files parsed so far; read(key): the HTML, '' when missing
+const addDynamicInputs = async (keys, normKey, formsOf, parts, read) => {
+    const memo = (fn, seen = new Map()) => (key) => { if (!seen.has(key)) seen.set(key, fn(key)); return seen.get(key); };
+    const isDynamic = (includePath) => includePath.includes('{');
+    const EMPTY = partFrom(new JSDOM('').window.document);
+    const partOf = memo((key) => {
+        const html = read(key);
+        return /<input|data-t-include/i.test(html) ? partFrom(new JSDOM(html).window.document) : EMPTY;
+    }, parts);
+    const targetsOf = (includePath) => {
+        if (!isDynamic(includePath)) return [normKey(includePath)];
+        return keys.filter(holeMatcher(normKey(includePath.replace(/\{[^{}]*\}/g, '\u0000')).split('\u0000')));
+    };
+    const byId = (forms) => {
+        const map = new Map();
+        for (const form of forms) if (form.id) map.has(form.id) ? map.get(form.id).push(form) : map.set(form.id, [form]);
+        return map;
+    };
+    // Everything that an include can bring in, worked out once per path. dynamic: whether a path on the way is known only at render
+    // time; filled, pageOwned: the inputs of the pages that use the include, inside it and with form="id"; joined: see below
+    const reach = memo((includePath) => {
+        const found = new Set(), paths = new Set([includePath]);
+        const all = nameGroup(), free = nameGroup(), owned = new Map(), forms = [];
+        for (const p of paths) {
+            for (const key of targetsOf(p)) {
+                if (found.has(key)) continue;
+                found.add(key);
+                const part = partOf(key);
+                addNames(all, part.all);
+                addNames(free, part.free);
+                for (const [id, names] of part.owned) { if (!owned.has(id)) owned.set(id, nameGroup()); addNames(owned.get(id), names); }
+                for (const form of formsOf.get(key) || []) forms.push(form);
+                for (const inc of part.includes) paths.add(inc.path);
+            }
+        }
+        return { keys: found, dynamic: Array.from(paths).some(isDynamic), all, free, owned, forms, ids: byId(forms), filled: nameGroup(), pageOwned: new Map(), joined: new Set() };
+    });
+    const extra = new Map(); // form -> the groups of names to add (shared between forms)
+    const add = (form, group) => { if (!extra.has(form)) extra.set(form, new Set()); extra.get(form).add(group); };
+    // The forms of one side with the inputs that name them on the other
+    const join = (ids, owned) => {
+        const [small, large] = ids.size < owned.size ? [ids, owned] : [owned, ids];
+        for (const id of small.keys()) if (large.has(id)) for (const form of ids.get(id)) add(form, owned.get(id));
+    };
+
+    for (const forms of formsOf.values()) {
+        for (const form of forms) for (const p of form.dynamicParts) add(form, reach(p).all);
+    }
+    const reached = new Set();
+    for (const key of keys) {
+        const { includes, owned } = partOf(key);
+        const used = Array.from(new Set(includes.map(inc => reach(inc.path))));
+        if (used.some(r => r.dynamic)) {
+            const own = byId(formsOf.get(key) || []);
+            for (const r of used) {
+                reached.add(r);
+                join(own, r.owned);
+                // Collected per include, so that a page is not compared with every form behind it
+                if (!r.keys.has(key)) for (const [id, names] of owned) if (r.ids.has(id)) { if (!r.pageOwned.has(id)) r.pageOwned.set(id, nameGroup()); addNames(r.pageOwned.get(id), names); }
+            }
+            const withForms = used.filter(r => r.ids.size), withOwned = used.filter(r => r.owned.size);
+            for (const a of withForms) for (const b of withOwned) if (!a.joined.has(b)) { a.joined.add(b); join(a.ids, b.owned); }
+            for (const inc of includes) {
+                const r = reach(inc.path);
+                if (!r.dynamic || !r.forms.length) continue;
+                addNames(r.filled, inc.free);
+                for (const p of inc.inner) addNames(r.filled, reach(p).free);
+            }
+        }
+        // Yield between files so a large project does not stall request handling
+        await new Promise(r => setImmediate(r));
+    }
+    for (const r of reached) {
+        join(r.ids, r.pageOwned);
+        if (r.filled.all.size) for (const form of r.forms) add(form, r.filled);
+    }
+    // Forms behind the same includes get the same groups: these are put together once
+    let last = null, names = null;
+    for (const [form, groups] of extra) {
+        if (!last || last.size !== groups.size || Array.from(groups).some(g => !last.has(g))) {
+            names = nameGroup();
+            for (const group of groups) addNames(names, group);
+            last = groups;
+        }
+        form.secretOutside = [...(form.secretOutside || []), ...names.all];
+        form.passwords = [...form.passwords, ...names.passwords];
+    }
+};
+
+// Why a scan failed, for the log and the build: the file (from the top of the project) and the kind of the error
+const unread = (e, file) => Object.assign(e, { projectFile: file });
+const scanFailure = (e) => {
+    if (!e || !e.code) return logText(e && e.message);
+    const reason = { EACCES: 'no permission to read it', EPERM: 'no permission to read it', EBUSY: 'another program is using it' }[e.code] || 'it cannot be read';
+    return logText(`${e.projectFile ? `${e.projectFile}: ` : ''}${reason} (${e.code})`);
+};
+
 // The write forms of a whole project, per entity (the server's getWriteSchema, shared with the CLI build). Map(entity -> forms),
-// with `publicAccess` (Map(entity -> Set of kinds)) and `allForms` (every write form, DELETE ones included).
-// resolveInclude(path) returns a partial's HTML, '' when refused, null when missing.
-async function scanProjectWriteSchema(root, resolveInclude) {
+// with `publicAccess` (Map(entity -> Set of kinds)), `allForms` (every write form, DELETE ones included) and `nameForms` (those,
+// and the forms under names that start with ".", in .htm files and of layouts that pages fill: only for the names of the password and file
+// fields, see fieldNamesOf in ssr-data.cjs).
+// resolveInclude(path) returns a partial's HTML, '' when refused, null when missing, and throws when it cannot be read.
+// Throws when a file cannot be read (see scanFailure): the caller must not take the result for complete. A folder without the permission to read
+// it is only reported with warn(line): one folder that has nothing to do with the site must not stop all of its data.
+async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } } = {}) {
     const byEntity = new Map();
     const publicAccess = new Map();
     // Every write form, DELETE ones included, per entity: where a refusal finds its page, language and labels (#120)
@@ -931,8 +1129,15 @@ async function scanProjectWriteSchema(root, resolveInclude) {
     // read once per scan); other files are never parsed. This is far cheaper than a full include/layout
     // render per page.
     const partials = new Map();
+    let hasDynamic = false; // whether some include has a path known only at render time
+    let inDots = false; // scanning the files under names that start with ".": what cannot be read there counts as missing
     const resolve = (includePath) => {
-        if (!partials.has(includePath)) partials.set(includePath, resolveInclude(includePath));
+        if (!partials.has(includePath)) {
+            let part = null;
+            try { part = resolveInclude(includePath); } catch (e) { if (!inDots && !isMissing(e)) throw unread(e, normalizeIncludePath(includePath)); }
+            if (part && DYNAMIC_INCLUDE_RE.test(part)) hasDynamic = true;
+            partials.set(includePath, part);
+        }
         return partials.get(includePath);
     };
     // Whether a partial matches re, directly or through the parts includesOf(partial) finds in it (memoized per scan)
@@ -970,23 +1175,64 @@ async function scanProjectWriteSchema(root, resolveInclude) {
         return process.platform === 'win32' ? k.toLowerCase() : k;
     };
     const usedLayouts = new Set();
-    const scanned = []; // { key, forms } per scanned file
-    for (const file of walkHtml(rootDir)) {
-        let html;
-        try { html = fs.readFileSync(file, 'utf-8'); } catch (e) { continue; }
+    const scanned = []; // { key, forms, namesOnly } per scanned file
+    const dots = [], htm = [];
+    const relOf = (file) => path.relative(rootDir, file).split(path.sep).join('/');
+    const files = walkHtml(rootDir, {
+        dots, htm,
+        onError: (e, dir) => {
+            if (dir === rootDir || !['EACCES', 'EPERM'].includes(e.code)) throw unread(e, relOf(dir) || '.');
+            warn(`[Bracify] WARNING: the folder ${logText(relOf(dir))} cannot be read (no permission), so password fields that only its forms have are not known`);
+        }
+    });
+    // A file of the project, '' when it is gone (or cannot be read, under a name that starts with ".")
+    const readHtml = (file) => {
+        try { return fs.readFileSync(file, 'utf-8'); } catch (e) {
+            if (inDots || isMissing(e)) return '';
+            throw unread(e, relOf(file));
+        }
+    };
+    const parts = new Map(); // key -> partFrom, of the files that are parsed here
+    for (const [i, file] of [...files, ...htm, ...dots].entries()) {
+        const namesOnly = i >= files.length; // not a form of the project: it opens, checks and changes nothing
+        if (file === dots[0]) inDots = true;
+        const html = readHtml(file);
+        if (DYNAMIC_INCLUDE_RE.test(html)) hasDynamic = true;
         if (!FORM_RE.test(html)) {
             // No <form> of its own: only a page including a form layout can contribute
             const includes = Array.from(html.matchAll(INCLUDE_RE), m => m[1]);
             if (!includes.some(p => leadsToForm(p))) continue;
         }
-        const page = '/' + path.relative(rootDir, file).split(path.sep).join('/');
-        const forms = scanWriteForms(html, resolve, leadsToForm, (p) => usedLayouts.add(normKey(p)), { includeDelete: true, page, leadsToOutside });
-        if (forms.length) scanned.push({ key: normKey(path.relative(rootDir, file)), forms });
+        const page = '/' + relOf(file), key = normKey(relOf(file));
+        const onDocument = (document) => parts.set(key, partFrom(document));
+        const forms = scanWriteForms(html, resolve, leadsToForm, (p) => { if (!namesOnly) usedLayouts.add(normKey(p)); }, { includeDelete: true, page, leadsToOutside, onDocument });
+        if (forms.length) scanned.push({ key, forms, namesOnly });
         // Yield between files so a large project does not stall request handling
         await new Promise(r => setImmediate(r));
     }
-    for (const { key, forms } of scanned) {
-        if (usedLayouts.has(key)) continue;
+    if (hasDynamic) {
+        inDots = false;
+        const paths = new Map([...files, ...htm, ...dots].map(file => [normKey(relOf(file)), file]));
+        const formsOf = new Map(scanned.map(s => [s.key, s.forms]));
+        await addDynamicInputs(Array.from(paths.keys()), normKey, formsOf, parts, (key) => {
+            const file = paths.get(key);
+            if (!file) return resolve(key) || '';
+            inDots = key.split('/').some(s => s.startsWith('.'));
+            try { return readHtml(file); } finally { inDots = false; }
+        });
+    }
+    const nameForms = new Map();
+    const everyField = new Map(); // the name of a password input -> isEveryField
+    for (const { key, forms, namesOnly } of scanned) {
+        for (const form of forms) {
+            if (!nameForms.has(form.entity)) nameForms.set(form.entity, []);
+            nameForms.get(form.entity).push(form);
+            for (const name of form.passwords) {
+                if (!everyField.has(name)) everyField.set(name, isEveryField(name));
+                if (everyField.get(name)) warn(`[Bracify] WARNING: ${form.entity}: a password input whose name is only "${logText(name)}" may be any field, so pages get only the id and the created / updated times of this data`);
+            }
+        }
+        if (namesOnly || usedLayouts.has(key)) continue;
         for (const form of forms) {
             if (!allForms.has(form.entity)) allForms.set(form.entity, []);
             allForms.get(form.entity).push(form);
@@ -1001,7 +1247,8 @@ async function scanProjectWriteSchema(root, resolveInclude) {
     }
     byEntity.publicAccess = publicAccess;
     byEntity.allForms = allForms;
+    byEntity.nameForms = nameForms;
     return byEntity;
 }
 
-module.exports = { scanProjectWriteSchema, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm };
+module.exports = { scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };

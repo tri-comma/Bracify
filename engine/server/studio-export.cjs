@@ -1,16 +1,17 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const staticBuild = require('./static-build.cjs');
+const TEXT = require('./studio-text.cjs');
+const { dotUnit, isHostingFile } = require('./public-path.cjs');
 
 // Studio side of exporting a project as a static site into a folder (Issue #147).
 // Registered by studio-data.cjs, so it exists only on the system server (manageProjects).
 //
 // - POST /_sys/studio/export?project=<id>         field dir: builds into that folder (waits for the build), 303 to export.html
 // - POST /_sys/studio/export/choose?project=<id>  asks the desktop app for a folder (server.chooseFolderHandler), stores it
-// - data source _sys/studio/export.json?project=<id>  { dir, warnings, hasWarnings, last }
+// - data source _sys/studio/export.json?project=<id>  { dir, warnings, hasWarnings, leftOut, hasLeftOut, hasHostingFiles, last }
 // Studio's own `projects` record keeps exportDir (the folder) and exportFiles ({ dir, files, hashes, at }: what the last
 // export wrote, with the sha256 of each file's content, so only files still as written are ever replaced or deleted).
 
@@ -30,6 +31,8 @@ const FS_MESSAGES = {
     ENOTDIR: 'A file is in the way where a folder is needed. Move or rename that file, then export again.',
     EEXIST: 'A file is in the way where a folder is needed. Move or rename that file, then export again.'
 };
+const STOPPED = 'Studio was closed during the export.';
+const STOP_WAIT_MS = 5000; // for the page being made when Studio is closed; quitting itself waits 10 seconds
 const FS_SHORT = { EACCES: 'no permission', EPERM: 'no permission', ENOSPC: 'the disk is full', EROFS: 'read-only', ENOTDIR: 'a file is in the way', EEXIST: 'a file is in the way' };
 const explain = (e) => e && e.userSafe ? e.message : (e && FS_MESSAGES[e.code]) || 'Something went wrong. See the Studio log for details.';
 
@@ -153,12 +156,33 @@ function unchanged(target, relative, hash) {
     return hashOf(fs.readFileSync(full)) === hash ? hash : null;
 }
 
+// The name that starts with "." a recorded file belongs to (see dotUnit), null for any other file
+const unitOf = (relative) => dotUnit(relative.split('/'));
+
+// The files and folders now in target/unit, as relative paths ("a/.env" itself when it is a file): { files, dirs }, dirs from the
+// inside out. files holds everything that is not a real folder. null when nothing is there.
+function contentOf(target, unit) {
+    const files = [], dirs = [];
+    const walk = (relative) => {
+        const full = path.join(target, ...relative.split('/'));
+        const st = lstatOf(full);
+        if (!st) return;
+        if (!st.isDirectory()) { files.push(relative); return; }
+        for (const name of fs.readdirSync(full)) walk(`${relative}/${name}`);
+        dirs.push(relative);
+    };
+    if (pathProblem(target, unit)) return null;
+    walk(unit);
+    return files.length || dirs.length ? { files, dirs } : null;
+}
+
 // "a, b, c and 2 more"
 const listOf = (items) => items.length <= 5 ? items.join(', ') : `${items.slice(0, 5).join(', ')} and ${items.length - 5} more`;
 
 // What the screen says about an export that wrote some files but not all (docs/ja/deployment.md); '' when all went well
-function reportOf(result) {
+function reportOf(result, leftovers) {
     const out = [];
+    if (leftovers.length) out.push(`An earlier version of Bracify exported these, and the folder still has them: ${listOf(leftovers)}. They are not only what was exported, so nothing in them was deleted. They may hold passwords or keys: check them before you upload the folder.`);
     const byReason = (reason) => result.notWritten.filter(n => n.reason === reason).map(n => n.file);
     if (result.skippedRendered.length) out.push(`Only the administrator can see these pages (found once the data was filled in), so they were not exported: ${listOf(result.skippedRendered)}.`);
     if (result.skippedNoData.length) out.push(`These pages have no data to show (data-t-required), so they were not exported: ${listOf(result.skippedNoData)}.`);
@@ -184,18 +208,31 @@ class StudioExport {
         this.server = studioData.server;
         this.logger = studioData.logger;
         this.running = new Set(); // project ids being exported
+        this.active = new Map(); // project id -> { target, done } (done: a promise, after the record is saved)
+        this.open();
     }
 
-    async findRecord(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
-        const record = ((await db.find('projects', { id })) || [])[0];
-        if (!record) throw new UserError(`Project not found: ${id}`);
-        return record;
+    // Accepts exports (again)
+    open() {
+        this.stopping = false;
+        this.tooLate = new Promise((resolve, reject) => { this.giveUp = () => reject(new UserError(STOPPED)); });
+        this.tooLate.catch(() => { });
     }
 
-    async saveRecord(id, fields) {
-        const rec = await this.findRecord(id);
-        await db.save('projects', id, { ...rec, ...fields, id });
+    // Ends the running exports after the page they are at; resolves when each has recorded what it wrote
+    async stop() {
+        this.stopping = true;
+        const timer = setTimeout(this.giveUp, STOP_WAIT_MS);
+        await Promise.all([...this.active.values()].map(a => a.done));
+        clearTimeout(timer);
+    }
+
+    findRecord(id) {
+        return this.studioData.projects.findRecord(id);
+    }
+
+    saveRecord(id, fields) {
+        return this.studioData.projects.update(id, fields);
     }
 
     // The SSR data source
@@ -203,11 +240,15 @@ class StudioExport {
         const rec = await this.findRecord(id);
         const projectPath = await this.studioData.resolveProjectPath(id);
         const warnings = (await staticBuild.warnings(projectPath)).map(w => ({ ...w, label: KIND_LABELS[w.kind] }));
+        const leftOut = staticBuild.leftOut(projectPath).map(name => ({ name }));
         const last = rec.exportFiles && typeof rec.exportFiles === 'object' && Array.isArray(rec.exportFiles.files) ? rec.exportFiles : null;
         return {
             dir: typeof rec.exportDir === 'string' ? rec.exportDir : '',
             warnings,
             hasWarnings: warnings.length > 0,
+            leftOut,
+            hasLeftOut: leftOut.length > 0,
+            hasHostingFiles: leftOut.some(l => isHostingFile(l.name)),
             last: last ? { dir: String(last.dir || ''), at: String(last.at || ''), files: last.files.length } : null
         };
     }
@@ -226,6 +267,7 @@ class StudioExport {
         if (norm(realTarget) === norm(realProject) || isWithin(realTarget, realProject) || isWithin(realProject, realTarget)) {
             throw new UserError('Choose a folder outside the project folder (not the project folder, a folder inside it, or a folder that contains it).');
         }
+        if ([...this.active.values()].some(a => sameFolder(realish(a.target), realTarget))) throw new UserError('Another export to this folder is running. Wait until it ends.');
         if (fs.existsSync(target)) {
             if (!fs.statSync(target).isDirectory()) throw new UserError('That path is a file, not a folder.');
             const previous = rec.exportFiles && typeof rec.exportFiles === 'object' && typeof rec.exportFiles.dir === 'string' ? path.resolve(rec.exportFiles.dir) : null;
@@ -240,6 +282,8 @@ class StudioExport {
     // Deletes what the previous export wrote into the same folder and this one keeps no more (a removed page), then the
     // folders that became empty. Only a file still exactly as written (its hash) is deleted, never through a symlink, and
     // never one that is the same file as a kept one (a name that differs only in case, on macOS or Windows).
+    // Names that start with "." are no longer exported; one that an earlier version wrote is deleted whole or not at all (a .git may
+    // be in use by now). Returns those that stay, as { unit, name } (name: with a "/" at the end for a folder).
     prune(target, prev, keep) {
         const keepLower = new Map();
         for (const k of keep) {
@@ -247,12 +291,29 @@ class StudioExport {
             if (!keepLower.has(lower)) keepLower.set(lower, []);
             keepLower.get(lower).push(k);
         }
+        const isKept = (f) => {
+            const st = lstatOf(path.join(target, ...f.split('/')));
+            return (keepLower.get(f.toLowerCase()) || []).some(k => sameFile(lstatOf(path.join(target, ...k.split('/'))), st));
+        };
         const dirs = new Set();
+        const leftovers = [];
+        for (const unit of new Set(Array.from(prev.keys(), unitOf))) {
+            // .htaccess / .nojekyll: from now on a file the user looks after
+            if (!unit || isHostingFile(unit)) continue;
+            const content = contentOf(target, unit);
+            if (!content || content.files.some(isKept)) continue;
+            if (content.files.some(f => !unchanged(target, f, prev.get(f)))) {
+                leftovers.push({ unit, name: unit + (content.dirs.length ? '/' : '') });
+                continue;
+            }
+            for (const f of content.files) fs.unlinkSync(path.join(target, ...f.split('/')));
+            for (const d of content.dirs) fs.rmdirSync(path.join(target, ...d.split('/')));
+            const segs = unit.split('/');
+            for (let i = segs.length - 1; i > 0; i--) dirs.add(segs.slice(0, i).join('/'));
+        }
         for (const [f, hash] of prev) {
-            if (keep.has(f) || !unchanged(target, f, hash)) continue;
+            if (unitOf(f) || keep.has(f) || !unchanged(target, f, hash) || isKept(f)) continue;
             const full = path.join(target, ...f.split('/'));
-            const st = lstatOf(full);
-            if ((keepLower.get(f.toLowerCase()) || []).some(k => sameFile(lstatOf(path.join(target, ...k.split('/'))), st))) continue;
             try { fs.unlinkSync(full); } catch (e) { continue; }
             const segs = f.split('/');
             for (let i = segs.length - 1; i > 0; i--) dirs.add(segs.slice(0, i).join('/'));
@@ -265,6 +326,7 @@ class StudioExport {
                 if (st.isDirectory() && !fs.readdirSync(full).length) fs.rmdirSync(full);
             } catch (e) { /* not empty or gone */ }
         }
+        return leftovers;
     }
 
     // Builds into target and records what was written, even when the build stops partway (so the same folder can be
@@ -273,33 +335,61 @@ class StudioExport {
         const prev = previousEntries(rec, target);
         const written = new Map();
         let result = null, failure = null;
+        const write = safeWriter(target, prev, written);
         try {
-            result = await staticBuild.build({
+            const build = staticBuild.build({
                 inputDir: projectPath,
                 outputDir: target,
-                writer: safeWriter(target, prev, written),
+                // Lets other requests be answered between two files
+                beforeFile: async () => {
+                    await new Promise((resolve) => setImmediate(resolve));
+                    if (this.stopping) throw new UserError(STOPPED);
+                },
+                // Nothing may be written any more once the record is about to be saved
+                writer: (relative, content) => {
+                    if (this.stopping) throw new UserError(STOPPED);
+                    return write(relative, content);
+                },
                 log: () => { },
                 warn: (line) => this.logger(`[Studio] export: ${line}`)
             });
+            result = await Promise.race([build, this.tooLate]);
+            // Finished all the same, but with files refused by the writer above: treated like one that broke off, so that
+            // nothing is deleted
+            if (this.stopping) throw new UserError(STOPPED);
         } catch (e) {
             failure = e;
         }
         // The record: what this export wrote, plus the files of the last export that are still as written and were not
         // written this time because they failed (a page that could not be made keeps its last copy). After a failure,
         // all of the last export's files that are still as written stay recorded, and nothing is deleted.
+        // Names that start with "." of an earlier version stay recorded as they were until they are gone from the folder.
         const hashes = Object.fromEntries(written);
         const keepPrev = failure ? Array.from(prev.keys()) : result.errors.map(e => e.page);
         for (const f of keepPrev) {
-            if (Object.prototype.hasOwnProperty.call(hashes, f) || !prev.has(f)) continue;
+            if (Object.prototype.hasOwnProperty.call(hashes, f) || !prev.has(f) || unitOf(f)) continue;
             const h = unchanged(target, f, prev.get(f));
             if (h) hashes[f] = h;
         }
+        const files = new Set(Object.keys(hashes));
+        let leftovers = [];
+        const units = () => Array.from(new Set(Array.from(prev.keys(), unitOf))).filter(u => u && !isHostingFile(u));
         if (!failure) {
-            try { this.prune(target, prev, new Set(Object.keys(hashes))); } catch (e) { this.logger(`[Studio] export: could not remove old files: ${e.message}`); }
+            try { leftovers = this.prune(target, prev, files); } catch (e) {
+                this.logger(`[Studio] export: could not remove old files: ${e.message}`);
+                leftovers = units().filter(u => lstatOf(path.join(target, ...u.split('/')))).map(unit => ({ unit, name: unit }));
+            }
         }
-        await this.saveRecord(id, { exportDir: target, exportFiles: { dir: target, files: Object.keys(hashes), hashes, at: new Date().toISOString() } });
+        const stay = new Set(failure ? units() : leftovers.map(l => l.unit));
+        for (const [f, hash] of prev) {
+            if (!stay.has(unitOf(f))) continue;
+            files.add(f);
+            if (hash) hashes[f] = hash;
+        }
+        // Not exportDir: another folder may have been chosen meanwhile, for the next export
+        await this.saveRecord(id, { exportFiles: { dir: target, files: Array.from(files), hashes, at: new Date().toISOString() } });
         if (failure) throw failure;
-        return { result, report: reportOf(result) };
+        return { result, report: reportOf(result, leftovers.map(l => l.name)) };
     }
 
     register(app) {
@@ -311,14 +401,18 @@ class StudioExport {
         app.post('/_sys/studio/export', async (req, res) => {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
-            let locked = false, building = false;
+            let locked = false, building = false, done;
             try {
-                const projectPath = await this.studioData.resolveProjectPath(id);
+                if (this.stopping) throw new UserError(STOPPED);
+                await this.studioData.resolveProjectPath(id);
+                // From one record, read last: "Change folder" may have run during the check
                 const rec = await this.findRecord(id);
+                const projectPath = path.resolve(rec.path);
                 if (this.running.has(id)) throw new UserError('An export of this project is already running.');
                 this.running.add(id);
                 locked = true;
                 const target = this.checkFolder((req.body || {}).dir, projectPath, rec);
+                this.active.set(id, { target, done: new Promise((resolve) => { done = resolve; }) });
                 await this.saveRecord(id, { exportDir: target });
                 building = true;
                 const { result, report } = await this.exportTo(id, projectPath, target, rec);
@@ -329,11 +423,12 @@ class StudioExport {
                 // A failure partway: the files written so far are recorded (exportTo), so the same folder works again
                 if (building) {
                     this.logger(`[Studio] export stopped partway: ${e.message}`);
-                    e = new UserError(`${explain(e)} The files written so far are kept and recorded, so you can export to the same folder again.`);
+                    if (!e.nothingWritten) e = new UserError(`${explain(e)} The files written so far are kept and recorded, so you can export to the same folder again.`);
                 }
                 fail(res, id, e);
             } finally {
                 if (locked) this.running.delete(id);
+                if (done) { this.active.delete(id); done(); }
             }
         });
 
@@ -342,9 +437,8 @@ class StudioExport {
             const id = (req.query || {}).project;
             try {
                 await this.studioData.resolveProjectPath(id);
-                const choose = this.server.chooseFolderHandler;
-                if (typeof choose !== 'function') throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
-                const picked = await choose();
+                if (!this.studioData.projects.desktop) throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
+                const picked = await this.studioData.projects.chooseFolder(TEXT.CHOOSE_EXPORT);
                 if (typeof picked === 'string' && picked) await this.saveRecord(id, { exportDir: path.resolve(picked) });
                 res.redirect(303, pageUrl(id));
             } catch (e) {

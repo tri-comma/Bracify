@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const SQLiteAdapter = require('../../server/db/drivers/sqlite.cjs');
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -594,8 +595,7 @@ const addProject = async (id, files = {}) => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'index.html'), PAGE);
     for (const [rel, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), c); }
-    const r = await post('/_sys/data/projects.json', { id, name: id, path: dir, port: '0', status: 'stopped' });
-    assert.ok(r.status === 302 || r.status === 303);
+    await registerProject(server, { id, name: id, path: dir, port: '0', status: 'stopped' });
     return dir;
 };
 const projectRows = async (dir, entity) => {

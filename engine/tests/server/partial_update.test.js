@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3').verbose();
 
@@ -301,7 +302,7 @@ test('Studio data manager update is partial: extras kept, missing schema checkbo
         await server.setCurrentProjectPath(studioDir);
         const base = `http://localhost:${server.port}`;
         const post = (url, fields) => fetch(base + url, { method: 'POST', redirect: 'manual', headers: FORM_H, body: new URLSearchParams(fields).toString() });
-        await post('/_sys/data/projects.json', { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
+        await registerProject(server, { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
         const ENT = '/data/entity.html?project=u&entity=posts';
         const r = await post('/_sys/studio/records/update?project=u&entity=posts&id=p1', { 'data-t-redirect': ENT, title: 'Renamed' });
         assert.strictEqual(r.status, 303);

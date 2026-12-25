@@ -87,7 +87,7 @@ The include path can contain the placeholder `{ }`, so you can switch the file t
 ```
 
 - If the value is empty (e.g. the parameter is not specified) or loading is rejected by the restrictions below, nothing is expanded and the element's original content is left as is (the same applies when a circular include, the nesting limit, or the per-render include limit is hit).
-- **Path restrictions**: The expanded path must stay inside the project. Paths containing `..`, paths containing the `_sys` directory, paths containing `:` (such as `C:` or `http:`), and paths starting with `\` are not loaded (same for SSR and CSR). Nothing is expanded if the specified file does not exist, either.
+- **Path restrictions**: The expanded path must stay inside the project. Paths containing `..`, paths containing the `_sys` directory, paths containing `:` (such as `C:` or `http:`), and paths starting with `\` are not loaded (same for SSR and CSR). When the name comes from the value of a `{ }`, names starting with `.` (such as `.env`) and the `mock-data.json` at the top are not loaded either. Nothing is expanded if the specified file does not exist, either.
 - **Security note**: If you use a URL parameter directly as the path, visitors can insert any HTML in the project (including parts in `_parts/`). If the possible targets are known, we recommend using `data-t-if` to output a fixed-path include for each candidate.
 
   ```html
@@ -372,8 +372,8 @@ If a `name` attribute is specified for `input`, `select`, or `textarea` elements
 
 - **Priority for Automatic Binding**:
     1. **Values of a refused send**: after a form send is refused and the visitor comes back, the values sent are filled in, the first time only (not `type="password"` or `type="file"`; [showing input errors](data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
-    2. **Current data context**: Sets the value from the properties of data specified by `data-t-scope`, etc.
-    3. **URL Parameters (`_sys.query`)**: If there is an item with the same name as `name` in the page URL's query parameters, that value is set. If a parameter is repeated (`?tag=a&tag=b`), the last value is used (in both SSR and CSR).
+    2. **Current data context**: Sets the value from the properties of data specified by `data-t-scope`, etc. (`type="password"` inputs are empty except on pages only the administrator can see; [password fields](data-api.md#password-fields)).
+    3. **URL Parameters (`_sys.query`)**: If there is an item with the same name as `name` in the page URL's query parameters, that value is set. If a parameter is repeated (`?tag=a&tag=b`), the last value is used (in both SSR and CSR). Password inputs are never filled from the URL.
 
 - **Specifying Data with `data-t-scope`**:
     By writing `data-t-scope="article"` on a container element (`div`, `form`, etc.), you can specify the "default data source" within that element. As a result, the internal `name="title"` will automatically refer to `article.title`.

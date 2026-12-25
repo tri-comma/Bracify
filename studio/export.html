@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Export static site | Bracify Studio</title>
-    <link data-t-source="project" href="_sys/data/projects.json?id={?project}&_limit=1">
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="export" href="_sys/studio/export.json?project={?project}">
     <link rel="stylesheet" href="/common.css">
     <script src="bracify.js"></script>
@@ -35,6 +35,15 @@
             <ul>
                 <li data-t-list="export.warnings"><code>{export.warnings.page}</code>: {export.warnings.label}</li>
             </ul>
+        </div>
+
+        <div class="card" data-t-if="export.hasLeftOut">
+            <span class="section-label">Not exported</span>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">Files and folders whose name starts with a dot often hold keys or settings, so they are left out.</p>
+            <ul>
+                <li data-t-list="export.leftOut"><code>{export.leftOut.name}</code></li>
+            </ul>
+            <p data-t-if="export.hasHostingFiles" style="font-size: 0.9rem; color: var(--text-muted);">If your host needs <code>.htaccess</code> or <code>.nojekyll</code>, put it into the export folder yourself. An export never deletes it.</p>
         </div>
 
         <div class="card">

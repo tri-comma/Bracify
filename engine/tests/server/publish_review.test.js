@@ -18,6 +18,7 @@ const scripts = require('../../server/publish/scripts.cjs');
 const publisher = require('../../server/publish/publisher.cjs');
 const sshMod = require('../../server/publish/ssh.cjs');
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const UserError = require('../../server/user-error.cjs');
 const db = require('../../server/db/index.cjs');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -348,8 +349,7 @@ const addProject = async (id) => {
     const dir = path.join(tmpRoot, 'proj-' + id);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'index.html'), '<html></html>');
-    const r = await post('/_sys/data/projects.json', { id, name: id, path: dir, port: '0', status: 'stopped' });
-    assert.ok(r.status === 302 || r.status === 303);
+    await registerProject(server, { id, name: id, path: dir, port: '0', status: 'stopped' });
 };
 const record = async (id) => (await db.find('projects', { id }))[0];
 const src = (id) => server.studioData.fetch(`_sys/studio/publish.json?project=${id}`);

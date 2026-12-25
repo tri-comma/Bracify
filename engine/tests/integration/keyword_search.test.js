@@ -127,13 +127,13 @@ test('#125 static build: fixed words are searched, also in mock-data.json; a pag
     for (const p of listed) assert.ok(!read(p).includes('"r":') && !read(p).includes('"results":'), `${p}: the data is not embedded`);
 });
 
-test('#125 static build: a search finds nothing when the forms cannot be read', async () => {
+test('#125 static build: nothing is written when the forms cannot be read', async () => {
     const page = '<html><head><link data-t-source="r" href="_sys/data/articles.json?_q=web"></head><body><p id="total">{r._total}</p></body></html>';
     const root = project({ 'a.html': page, '_sys/data/articles.json': ARTICLES });
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'bracify-search-out-'));
     roots.push(out);
     const scan = schemaScanner.scanProjectWriteSchema;
     schemaScanner.scanProjectWriteSchema = async () => { throw new Error('broken'); };
-    try { await staticBuild.build({ inputDir: root, outputDir: out }); } finally { schemaScanner.scanProjectWriteSchema = scan; }
-    assert.strictEqual(texts(new JSDOM(fs.readFileSync(path.join(out, 'a.html'), 'utf8')).window.document, '#total')[0], '0');
+    try { await assert.rejects(staticBuild.build({ inputDir: root, outputDir: out }), /could not be read/); } finally { schemaScanner.scanProjectWriteSchema = scan; }
+    assert.deepStrictEqual(fs.readdirSync(out), []);
 });

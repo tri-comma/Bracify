@@ -19,6 +19,7 @@ import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
 const auth = require('../../server/auth.cjs');
@@ -219,7 +220,7 @@ test('#108 Studio: scaffold/inbox writes <entity>/inbox.html once; the entity pa
     const INBOX = '/_sys/studio/scaffold/inbox?project=u&entity=contacts';
     const BACK = '/data/entity.html?project=u&entity=contacts';
     try {
-        await post('/_sys/data/projects.json', { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
+        await registerProject(server, { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
 
         await t.test('creates contacts/inbox.html from the notify form (language and labels of its page), no other file', async () => {
             const before = fs.readdirSync(userDir).sort();

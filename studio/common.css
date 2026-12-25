@@ -136,7 +136,8 @@ a {
     background: var(--text-muted);
 }
 
-.status-dot.active {
+.status-dot.active,
+.status-dot.running {
     background: #34c759;
     box-shadow: 0 0 10px #34c759;
 }
@@ -147,6 +148,11 @@ h1 {
     font-weight: 800;
     letter-spacing: -0.04em;
     margin-bottom: 2rem;
+}
+
+h1,
+.card h3 {
+    overflow-wrap: anywhere;
 }
 
 .section-label {
@@ -190,7 +196,9 @@ label {
     margin-bottom: 0.5rem;
 }
 
-input {
+input,
+textarea,
+select {
     width: 100%;
     background: rgba(0, 0, 0, 0.2);
     border: 1px solid var(--card-border);
@@ -202,10 +210,31 @@ input {
     transition: all 0.3s;
 }
 
-input:focus {
+input:focus,
+textarea:focus,
+select:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 15px var(--accent-glow);
+}
+
+/* The list that opens is drawn by the system: without these, white text on white */
+select {
+    color-scheme: dark;
+}
+
+select option {
+    background: #1c1c1e;
+    color: var(--text-main);
+}
+
+textarea {
+    display: block;
+    min-width: 16rem;
+    min-height: 9rem;
+    font-family: inherit;
+    line-height: 1.5;
+    resize: vertical;
 }
 
 .btn-secondary {
@@ -224,7 +253,76 @@ input:focus {
     background: rgba(255, 255, 255, 0.05);
     border-color: var(--text-muted);
 }
+
+/* Project list (#129) */
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+button.btn-primary,
+button.btn-secondary {
+    font: inherit;
+    font-weight: 600;
+}
+
+.stack>.card {
+    margin-bottom: 1.5rem;
+}
+
+.card>form,
+.card>.actions,
+.card>div>form {
+    margin-top: 1rem;
+}
+
+.card .actions form {
+    margin: 0;
+}
+
+.grid .actions [class^="btn-"] {
+    padding: 0.6rem 1rem;
+}
+
+.hint {
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.back {
+    display: inline-block;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    color: var(--accent);
+}
+
+.message-error,
+.message-ok,
+.message-warning {
+    overflow-wrap: anywhere;
+}
+
+.message-error {
+    color: #ef4444;
+}
+
+.message-ok {
+    color: #22c55e;
+}
+
+.message-warning {
+    color: #f59e0b;
+}
+
 /* Data Manager tables */
+.card:has(> .data-table) {
+    overflow-x: auto;
+    scrollbar-color: var(--text-muted) transparent;
+}
+
 .data-table {
     width: 100%;
     border-collapse: collapse;

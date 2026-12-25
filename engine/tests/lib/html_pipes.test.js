@@ -287,8 +287,8 @@ describe('with other pipes, other values and other text', () => {
         const live = new JSDOM('<div>a { m | markdown }{ m | markdown } b<i>{ n }</i></div>').window.document;
         const engine = new Engine();
         const seen = [];
-        const original = engine.processElement;
-        engine.processElement = function (el, ...rest) { seen.push(el.tagName); return original.call(this, el, ...rest); };
+        const original = engine.processNode;
+        engine.processNode = function (el, ...rest) { seen.push(el.tagName); return original.call(this, el, ...rest); };
         await engine.processElement(live.body, { m: 'x [**y** z](https://e.com)', n: 1, _sys: sys() });
         assert.deepStrictEqual(seen, ['BODY', 'DIV', 'I']);
         const walk = (n) => {

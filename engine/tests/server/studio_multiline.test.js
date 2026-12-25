@@ -13,6 +13,7 @@ const EngineServer = require('../../server/index.cjs');
 const db = require('../../server/db/index.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
 const sqlite3 = require('sqlite3');
+const { registerProject } = require('../helpers/studio.cjs');
 const STUDIO_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../studio');
 
 let tmpRoot, userDir, server, base;
@@ -57,7 +58,7 @@ before(async () => {
     await server.start();
     await server.setCurrentProjectPath(studioDir);
     base = `http://localhost:${server.port}`;
-    await post('/_sys/data/projects.json', { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
+    await registerProject(server, { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
 });
 after(async () => {
     await server.stop();

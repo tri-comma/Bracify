@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>New project | Bracify Studio</title>
+    <link data-t-source="studio" href="_sys/studio/studio.json">
+    <link rel="stylesheet" href="common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <a href="index.html" class="back">&larr; Back to Projects</a>
+        <h1>New project</h1>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+
+        <div class="card">
+            <form method="POST" action="/_sys/studio/projects/create">
+                <div class="form-group">
+                    <label for="name">Project name</label>
+                    <input type="text" id="name" name="name" value="{?name}" required autofocus>
+                    <p class="hint">A folder with this name is created, with the first page of the site (index.html) in it.</p>
+                </div>
+                <div class="form-group" data-t-if="!studio.desktop">
+                    <label for="parent">Where to create it</label>
+                    <input type="text" id="parent" name="parent" placeholder="Full path of a folder" required>
+                </div>
+                <div class="actions">
+                    <button type="submit" class="btn-primary"><span data-t-if="studio.desktop">Choose where to create it</span><span data-t-if="!studio.desktop">Create</span></button>
+                    <a href="index.html" class="btn-secondary">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+</body>
+
+</html>
