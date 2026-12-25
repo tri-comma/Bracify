@@ -145,6 +145,7 @@ class DbManager {
 
     // options.dataDir (BRACIFY_DATA_DIR): folder for data.db instead of <project>/_sys; seeds and settings stay in the project.
     // options.storage: the database file itself (':memory:' for one that is never written to disk; the CLI build)
+    // options.seeds === false: the data files are not read (Studio's own database: they would bring back an old project list)
     async init(projectPath, options = {}) {
         await this.close();
 
@@ -153,6 +154,7 @@ class DbManager {
         if (options && options.storage) adapterOpts.storage = options.storage;
         else if (options && options.dataDir) adapterOpts.storage = path.join(path.resolve(options.dataDir), 'data.db');
         // The data files are synced only once the routes are known: a routed entity never imports its file (#148)
+        if (options && options.seeds === false) adapterOpts.seeds = false;
         this.projectDB = new SQLiteAdapter({ ...adapterOpts, syncSeedsOnInit: false });
         this.projectDB.seedFilter = (entity) => !this.routeFor(entity);
         await this.projectDB.init();
@@ -160,6 +162,18 @@ class DbManager {
         // Load dynamic configuration
         await this.loadConfig();
         await this.projectDB._syncAllSeeds();
+    }
+
+    // fn(adapter) inside one transaction of the built-in database (Studio's import of an earlier project list, #129)
+    transaction(fn) {
+        return this.projectDB._tx(() => fn(this.projectDB));
+    }
+
+    // Throws when the built-in database is damaged: opening it succeeds while only pages that were not read are broken
+    async quickCheck() {
+        const rows = await this.projectDB._all('PRAGMA quick_check');
+        const result = rows.map(r => Object.values(r)[0]);
+        if (result.length !== 1 || result[0] !== 'ok') throw Object.assign(new Error(`Damaged database: ${result.slice(0, 3).join('; ')}`), { code: 'SQLITE_CORRUPT' });
     }
 
     async close() {
@@ -285,5 +299,7 @@ const routeFailed = (entity) => current.routeFailed(entity);
 const remove = (entity, filters) => current.remove(entity, filters);
 const get = (name) => current.get(name);
 const put = (name, data) => current.put(name, data);
+const transaction = (fn) => current.transaction(fn);
+const quickCheck = () => current.quickCheck();
 
-module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject };
+module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject, transaction, quickCheck };

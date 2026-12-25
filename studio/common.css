@@ -136,7 +136,8 @@ a {
     background: var(--text-muted);
 }
 
-.status-dot.active {
+.status-dot.active,
+.status-dot.running {
     background: #34c759;
     box-shadow: 0 0 10px #34c759;
 }
@@ -224,6 +225,70 @@ input:focus {
     background: rgba(255, 255, 255, 0.05);
     border-color: var(--text-muted);
 }
+
+/* Project list (#129) */
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+button.btn-primary,
+button.btn-secondary {
+    font: inherit;
+    font-weight: 600;
+}
+
+.stack>.card {
+    margin-bottom: 1.5rem;
+}
+
+.card>form,
+.card>.actions,
+.card>div>form {
+    margin-top: 1rem;
+}
+
+.card .actions form {
+    margin: 0;
+}
+
+.grid .actions [class^="btn-"] {
+    padding: 0.6rem 1rem;
+}
+
+.hint {
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.back {
+    display: inline-block;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    color: var(--accent);
+}
+
+.message-error,
+.message-ok,
+.message-warning {
+    overflow-wrap: anywhere;
+}
+
+.message-error {
+    color: #ef4444;
+}
+
+.message-ok {
+    color: #22c55e;
+}
+
+.message-warning {
+    color: #f59e0b;
+}
+
 /* Data Manager tables */
 .data-table {
     width: 100%;

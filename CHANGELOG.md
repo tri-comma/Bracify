@@ -18,7 +18,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   2. Set an admin password on the Studio settings screen, and add a login page (`/_sys/auth/login`) for admin pages.
   3. Protect admin pages with `<meta name="bracify-access" content="admin">`.
   Development mode (`--dev`, the Studio preview) only logs a warning.
-- `/_sys/api/open-project` and `/_sys/api/close-project` exist only on the Studio server; elsewhere they are 404 (#106).
+- Starting Studio now shows your project list in the Studio window. The Launcher and the dashboard at `localhost:3000` are
+  gone, and Studio can be opened only from the computer that runs it (#129).
+- `/_sys/api/open-project`, `/_sys/api/close-project` and Data API writes on the Studio server were removed (#129).
+- Closing the window quits Studio and stops the previews, on macOS too (#129).
 - A refused Data API form send (a validation error and so on) goes back to the page it was sent from (the `Referer`)
   instead of `data-t-redirect`, which is now used only on success (#120). To migrate, show `{_sys.query.error}` on
   the form's page instead of the `data-t-redirect` page. The messages changed too: they use the field's `<label>` text
@@ -122,6 +125,12 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   engines as empty pages (#127). If data of the page cannot be read (a database that is down, a broken data file), the
   answer is 500, not 404. Static builds do not write out pages whose required data is missing; pages that depend on the
   URL (`?id=...`) cannot answer 404 on a static host.
+- Studio's project list (#129): "New project" creates a folder with the minimum files. "Open project" lets you choose a
+  folder instead of typing a path. "Remove from list" never deletes the folder or its files. "Show files" shows the
+  folder, and "Change folder" points a project to another folder, such as one you moved.
+- The project list is stored in `.bracify/studio/data.db` in your home folder, so it stays when you install a new version
+  (#129). The earlier list and the Launcher's history are brought over on the first start, and anything that could not be
+  read is tried again on the next start. The original files are not changed.
 
 #### Fixes
 
@@ -166,6 +175,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   of file (#127).
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
+- Studio did not start when "Start Server" was pressed in the Launcher (#129).
+- Previews end with Studio, even when Studio ends unexpectedly (#129).
+- Stronger checks keep Studio's operations from being called from outside its own screens (#129).
 
 ### 日本語
 
@@ -177,7 +189,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   2. Studio の設定画面で管理者パスワードを設定し、管理用のページのためにログイン画面（`/_sys/auth/login`）を用意します。
   3. 管理用のページを `<meta name="bracify-access" content="admin">` で保護します。
   開発モード（`--dev`、Studio のプレビュー）では警告をログに出すだけです。
-- `/_sys/api/open-project` と `/_sys/api/close-project` は Studio のサーバーだけにあり、それ以外では 404 になります（#106）。
+- Studio を起動すると、プロジェクトの一覧がそのまま Studio のウィンドウに出ます。Launcher の画面と、`localhost:3000` の管理画面は
+  無くなりました。Studio は、動かしている PC からだけ開けます（#129）。
+- `/_sys/api/open-project`・`/_sys/api/close-project` と、Studio のサーバーでの Data API の書き込みを廃止しました（#129）。
+- ウィンドウを閉じると、macOS でも Studio が終わり、プレビューも止まります（#129）。
 - Data API へのフォームの送信が拒否されたとき（入力エラーなど）は、`data-t-redirect` ではなく送信したページ（`Referer`）に
   戻ります。`data-t-redirect` は成功したときだけ使います（#120）。移行手順: `{_sys.query.error}` の表示を、`data-t-redirect` の
   ページからフォームのページへ移してください。メッセージの文も変わり、項目名には `<label>` の文字列を使い、ページの
@@ -271,6 +286,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
   なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
   ホスティングでは 404 にできません。
+- Studio のプロジェクトの一覧（#129）: 「New project」でフォルダと最小限のファイルを作れます。「Open project」はフォルダを選ぶだけで、
+  パスの入力は要りません。「Remove from list」はフォルダとファイルを消しません。「Show files」でフォルダを表示できます。プロジェクトの
+  フォルダは、移動したときなどに「Change folder」で選び直せます。
+- プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存するので、新しい版を入れても残ります（#129）。以前の一覧と
+  Launcher の履歴は、最初の起動で自動で取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
 
 #### 修正
 
@@ -312,6 +332,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
+- Launcher で「Start Server」を押しても Studio が起動しなかった不具合を直しました（#129）。
+- Studio が異常終了しても、プレビューが残らないようにしました（#129）。
+- Studio の操作を、Studio の画面以外から呼び出せないようにする確認を強めました（#129）。
 
 ## [0.2.0] - 2026-10-30
 

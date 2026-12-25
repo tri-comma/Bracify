@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
 const sqlite3 = require('sqlite3');
@@ -106,8 +107,8 @@ before(async () => {
     await server.setCurrentProjectPath(studioDir);
     base = `http://localhost:${server.port}`;
 
-    await post('/_sys/data/projects.json', { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
-    await post('/_sys/data/projects.json', { id: 'gone', name: 'Gone', path: path.join(tmpRoot, 'nope'), port: '0', status: 'stopped' });
+    await registerProject(server, { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
+    await registerProject(server, { id: 'gone', name: 'Gone', path: path.join(tmpRoot, 'nope'), port: '0', status: 'stopped' });
 });
 
 after(async () => {
@@ -491,28 +492,20 @@ test('security and error handling', async (t) => {
 });
 
 test('review hardening', async (t) => {
-    await t.test('Data API rejects cross-origin writes (POST, POST?_method=DELETE, PUT); no-Origin and same-origin work', async () => {
+    await t.test('Data API of the Studio server: cross-origin writes are 403, all others 404 (#129); nothing changes', async () => {
         const evil = { Origin: 'http://evil.example' };
-        const ok = await post('/_sys/data/notes.json', { id: 'n1', text: 'hi', 'data-t-redirect': '/index.html' });
-        assert.strictEqual(ok.status, 302, 'no Origin header allowed');
-        const count = async () => (await db.find('notes', {})).length;
-        assert.strictEqual(await count(), 1);
-
-        const r1 = await post('/_sys/data/notes.json', { id: 'n2', text: 'x' }, evil);
-        assert.strictEqual(r1.status, 403);
-        const r2 = await post('/_sys/data/notes.json?id=n1&_method=DELETE', {}, evil);
-        assert.strictEqual(r2.status, 403);
-        const r3 = await fetch(base + '/_sys/data/notes.json?id=n1', { method: 'PUT', redirect: 'manual', headers: { ...evil, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'text=changed' });
-        assert.strictEqual(r3.status, 403);
-        const r4 = await fetch(base + '/_sys/data/notes.json?id=n1', { method: 'DELETE', redirect: 'manual', headers: evil });
-        assert.strictEqual(r4.status, 403);
+        await db.save('notes', 'n1', { id: 'n1', text: 'hi' });
+        for (const [headers, status] of [[evil, 403], [{}, 404], [{ Origin: base }, 404]]) {
+            assert.strictEqual((await post('/_sys/data/notes.json', { id: 'n2', text: 'x' }, headers)).status, status);
+            assert.strictEqual((await post('/_sys/data/notes.json?id=n1&_method=DELETE', {}, headers)).status, status);
+            const put = await fetch(base + '/_sys/data/notes.json?id=n1', { method: 'PUT', redirect: 'manual', headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'text=changed' });
+            assert.strictEqual(put.status, status);
+            assert.strictEqual((await fetch(base + '/_sys/data/notes.json?id=n1', { method: 'DELETE', redirect: 'manual', headers })).status, status);
+        }
         const rec = await db.find('notes', {});
         assert.strictEqual(rec.length, 1);
         assert.strictEqual(rec[0].text, 'hi', 'nothing changed');
-
-        const same = await post('/_sys/data/notes.json?id=n1&_method=DELETE', {}, { Origin: base });
-        assert.strictEqual(same.status, 302);
-        assert.strictEqual(await count(), 0, 'same-origin _method=DELETE still works');
+        await db.remove('notes', { id: 'n1' });
     });
 
     await t.test('ReDoS: nested-quantifier patterns are not enforced and respond quickly; long input rejected', async () => {

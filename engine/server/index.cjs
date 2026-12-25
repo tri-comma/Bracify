@@ -6,6 +6,8 @@ const fs = require('fs');
 const db = require('./db/index.cjs');
 const ProcessManager = require('./process-manager.cjs');
 const StudioData = require('./studio-data.cjs');
+const studioGuard = require('./studio-guard.cjs');
+const studioText = require('./studio-text.cjs');
 const Bracify = require('../lib/engine.cjs');
 const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
@@ -114,7 +116,8 @@ class EngineServer {
         // The constructor default stays "dev" so code that builds a server without options keeps writing freely.
         this.dev = options.dev !== undefined ? !!options.dev : (options.watch !== false);
         this.dataDir = options.dataDir || null;
-        this.host = options.host || null;
+        // Studio answers this computer only (#129)
+        this.host = options.host || (options.manageProjects ? '127.0.0.1' : null);
 
         this.app = express();
         if (options.trustProxy) this.app.set('trust proxy', 'loopback');
@@ -267,6 +270,9 @@ class EngineServer {
     }
 
     setup() {
+        // Before anything reads the body (#129)
+        if (this.manageProjects) this.app.use(studioGuard(this));
+
         // The real size of the body is recorded for the public write limit (#124): Content-Length is absent on chunked requests
         const measure = (req, res, buf) => { req.bodyBytes = (req.bodyBytes || 0) + buf.length; };
         this.app.use(bodyParser.json({ limit: this.bodyLimit, verify: measure }));
@@ -370,6 +376,13 @@ class EngineServer {
         // --- Data API (Collection Support) ---
         // Route: /_sys/data/:entity.json
         // Supports GET (Find), POST (Create), PUT (Update), DELETE (Remove)
+
+        // Studio's own list is changed through /_sys/studio/projects/ only, where folders are checked (#129)
+        if (this.manageProjects) this.app.all('/_sys/data/:entity.json', async (req, res) => {
+            // The body is read to its end (and dropped) so that the answer reaches the client
+            if (!req.readableEnded) await new Promise((resolve) => { req.on('end', resolve); req.on('close', resolve); req.on('error', resolve); req.resume(); });
+            if (!res.headersSent) res.status(404).send('Not Found');
+        });
 
         this.app.all('/_sys/data/:entity.json', async (req, res) => {
             const entity = req.params.entity;
@@ -854,22 +867,20 @@ class EngineServer {
             const back = (error) => this.redirectBack(req, res, error);
             try {
                 const id = body.id;
-                if (!id) throw new UserError('Project id is required');
-                const records = await db.find('projects', { id });
-                const record = records && records[0];
-                if (!record) throw new UserError(`Project not found: ${id}`);
+                const projects = this.studioData.projects;
+                const record = await projects.findRecord(id);
                 if (action === 'start') {
                     const projectPath = record.path ? path.resolve(record.path) : '';
                     const info = await this.processManager.start(id, projectPath, record.port);
-                    await db.save('projects', id, { ...record, id, status: 'running', pid: info.pid, port: info.port });
+                    await projects.update(id, { status: 'running', pid: info.pid, port: info.port });
                 } else {
                     await this.processManager.stop(id);
-                    await db.save('projects', id, { ...record, id, status: 'stopped', pid: '' });
+                    await projects.update(id, { status: 'stopped', pid: '' });
                 }
                 back(null);
             } catch (e) {
                 this.logger(`[Engine] Server control error: ${e.message}`);
-                back(e.userSafe ? e.message : 'Internal Server Error');
+                back(e.userSafe ? e.message : (action === 'start' ? studioText.PREVIEW_FAILED : studioText.UNEXPECTED));
             }
         };
         this.app.post('/_sys/server/start', serverControl('start'));
@@ -877,20 +888,6 @@ class EngineServer {
 
         // --- Studio Data Manager (SSR forms, Issue #9) ---
         if (this.manageProjects) this.studioData.register(this.app);
-
-        // --- System API ---
-        // Studio only (#106): a published project server must not let anyone close or switch its project
-        if (this.manageProjects) {
-            this.app.post('/_sys/api/open-project', (req, res) => {
-                if (this.openProjectHandler) this.openProjectHandler(req, res);
-                else res.status(501).json({ error: 'Handler not configured' });
-            });
-
-            this.app.post('/_sys/api/close-project', async (req, res) => {
-                await this.setCurrentProjectPath(null);
-                res.json({ ok: true });
-            });
-        }
 
         // --- Admin login / logout (#106, project servers only) ---
         if (!this.manageProjects) {
@@ -1571,7 +1568,7 @@ class EngineServer {
         res.set('Content-Type', image ? meta.type : uploads.OCTET);
         res.set('Content-Length', String(st.size));
         res.set('X-Content-Type-Options', 'nosniff');
-        res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.set('Content-Security-Policy', "default-src 'none'; sandbox" + (this.manageProjects ? "; frame-ancestors 'none'" : ''));
         res.set('Cache-Control', adminOnly ? 'private, no-store' : 'no-cache');
         if (adminOnly) res.vary('Cookie');
         if (!image) res.set('Content-Disposition', uploads.contentDisposition(meta.name));
@@ -1749,21 +1746,19 @@ class EngineServer {
         return url + hash;
     }
 
-    setOpenProjectHandler(handler) {
-        this.openProjectHandler = handler;
-    }
-
-    // The desktop app's folder dialog for the static export (#147): an async () => absolute path, or null when cancelled
+    // The desktop app's folder dialog (#147, #129): an async ({ title, buttonLabel }) => absolute path, or null when cancelled
     setChooseFolderHandler(handler) {
         this.chooseFolderHandler = handler;
     }
 
+    // Shows a file or folder in the file manager of the desktop (#129): (absolute path) => void
+    setShowFolderHandler(handler) {
+        this.showFolderHandler = handler;
+    }
+
     async markProjectStopped(id) {
         try {
-            const records = await db.find('projects', { id });
-            if (records && records[0]) {
-                await db.save('projects', id, { ...records[0], id, status: 'stopped', pid: '' });
-            }
+            await this.studioData.projects.update(id, { status: 'stopped', pid: '' });
         } catch (e) {
             this.logger(`[Engine] Failed to mark project stopped: ${e.message}`);
         }
@@ -1801,7 +1796,7 @@ class EngineServer {
 
         // Re-init DB
         if (projectPath) {
-            await db.init(projectPath, { dataDir: this.dataDir });
+            await db.init(projectPath, { dataDir: this.dataDir, seeds: !this.manageProjects });
             await this.reconcileProjects();
             // Temp files of a send that never finished (a crash) are removed after an hour (#107)
             if (!this.manageProjects) await uploads.sweepTmp(this.uploadsDir());
@@ -1828,6 +1823,7 @@ class EngineServer {
     start() {
         return new Promise((resolve, reject) => {
             if (this.server) return resolve(this.port);
+            this.processManager.closed = false;
 
             const onListening = (err) => {
                 // Express 5 passes listen errors (e.g. EADDRINUSE) to the callback
@@ -1860,6 +1856,8 @@ class EngineServer {
                 this.logger('[Bracify] Server stopped');
                 resolve();
             });
+            // Studio's window keeps its connection open, and quitting must not wait for it
+            if (this.manageProjects) this.server.closeAllConnections();
         });
     }
 }

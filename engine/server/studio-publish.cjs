@@ -1,5 +1,4 @@
 const crypto = require('crypto');
-const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 
@@ -41,11 +40,8 @@ class StudioPublish {
         this.deadlineMs = JOB_DEADLINE_MS;
     }
 
-    async findRecord(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
-        const record = ((await db.find('projects', { id })) || [])[0];
-        if (!record) throw new UserError(`Project not found: ${id}`);
-        return record;
+    findRecord(id) {
+        return this.studioData.projects.findRecord(id);
     }
 
     // The SSR data source
@@ -82,8 +78,7 @@ class StudioPublish {
 
     // Partial update of Studio's own record
     async saveTarget(id, fields) {
-        const rec = await this.findRecord(id);
-        await db.save('projects', id, { ...rec, ...fields, id });
+        await this.studioData.projects.update(id, fields);
     }
 
     // Before the files are collected (#122): a site without a time zone would run in that of its server

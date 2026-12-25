@@ -778,9 +778,15 @@ test('#124 dev mode: the protections apply to public forms in the preview as wel
 });
 
 test('#124 the Studio server (manageProjects) never applies the protections', async () => {
-    await withServer({ server: { manageProjects: true, dev: false }, settings: { publicPerMinute: 1, publicPerDay: 1, publicMaxRecords: 1 } }, async ({ base }) => {
-        for (let i = 0; i < 4; i++) accepted(await jsonWrite(base, 'contacts', 'POST', '', { name: 'n' + i }), `send ${i}`);
-        assert.strictEqual(await count('contacts'), 4);
+    await withServer({ server: { manageProjects: true, dev: false }, settings: { publicPerMinute: 1, publicPerDay: 1, publicMaxRecords: 1 } }, async ({ base, server, dir }) => {
+        // Its Data API takes no writes (#129), so the sends are those of its own screens
+        await server.studioData.projects.add({ id: 'p', name: 'p', path: dir });
+        for (let i = 0; i < 4; i++) {
+            const r = await fetch(`${base}/_sys/studio/projects/update?project=p`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `name=n${i}&port=` });
+            assert.strictEqual(r.status, 303);
+            assert.match(r.headers.get('location'), /notice=saved/, `send ${i}`);
+        }
+        assert.strictEqual((await db.find('projects', { id: 'p' }))[0].name, 'n3');
     });
 });
 

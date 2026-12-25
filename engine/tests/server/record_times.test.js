@@ -13,6 +13,7 @@ import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const Bracify = require('../../lib/engine.cjs');
 const db = require('../../server/db/index.cjs');
 const settings = require('../../server/settings.cjs');
@@ -412,7 +413,7 @@ test('#122 Studio: registering and publishing save the time zone; the screens; e
     const base = `http://127.0.0.1:${await server.start()}`;
     const get = async (u) => (await fetch(base + u, { headers: { Connection: 'close' } })).text();
     const post = (u, f) => fetch(base + u, { method: 'POST', redirect: 'manual', headers: { Connection: 'close', 'Content-Type': 'application/x-www-form-urlencoded', Referer: base + '/x.html' }, body: new URLSearchParams(f).toString() });
-    const register = async (id, dir) => accepted(await post(D + 'projects.json', { id, name: id, path: dir, port: '0' }));
+    const register = (id, dir) => registerProject(server, { id, name: id, path: dir, port: '0' });
     try {
         const a = mkTmp();
         await tt.test('registering a project', async () => {

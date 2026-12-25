@@ -4,9 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Project Details | Bracify Studio</title>
-    <!-- Data Source: Fetch single project if ID exists -->
-    <link data-t-source="project" href="_sys/data/projects.json?id={?id}&_limit=1">
+    <title>Project | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/studio/project.json?project={?id}">
     <link data-t-source="protection" href="_sys/studio/protection.json?project={?id}">
     <link rel="stylesheet" href="common.css">
     <script src="bracify.js"></script>
@@ -15,138 +14,148 @@
 <body data-t-include="_parts/layout.html">
 
     <div data-t-content="main-content">
-        <a href="index.html"
-            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
-            Dashboard</a>
+        <a href="index.html" class="back">&larr; Back to Projects</a>
 
-        <span class="section-label">Configuration</span>
-        <h1 data-t-if="project.id">Edit Project</h1>
-        <h1 data-t-if="!project.id">Create New Project</h1>
+        <div data-t-if="!project.id">
+            <h1>Project</h1>
+            <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+            <p>This project is not in the list.</p>
+            <p><a href="index.html" class="btn-secondary">Projects</a></p>
+        </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; align-items: start;">
-            <div class="card">
-                <span class="section-label">General Info</span>
-                <!-- Form: Automagically binds to 'project' data if editing, or creates new if POST -->
-                <form data-t-scope="project" method="POST" action="_sys/data/projects.json"
-                    data-t-redirect="index.html">
-                    <input type="hidden" name="id">
-                    <div class="form-group">
-                        <label>Project Name</label>
-                        <input type="text" name="name" placeholder="e.g. My Awesome App" required>
-                    </div>
+        <div data-t-if="project.id" class="stack">
+            <h1>{project.name}</h1>
 
-                    <div class="form-group">
-                        <label>Local Path</label>
-                        <input type="text" name="path" placeholder="/Users/name/projects/my-app" required>
-                    </div>
+            <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+            <p data-t-if="_sys.query.notice=created" class="message-ok">The project was created. Press "Start preview" to see it.</p>
+            <p data-t-if="_sys.query.notice=already" class="message-ok">This folder is already in the list.</p>
+            <p data-t-if="_sys.query.notice=restored" class="message-ok">This project is back in the list, with its earlier settings.</p>
+            <p data-t-if="_sys.query.notice=folder" class="message-ok">The folder was changed.</p>
+            <p data-t-if="_sys.query.notice=saved" class="message-ok">Saved.</p>
 
-                    <div class="form-group">
-                        <label>Server Port</label>
-                        <input type="number" name="port" value="8080">
-                        <input type="hidden" name="status" value="stopped">
-                    </div>
+            <div class="card" data-t-if="project.missing">
+                <p class="message-warning">Folder not found: {project.path}</p>
+                <p>If it is on an external disk, connect the disk and reload this page. If you moved it, press "Change folder".</p>
+            </div>
 
-                    <div style="margin-top: 2rem; display: flex; gap: 1rem;">
-                        <button type="submit" class="btn-primary">Save Project</button>
-                        <a href="index.html" class="btn-secondary">Cancel</a>
-                    </div>
+            <div class="card" data-t-if="!project.missing">
+                <span class="section-label">Preview</span>
+                <p class="status">
+                    <span data-t-if="project.running"><span class="status-dot running"></span>Running: {project.url}</span>
+                    <span data-t-if="!project.running"><span class="status-dot"></span>Stopped</span>
+                </p>
+                <div class="actions">
+                    <form data-t-if="!project.running" method="POST" action="/_sys/server/start">
+                        <input type="hidden" name="id" value="{project.id}">
+                        <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
+                        <button type="submit" class="btn-primary">Start preview</button>
+                    </form>
+                    <a data-t-if="project.running" href="{project.url}" target="_blank" class="btn-primary">Open preview</a>
+                    <form data-t-if="project.running" method="POST" action="/_sys/server/stop">
+                        <input type="hidden" name="id" value="{project.id}">
+                        <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
+                        <button type="submit" class="btn-secondary">Stop preview</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card" data-t-if="project.missing project.running">
+                <form method="POST" action="/_sys/server/stop">
+                    <input type="hidden" name="id" value="{project.id}">
+                    <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
+                    <button type="submit" class="btn-secondary">Stop preview</button>
                 </form>
             </div>
 
-            <div class="card" data-t-if="project.id">
-                <span class="section-label">Operations</span>
-                <h3>Project Control</h3>
-                <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 1.5rem;">
-                    Manage the server lifecycle and build process for this project.
+            <div class="card">
+                <span class="section-label">Folder</span>
+                <div class="path">{project.path}</div>
+                <div data-t-if="project.desktop !project.missing">
+                    <form method="POST" action="/_sys/studio/projects/show?project={project.id}">
+                        <button type="submit" class="btn-secondary">Show files</button>
+                    </form>
+                    <p data-t-if="project.hasIndex" class="hint">Shows index.html in its folder. To edit the page, open the file there with your usual editor.</p>
+                    <p data-t-if="!project.hasIndex" class="hint">Shows the project folder. To edit a page, open its file there with your usual editor.</p>
+                </div>
+                <form data-t-if="project.free" method="POST" action="/_sys/studio/projects/folder?project={project.id}">
+                    <input data-t-if="!project.desktop" type="text" name="path" aria-label="Folder" placeholder="Full path of the folder" required style="margin-bottom: 0.75rem;">
+                    <button type="submit" class="btn-secondary">Change folder</button>
+                </form>
+                <p data-t-if="project.free" class="hint">Use this when you moved the folder, or to use another one.
+                    <span data-t-if="project.published">The next publish sends the new folder to {project.published}.</span></p>
+                <p data-t-if="project.previewing" class="hint">Stop the preview to change the folder.</p>
+                <p data-t-if="project.publishing" class="hint">Publishing is in progress. You can change the folder when it ends.</p>
+                <p data-t-if="project.exporting" class="hint">An export is in progress. You can change the folder when it ends.</p>
+            </div>
+
+            <div class="card" data-t-if="!project.missing">
+                <span class="section-label">Site</span>
+                <div class="actions">
+                    <a href="data/index.html?project={project.id}" class="btn-secondary">Data</a>
+                    <a href="settings.html?project={project.id}" class="btn-secondary">Settings</a>
+                    <a href="publish.html?project={project.id}" class="btn-secondary">Publish</a>
+                    <a href="export.html?project={project.id}" class="btn-secondary">Export static site</a>
+                </div>
+            </div>
+
+            <div class="card">
+                <span class="section-label">Name and port</span>
+                <form method="POST" action="/_sys/studio/projects/update?project={project.id}">
+                    <div class="form-group">
+                        <label for="name">Name</label>
+                        <input type="text" id="name" name="name" value="{project.name}" required>
+                        <p class="hint">Shown in the list. The name of the folder does not change.</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="port">Port</label>
+                        <input type="number" id="port" name="port" value="{project.port}" min="1" max="65535">
+                        <p class="hint">The number in the preview's address. If you leave it empty, a free one is chosen from 3000.
+                            <span data-t-if="project.running">A new number is used from the next start.</span></p>
+                    </div>
+                    <button type="submit" class="btn-primary">Save</button>
+                </form>
+            </div>
+
+            <div class="card" data-t-if="!project.missing">
+                <span class="section-label">Protection</span>
+                <h3>Refused sends</h3>
+                <p style="font-size: 0.9rem; color: var(--text-muted);">
+                    Sends to public forms that this project's preview server turned away as spam.
                 </p>
-
-                <div class="form-group">
-                    <button class="btn-primary" style="width: 100%; margin-bottom: 1rem;"
-                        onclick="fetch('/_sys/api/open-project', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path:this.dataset.path})}).then(() => alert('Server project switched to: ' + this.dataset.path))"
-                        data-path="{project.path}">
-                        Activate this Project
-                    </button>
-
-                    <a href="data/index.html?project={project.id}" class="btn-secondary"
-                        style="width: 100%; text-align: center; box-sizing: border-box;">
-                        Manage Data Entities &rarr;
-                    </a>
-                    <a href="settings.html?project={project.id}" class="btn-secondary"
-                        style="width: 100%; text-align: center; box-sizing: border-box; margin-top: 0.75rem;">
-                        Settings &rarr;
-                    </a>
-                    <a href="publish.html?project={project.id}" class="btn-secondary"
-                        style="width: 100%; text-align: center; box-sizing: border-box; margin-top: 0.75rem;">
-                        Publish &rarr;
-                    </a>
-                    <a href="export.html?project={project.id}" class="btn-secondary"
-                        style="width: 100%; text-align: center; box-sizing: border-box; margin-top: 0.75rem;">
-                        Export static site &rarr;
-                    </a>
-                </div>
-
-                <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
-
-                <div class="form-group">
-                    <form data-t-if="project.status:ne=running" method="POST" action="/_sys/server/start">
-                        <input type="hidden" name="id" value="{project.id}">
-                        <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
-                        <button type="submit" class="btn-primary" style="width: 100%;">Start Server</button>
-                    </form>
-                    <form data-t-if="project.status=running" method="POST" action="/_sys/server/stop">
-                        <input type="hidden" name="id" value="{project.id}">
-                        <input type="hidden" name="data-t-redirect" value="/project.html?id={project.id}">
-                        <button type="submit" class="btn-secondary" style="width: 100%;">Stop Server</button>
-                    </form>
-                    <div data-t-if="project.status=running" style="margin-top: 1rem; font-size: 0.85rem;">
-                        <div style="color: var(--text-muted);">Port: {project.port} / PID: {project.pid}</div>
-                        <a href="http://localhost:{project.port}/" target="_blank">http://localhost:{project.port}/</a>
-                    </div>
-                </div>
-
-                <div style="margin-top: 2rem; padding-top: 2rem; border-top: 1px solid var(--card-border);">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span style="font-size: 0.85rem; color: var(--text-muted);">Current Status:</span>
-                        <span class="status-dot {project.status}"></span>
+                <p data-t-if="protection.empty">No refused sends recorded yet.</p>
+                <div data-t-if="!protection.empty">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Reason</th><th style="text-align: right;">Today</th><th style="text-align: right;">Total</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr data-t-list="protection.rows">
+                                <td>{protection.rows.label}</td>
+                                <td style="text-align: right;">{protection.rows.today}</td>
+                                <td style="text-align: right;">{protection.rows.total}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>All reasons</strong></td>
+                                <td style="text-align: right;"><strong>{protection.todaySum}</strong></td>
+                                <td style="text-align: right;"><strong>{protection.totalSum}</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div data-t-if="protection.hasNearCap" style="margin-top: 1rem;">
+                        <p style="font-size: 0.9rem; color: #f59e0b;">Close to the record limit:</p>
+                        <ul>
+                            <li data-t-list="protection.nearCap">{protection.nearCap.entity}: {protection.nearCap.count} / {protection.nearCap.cap}</li>
+                        </ul>
                     </div>
                 </div>
             </div>
-        </div>
 
-        <div class="card" data-t-if="project.id" style="margin-top: 2rem;">
-            <span class="section-label">Protection</span>
-            <h3>Refused sends</h3>
-            <p style="font-size: 0.9rem; color: var(--text-muted);">
-                Sends to public forms that this project's preview server turned away as spam.
-            </p>
-            <p data-t-if="protection.empty">No refused sends recorded yet.</p>
-            <div data-t-if="!protection.empty">
-                <table class="data-table">
-                    <thead>
-                        <tr><th>Reason</th><th style="text-align: right;">Today</th><th style="text-align: right;">Total</th></tr>
-                    </thead>
-                    <tbody>
-                        <tr data-t-list="protection.rows">
-                            <td>{protection.rows.label}</td>
-                            <td style="text-align: right;">{protection.rows.today}</td>
-                            <td style="text-align: right;">{protection.rows.total}</td>
-                        </tr>
-                        <tr>
-                            <td><strong>All reasons</strong></td>
-                            <td style="text-align: right;"><strong>{protection.todaySum}</strong></td>
-                            <td style="text-align: right;"><strong>{protection.totalSum}</strong></td>
-                        </tr>
-                    </tbody>
-                </table>
-                <div data-t-if="protection.hasNearCap" style="margin-top: 1rem;">
-                    <p style="font-size: 0.9rem; color: #f59e0b;">Close to the record limit:</p>
-                    <ul>
-                        <li data-t-list="protection.nearCap">{protection.nearCap.entity}: {protection.nearCap.count} / {protection.nearCap.cap}</li>
-                    </ul>
-                </div>
+            <div class="card">
+                <span class="section-label">Remove from list</span>
+                <p class="hint">Takes this project out of the list. The folder and its files are not deleted.</p>
+                <a href="remove.html?project={project.id}" class="btn-secondary">Remove from list</a>
             </div>
         </div>
-
     </div>
 
 </body>

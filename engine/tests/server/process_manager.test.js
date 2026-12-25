@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
+const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_SRC = path.resolve(__dirname, '../../../studio');
@@ -42,9 +44,12 @@ const post = (url, fields) => fetch(base + url, {
 const page = async (p) => (await fetch(base + p)).text();
 
 const records = async () => {
-    // Read records through the SSR-rendered studio page's embedded pre-fetched data
-    const html = await page('/index.html');
-    return JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data.projects;
+    // Studio's own records: the pages get neither the pid nor the stored status (#129)
+    return db.find('projects', {});
+};
+const shown = async (id, origin = base) => {
+    const html = await (await fetch(origin + '/index.html')).text();
+    return JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data.projects.find(r => r.id === id);
 };
 
 const getRecord = async (id) => (await records()).find(r => r.id === id);
@@ -80,9 +85,9 @@ before(async () => {
 
     const startPort = await getFreePort();
     // Both projects ask for the same port to force auto-increment
-    await post('/_sys/data/projects.json', { id: 'a', name: 'Project A', path: projA, port: String(startPort), status: 'stopped' });
-    await post('/_sys/data/projects.json', { id: 'b', name: 'Project B', path: projB, port: String(startPort), status: 'stopped' });
-    await post('/_sys/data/projects.json', { id: 'bad', name: 'Bad', path: path.join(tmpRoot, 'nope'), port: '', status: 'stopped' });
+    await registerProject(server, { id: 'a', name: 'Project A', path: projA, port: String(startPort), status: 'stopped' });
+    await registerProject(server, { id: 'b', name: 'Project B', path: projB, port: String(startPort), status: 'stopped' });
+    await registerProject(server, { id: 'bad', name: 'Bad', path: path.join(tmpRoot, 'nope'), port: '', status: 'stopped' });
 });
 
 after(async () => {
@@ -133,16 +138,17 @@ test('multi-project start/stop via SSR forms', { timeout: TIMEOUT * 3 }, async (
         assert.strictEqual(server.processManager.list().length, 2);
     });
 
-    await t.test('studio pages render running state (Port, PID, link, Stop form)', async () => {
+    await t.test('studio pages render running state (address, Stop form)', async () => {
         const html = await page('/index.html');
         assert.ok(html.includes('action="/_sys/server/stop"'), 'stop form shown for running project');
         assert.ok(html.includes(`http://localhost:${recA.port}/`));
-        assert.ok(html.includes(`PID: ${recA.pid}`));
+        assert.strictEqual((await shown('a')).running, true);
+        assert.strictEqual((await shown('bad')).running, false);
 
         const detail = await page('/project.html?id=a');
         assert.ok(detail.includes('action="/_sys/server/stop"'));
         assert.ok(!detail.includes('action="/_sys/server/start"'));
-        assert.ok(detail.includes(`Port: ${recA.port}`));
+        assert.ok(detail.includes(`Running: http://localhost:${recA.port}/`));
     });
 
     await t.test('starting an already running project redirects back with ?error', async () => {
@@ -177,6 +183,8 @@ test('multi-project start/stop via SSR forms', { timeout: TIMEOUT * 3 }, async (
         const a = await getRecord('a');
         assert.strictEqual(a.status, 'stopped');
         assert.ok(!a.pid);
+        assert.strictEqual((await shown('a')).running, false);
+        assert.strictEqual((await shown('b')).running, true);
 
         let down = false;
         for (let i = 0; i < 40 && !down; i++) { down = !(await portResponds(recA.port)); if (!down) await sleep(250); }
@@ -202,15 +210,10 @@ test('reconcile marks unmanaged running records as stopped', { timeout: TIMEOUT 
         await s2.start();
         await s2.setCurrentProjectPath(studioDir);
         const b2 = `http://localhost:${s2.port}`;
-        await fetch(b2 + '/_sys/data/projects.json', {
-            method: 'POST', redirect: 'manual',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({ id: 'ghost', name: 'Ghost', path: projA, port: String(await getFreePort()), status: 'running', pid: '99999' }).toString()
-        });
+        await registerProject(s2, { id: 'ghost', name: 'Ghost', path: projA, port: String(await getFreePort()), status: 'running', pid: '99999' });
         await s2.setCurrentProjectPath(studioDir); // re-open => reconcile
-        const html = await (await fetch(b2 + '/index.html')).text();
-        const data = JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data;
-        assert.strictEqual(data.projects.find(r => r.id === 'ghost').status, 'stopped');
+        assert.strictEqual((await getRecord('ghost')).status, 'stopped');
+        assert.strictEqual((await shown('ghost', b2)).running, false);
     } finally {
         await s2.stop();
     }
@@ -226,13 +229,9 @@ test('same-id concurrent starts, CSRF, gating, unexpected exit', { timeout: TIME
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
         body: new URLSearchParams(fields).toString()
     });
-    const rec3 = async (id) => {
-        const html = await (await fetch(b3 + '/index.html')).text();
-        const d = JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data;
-        return d.projects.find(r => r.id === id);
-    };
+    const rec3 = getRecord;
     try {
-        await post3('/_sys/data/projects.json', { id: 'c', name: 'C', path: projA, port: String(await getFreePort()), status: 'stopped' });
+        await registerProject(s3, { id: 'c', name: 'C', path: projA, port: String(await getFreePort()), status: 'stopped' });
 
         await t.test('concurrent starts of the same id: only one child', async () => {
             const rs = await Promise.all([

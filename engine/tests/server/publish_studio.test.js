@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const UserError = require('../../server/user-error.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
@@ -126,8 +127,7 @@ const addProject = async (id) => {
     const dir = path.join(tmpRoot, 'proj-' + id);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'index.html'), '<html><body>hi</body></html>');
-    const r = await post('/_sys/data/projects.json', { id, name: 'Proj ' + id, path: dir, port: '0', status: 'stopped' });
-    assert.ok(r.status === 302 || r.status === 303, 'project registered: ' + r.status);
+    await registerProject(server, { id, name: 'Proj ' + id, path: dir, port: '0', status: 'stopped' });
     registered.set(id, dir);
     return dir;
 };

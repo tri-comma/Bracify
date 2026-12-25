@@ -14,6 +14,7 @@ import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3').verbose();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -531,7 +532,7 @@ test('Studio create/update store numbers and booleans like the Data API (parity)
         await server.setCurrentProjectPath(studioDir);
         const base = `http://localhost:${server.port}`;
         const post = (url, fields) => fetch(base + url, { method: 'POST', redirect: 'manual', headers: FORM_H, body: new URLSearchParams(fields).toString() });
-        await post('/_sys/data/projects.json', { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
+        await registerProject(server, { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
         const R = '/_sys/studio/records?project=u&entity=posts';
 
         let r = await post(R, { 'data-t-redirect': '/x.html', title: 'A', views: '7', published: 'on' });

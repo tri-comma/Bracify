@@ -7,6 +7,8 @@ const settings = require('./settings.cjs');
 const auth = require('./auth.cjs');
 const StudioPublish = require('./studio-publish.cjs');
 const StudioExport = require('./studio-export.cjs');
+const folders = require('./studio-folders.cjs');
+const StudioProjects = require('./studio-projects.cjs');
 const { Feeds } = require('./feeds.cjs');
 const uploads = require('./uploads.cjs');
 const Bracify = require('../lib/engine.cjs');
@@ -15,7 +17,7 @@ const Bracify = require('../lib/engine.cjs');
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(entities|records|schema|settings|publish|protection|export|sync|feed)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|sync|feed)\.json(?:\?(.*))?$/;
 
 // Plain-language names of the refusal reasons (#124); the internal keys never reach the screen
 const PROTECTION_LABELS = [
@@ -92,19 +94,17 @@ class StudioData {
     constructor(server) {
         this.server = server;
         this.logger = server.logger;
+        this.projects = new StudioProjects(this); // the project list (#129)
         this.publish = new StudioPublish(this); // SSH publishing (#105); publishImpl may be set by tests
         this.exporter = new StudioExport(this); // static export (#147)
     }
 
     // { id -> project path } via Studio's own 'projects' entity
     async resolveProjectPath(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
-        const records = await db.find('projects', { id });
-        const record = records && records[0];
-        if (!record) throw new UserError(`Project not found: ${id}`);
+        const record = await this.projects.findRecord(id);
         if (!record.path) throw new UserError(`Project has no path: ${id}`);
         const p = path.resolve(record.path);
-        if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) throw new UserError('Project path not found');
+        if (!(await folders.statFolder(p))) throw new UserError('Project path not found');
         return p;
     }
 
@@ -220,6 +220,9 @@ class StudioData {
         const kind = m[1];
         const q = Object.fromEntries(new URLSearchParams(m[2] || ''));
         try {
+            if (kind === 'studio') return { desktop: this.projects.desktop };
+            if (kind === 'projects') return await this.projects.list();
+            if (kind === 'project') return await this.projects.describe(q.project);
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             if (kind === 'publish') return await this.publish.describe(q.project);
             if (kind === 'export') return await this.exporter.describe(q.project);
@@ -417,6 +420,7 @@ class StudioData {
                 fail(e.userSafe ? e.message : 'Internal Server Error');
             }
         });
+        this.projects.register(app);
         this.publish.register(app);
         this.exporter.register(app);
         app.post('/_sys/studio/records', handler('create'));

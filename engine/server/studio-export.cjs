@@ -1,9 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const staticBuild = require('./static-build.cjs');
+const TEXT = require('./studio-text.cjs');
 
 // Studio side of exporting a project as a static site into a folder (Issue #147).
 // Registered by studio-data.cjs, so it exists only on the system server (manageProjects).
@@ -186,16 +186,12 @@ class StudioExport {
         this.running = new Set(); // project ids being exported
     }
 
-    async findRecord(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
-        const record = ((await db.find('projects', { id })) || [])[0];
-        if (!record) throw new UserError(`Project not found: ${id}`);
-        return record;
+    findRecord(id) {
+        return this.studioData.projects.findRecord(id);
     }
 
-    async saveRecord(id, fields) {
-        const rec = await this.findRecord(id);
-        await db.save('projects', id, { ...rec, ...fields, id });
+    saveRecord(id, fields) {
+        return this.studioData.projects.update(id, fields);
     }
 
     // The SSR data source
@@ -342,9 +338,8 @@ class StudioExport {
             const id = (req.query || {}).project;
             try {
                 await this.studioData.resolveProjectPath(id);
-                const choose = this.server.chooseFolderHandler;
-                if (typeof choose !== 'function') throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
-                const picked = await choose();
+                if (!this.studioData.projects.desktop) throw new UserError('Choosing a folder works only in the Studio desktop app. Type the folder\'s path instead.');
+                const picked = await this.studioData.projects.chooseFolder(TEXT.CHOOSE_EXPORT);
                 if (typeof picked === 'string' && picked) await this.saveRecord(id, { exportDir: path.resolve(picked) });
                 res.redirect(303, pageUrl(id));
             } catch (e) {

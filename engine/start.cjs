@@ -44,6 +44,11 @@ const shutdown = () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// A preview ends with the Studio that started it, even one that crashed; a server run by a process manager does not
+if (dev && process.connected) process.on('disconnect', () => {
+    setTimeout(() => process.exit(0), 3000);
+    shutdown();
+});
 
 (async () => {
     try {
