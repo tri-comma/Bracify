@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('./server/node-version.cjs').check(); // before any other module
 const path = require('path');
 const EngineServer = require('./server/index.cjs');
 

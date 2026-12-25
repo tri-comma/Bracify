@@ -4,7 +4,6 @@ import path from 'node:path';
 
 // Dependencies that are never used at run time. The packages behind them stay when something else needs them.
 export const CUT = {
-    'gui': ['socket.io'], // not loaded by gui or engine
     'node_modules/sqlite3': ['node-addon-api', 'prebuild-install', 'tar', 'node-gyp'], // build and install only
     'node_modules/ssh2': ['cpu-features', 'nan'] // an optional native part
 };

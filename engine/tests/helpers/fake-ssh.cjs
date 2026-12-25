@@ -43,7 +43,7 @@ const STUDIO_PUBLIC = `ssh-ed25519 ${STUDIO_PUBLIC_BLOB} bracify-studio`;
 const HEALTHY = {
     OS: 'Linux', ARCH: 'x86_64', LIBC: 'glibc', HOME_WRITABLE: '1',
     CURL: '/usr/bin/curl', WGET: '', TAR: '/usr/bin/tar', CRONTAB: '/usr/bin/crontab',
-    UID: '1000', NODE: 'v22.1.0', PORT80: 'free', PORT443: 'free'
+    UID: '1000', NODE: 'v22.12.0', PORT80: 'free', PORT443: 'free'
 };
 
 const FS_ACTION_WORDS = /\b(mkdir|mv|rm|chmod|tar|npm|curl|wget|nohup|setsid|crontab|tee|touch|cp|ln|sed|install)\b|>/;

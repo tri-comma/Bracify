@@ -11,10 +11,6 @@
   "license": "MIT",
   "dependencies": {
     "@bracify/engine": "file:../engine",
-    "body-parser": "^1.20.2",
-    "express": "^4.19.2",
-    "jsdom": "^20.0.3",
-    "socket.io": "^4.7.5",
     "sqlite3": "^5.1.7"
   },
   "devDependencies": {

@@ -14,5 +14,14 @@
     "test:package": "node --test \"scripts/package/tests/*.test.mjs\"",
     "package": "node scripts/package/build.mjs && node scripts/package/check.mjs && node scripts/package/smoke.mjs",
     "sync:examples": "node -e \"require('fs').copyFileSync('engine/lib/engine.cjs', 'examples/bracify-books/bracify.js')\""
+  },
+  "overrides": {
+    "jsdom": {
+      "parse5": "^8.1.1"
+    },
+    "sqlite3": {
+      "node-gyp": "^13.2.0",
+      "tar": "^8.0.2"
+    }
   }
 }

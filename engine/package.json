@@ -4,18 +4,26 @@
     "description": "Core engine for Bracify framework",
     "type": "module",
     "main": "lib/engine.cjs",
+    "engines": {
+        "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
+    },
     "dependencies": {
-        "body-parser": "^2.2.1",
+        "body-parser": "^2.4.0",
         "busboy": "^1.6.0",
-        "express": "^5.2.1",
+        "express": "^5.3.0",
         "jsdom": "^22.1.0",
         "nodemailer": "^10.6.6",
-        "qs": "^6.14.0",
+        "qs": "^6.17.2",
         "sqlite3": "^5.1.7",
         "ssh2": "^1.17.0"
     },
     "scripts": {
         "test": "node --test tests/**/*.test.js"
     },
-    "private": true
+    "private": true,
+    "overrides": {
+        "jsdom": {
+            "parse5": "^8.1.1"
+        }
+    }
 }
