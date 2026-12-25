@@ -150,7 +150,7 @@ module.exports = {
     // One entity (data/entity.html)
     'entity.inboxCreated': '受信一覧のページを作りました: {?entity}/inbox.html',
     'sync.conflict': 'ファイルとデータが食い違っています。',
-    'sync.conflictAbout': '<code>_sys/data/{?entity}.json</code> が変わり、データのほうにも（フォームなどから）書き込みがありました。どちらかを選ぶまで、プレビューはデータを使い、ここでの編集はデータにだけ保存します。レコードは、ファイルに {sync.fileText}、データに {sync.dataText} あります。',
+    'sync.conflictAbout': '<code>_sys/data/{?entity}.json</code> が変わり、データのほうにも（フォームなどから）書き込みがありました。どちらかを選ぶまで、プレビューはデータを使い、ここでの編集はデータにだけ保存します。レコードは、ファイルに {sync.fileText}、データに {sync.dataText}あります。',
     'sync.useFile': 'ファイルの内容を使う',
     'sync.saveFile': 'ファイルに保存',
     'sync.useFileAbout': '「ファイルの内容を使う」を押すと、データをファイルの内容に置き換えます。{sync.removedText}、{sync.replacedText}。',
@@ -160,7 +160,7 @@ module.exports = {
     'sync.backupAbout': '「ファイルの内容を使う」の直前に、バックアップを作ります（「バックアップ」の画面の「ファイルを使う前」）。',
     'sync.saveFileAbout': '「ファイルに保存」を押すと、ファイルを今のデータで書き換えます。フォームで受け付けたデータもファイルに入ります。ファイルを Git に入れたり公開したりするときは、個人情報が入っていないことを先に確かめてください。',
     'sync.dataChanged': 'データにはファイルに無い変更があります。',
-    'sync.dataChangedAbout': 'データに（フォームなどから）書き込みがあり、その変更は <code>_sys/data/{?entity}.json</code> に入っていません。フォームで受け付けたデータがファイルに入らないよう、ここでの編集はデータにだけ保存します。あとでファイルを変えても、データは置き換わりません。プレビューはデータを使います。レコードは、ファイルに {sync.fileText}、データに {sync.dataText} あります。',
+    'sync.dataChangedAbout': 'データに（フォームなどから）書き込みがあり、その変更は <code>_sys/data/{?entity}.json</code> に入っていません。フォームで受け付けたデータがファイルに入らないよう、ここでの編集はデータにだけ保存します。あとでファイルを変えても、データは置き換わりません。プレビューはデータを使います。レコードは、ファイルに {sync.fileText}、データに {sync.dataText}あります。',
     'sync.chooseOne': 'ファイルとデータをもう一度そろえるには、どちらかを選んでください。',
     'sync.inStep': 'ファイルとデータはそろっています（<code>_sys/data/{?entity}.json</code>）。ここでの編集はファイルにも保存し、ファイルを直すとここにも出ます。フォームから送られたデータは、データにだけ保存します。',
     'entity.transfer': '書き出しと取り込み',

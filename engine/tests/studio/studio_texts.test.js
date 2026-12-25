@@ -54,6 +54,19 @@ test('a Japanese text is Japanese', () => {
     for (const [key, text] of Object.entries(ja)) for (const form of Object.values(forms(text))) assert.ok(!/エンティティ|スキーマ|キャッシュ|スキャフォールド|レンダリング/.test(form), `${key}: ${form}`);
 });
 
+test('there is no space after a Japanese counter', () => {
+    // A value that ends with a counter ("2 件"), in the text or in a {hole} that the server fills with such a text
+    const counted = /[\d}] ?(?:件|個|行|列|段|文字|つ|回|人)[目中]? +[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
+    const filled = (text) => text.replace(/\{[\w.]+Text\}/g, '2 件');
+    const bad = Object.entries(ja).flatMap(([key, text]) => Object.values(forms(text)).filter(form => counted.test(filled(form))).map(form => `${key}: ${form}`));
+    // {backups.items.createdText} is a date
+    assert.deepStrictEqual(bad.filter(b => !b.startsWith('backups.deleteAsk: ')), []);
+    assert.ok(ja['sync.conflictAbout'].endsWith('ファイルに {sync.fileText}、データに {sync.dataText}あります。'));
+    assert.ok(ja['sync.dataChangedAbout'].endsWith('ファイルに {sync.fileText}、データに {sync.dataText}あります。'));
+    // On the screens, a count and a Japanese text side by side: {a.someText} {t.key}
+    for (const file of SCREENS) assert.deepStrictEqual(read(file).match(/\{(?!t\.)[\w.]+Text\}\s+(?:\{t\.|[ぁ-んァ-ヶ一-龥])/g), null, file);
+});
+
 test('every text is used, and every text that is used is there', () => {
     const code = [...CODE, 'engine/server/studio-i18n/index.cjs'].map(read).join('\n'), html = SCREENS.map(read).join('\n');
     const used = new Set([...code.matchAll(/['"`]([a-z][A-Za-z]*(?:\.[A-Za-z][\w-]*)+)['"`]/g)].map(m => m[1]).filter(k => k in en));

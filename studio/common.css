@@ -347,6 +347,19 @@ button.btn-secondary {
     text-underline-offset: 0.2em;
 }
 
+/* Japanese has no spaces, so on a narrow screen a column would shrink to one letter per line. Keep the headings, the buttons and
+   the counts on one line, leave some room for the names and long texts in the first and the last column, and let the card scroll.
+   Not the headings of .records: they are the names of the user's fields, which can be long */
+@media (max-width: 64rem) {
+    :lang(ja) .data-table:not(.records) :is(thead th, .btn-secondary, .count) {
+        white-space: nowrap;
+    }
+
+    :lang(ja) .data-table:not(.records, .mapping) td:is(:first-child, :last-child) {
+        min-width: 6rem;
+    }
+}
+
 /* The records: the column of the buttons comes first, so that it is seen without scrolling, however many fields there are */
 .records td:not(:first-child) {
     min-width: 6rem;

@@ -49,7 +49,7 @@
                         </td>
                         <td>{entities.fieldCount}</td>
                         <td><span data-t-if="!entities.isUnreadable">{entities.count}</span><span data-t-if="entities.isUnreadable" class="message-error">{t.data.unreadable}</span></td>
-                        <td><span data-t-if="!entities.isFeed">{entities.filesText}</span><span data-t-if="entities.isFeed" style="overflow-wrap: anywhere;">{entities.url}</span></td>
+                        <td><span data-t-if="!entities.isFeed" class="count">{entities.filesText}</span><span data-t-if="entities.isFeed" style="overflow-wrap: anywhere;">{entities.url}</span></td>
                         <td>
                             <form data-t-if="!entities.isFeed" method="POST" action="/_sys/studio/scaffold?project={?project}&entity={entities.entity}">
                                 <input type="hidden" name="data-t-redirect"
