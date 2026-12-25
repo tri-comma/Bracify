@@ -12,7 +12,7 @@ Studio の画面だけで、データを「書き出す → 直す → 取り込
 
 ### 2.1 準備
 
-Linux、Node.js 20 以上、確かめる版に切り替えたあとで `npm ci` 済み、Playwright（Chromium）、`curl`、`xvfb-run`（K-05）、LibreOffice（B-12）。コマンドは bash。4710・4711 番のポートが空いていること。プロジェクトも Studio のデータも一時フォルダに作るので、本物の `~/.bracify` には触れない。
+Linux、Node.js（20.19 以上の 20 系、22.12 以上の 22 系、または 24 以上）、確かめる版に切り替えたあとで `npm ci` 済み、Playwright（Chromium）、`curl`、`xvfb-run`（K-05）、LibreOffice（B-12）。コマンドは bash。4710・4711 番のポートが空いていること。プロジェクトも Studio のデータも一時フォルダに作るので、本物の `~/.bracify` には触れない。
 
 ```bash
 export R=/path/to/Bracify                       # 確かめる版の場所（絶対パス）に変える
@@ -194,7 +194,7 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 |---|---|---|---|
 | C-01 | `add` | 追加 2・飛ばす 1。合わせて 5 件。`1` の品名は「りんご」のまま。空の `id` には新しい `id` が付く | 道 |
 | C-02 | `update` | 追加 2・変わる 1。合わせて 5 件。`1` は品名だけが変わり、価格など、列に無い項目は残る。`2`・`3` は変わらない | 道 |
-| C-03 | `replace` | 実行の前に、消える 2 件とその `id`（`2`・`3`）が目立つ形で出る。実行後は 3 件だけ。`1` の、列に無い項目の値（価格など）は消える | 道・画 |
+| C-03 | `replace` | 実行の前に、消える 2 件とその `id`（`2`・`3`）が目立つ形で出る。実行後は 3 件だけ。`1` の、列に無い項目の値（価格など）は消え、確認の画面に「These fields get no values from the file, so their values are removed from every record:」と項目の名前が出る。列があって「Do not import」にした項目も、同じ文に入る | 道・画、自 P「the modes」 |
 | C-04 | `add` と `update` で `t check` と `t import` の件数を比べる | 確認の画面の件数と、結果の件数と、実際の `t rows` が一致する | 道 |
 
 | ID | 手順 | 期待する結果 | 確かめ方 |
@@ -220,7 +220,7 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 | D-02 | 見出しが `産地` の列を足す | 「産地」が新しい項目になる。ブラウザで「Do not import」を選んで「Update the preview」を押すと、取り込まれない |
 | D-03 | 見出しが違う列（`なまえ`）を、ブラウザで `name` に対応させる | 選んだ項目に入る。件数と例が表示し直される |
 | D-04 | 見出しが `パスワード`（`items` には無い項目） | はじめから「Do not import」 |
-| D-05 | 見出しの重なり、空の見出し、見出しより多いセルの行、閉じていない `"` | どれも取り込まずに理由が出る。1 件も変わらない |
+| D-05 | 見出しの重なり、空の見出し、見出しより多いセルの行、閉じていない `"` | どれも取り込まずに理由が出る。1 件も変わらない。同じ問題は 1 件と数える（`name,name` も `name,品名` も、理由は 1 つ。自 P「columns」） |
 | D-06 | `t export items csv > a.csv; t check items a.csv`、D-01 の `l.csv` | 「Date order」が出て、はじめは「Year/Month/Day」 ／ 日付の列が無い表では出ない |
 | D-07 | フォームに無い項目: `printf 'id,title,n\nm1001,改,-5\n,新,8\n' > n.csv; t import many n.csv mode=update; t rows many; t export many csv` | `n` が、文字ではなく数値の `-5`・`8` で入る ／ 書き出しの `-5` に `'` が付かない |
 
@@ -284,7 +284,7 @@ X
 | E-07 | 確認の画面を 2 つのタブで開き、片方で「Replace all records」に変え、もう片方（「Add new records」の件数のまま）で「Import」。片方で「Text encoding」だけを変えたときも | 取り込まずに、表示し直す。理由は事実に合う（データが変わったと言い切らない）。画面に出ていない内容では、けっして実行されない | 画、自 I「in another tab」「a choice」 |
 | E-08 | 30 分を過ぎてから「Import」。`stop; up` のあとの「Import」 | 無効になったことと、選び直す案内が出る | 画、自 I「waiting files」 |
 | E-09 | 取り込みの結果をデータのファイルに書けない | 取り込みは終わり、ファイルに書けなかったことが画面に出る | 自 I「the data file cannot be written」 |
-| E-10 | `rm -rf $D/_sys/backups; touch $D/_sys/backups` のあとで「Import」。同じ状態で「Use the file」と「Restore」 | バックアップを作れない理由が出て、どれも実行しない（終わったら `fresh`） | 道、自 I「no backup, no import」、B「"Use the file"」 |
+| E-10 | `rm -rf $D/_sys/backups; touch $D/_sys/backups` のあとで「Import」。同じ状態で「Use the file」と「Restore」 | バックアップを作れない理由が出て、どれも実行しない。復元の画面に出る理由は 1 つだけで、バックアップが悪いとは言わない。その画面を直接開いたときは「The backup or the data could not be read. Go back and try again.」だけが出る（終わったら `fresh`） | 道、自 I「no backup, no import」、B「"Use the file"」「the folder of the backups is a file」 |
 | E-11 | ディスクの空きが、`_sys/data.db` の大きさの 2 倍より少ない | バックアップを作らず、取り込みもしない。理由が出る | 道（下の手順）、自 B「no space」 |
 | E-12 | 書き出しを、とても遅い速さで受け取る | 最後まで届き、その間も Studio のほかの画面が使える | 道（下の手順） |
 | E-13 | 変更が確定したか分からない失敗（取り込みと復元） | 「何も変わっていない」とは言わない。レコードを確かめることと、前のデータが Backups にあることを案内する。直前のバックアップは消えずに残る | 自 B「an error after the change was committed」「a failure that may have changed the data」 |
@@ -321,23 +321,25 @@ while kill -0 $C 2>/dev/null; do curl -s -o /dev/null -w '%{time_total}\n' "$S/d
 | F-08 | 壊れたバックアップ（`printf x > "$D/_sys/backups/$(ls "$D/_sys/backups" \| tail -1)"`）、途中で切れたもの、別の形のもの | 「Damaged」と出て戻せない。「Delete」はできる。ほかのバックアップは戻せる | 画、自 B「damaged backups」 |
 | F-09 | 一覧に無い名前・パス・リンクを送る | 復元も削除もしない。`_sys/backups` の外のファイルは変わらない | 自 B「names that are not in the list」「the folder is a link」 |
 | F-10 | 復元が途中で失敗する。確認のあとでバックアップが壊れる | 今のデータがそのまま残る | 自 B「a restore that fails」「the backup breaks」 |
-| F-11 | 復元の画面を開いたまま、フォームで 1 件登録して「Restore」 | 戻さずに知らせる。登録した 1 件は残る | 画、自 B「the data changes after」 |
+| F-11 | 復元の画面を開いたまま、フォームで 1 件登録して「Restore」 | 戻さずに「The data may have changed after this screen was shown, so nothing was changed. Check the numbers again.」と知らせる。登録した 1 件は残る | 画、自 B「the data changes after」 |
 | F-12 | 自動のバックアップを増やす | 新しい 20 個と 30 日以内のものは残る。それより古い自動のものだけが消え、自分で作ったものは消えない | 自 B「old automatic backups go」 |
 | F-13 | 「Delete...」を開いて「Delete this backup」 | 自動のものも手で作ったものも消せて、合計が減り、`_sys/backups` からもファイルが無くなる（`ls`）。データは変わらない | 画 |
 | F-14 | 古い版で作ったデータ（配列や `null` の値、`kv_store`）のプロジェクト | バックアップ・置き換え・復元ができ、開き直しても、消えた古いレコードが戻らない | 自 B「older data」「an old version」 |
 | F-15 | 1 件ずつの「Edit」「Delete」、`_sys/data/*.json` の直接の書き換え | 自動のバックアップは増えない | 画 |
 | F-16 | 設定・管理者パスワード・ページを変えてから戻す | どれも変わらない | 画 |
 | F-17 | `_sys/backups/.gitignore` を `*.log` だけに書き換えて、「Create a backup」・取り込み・「Restore」・「Use the file」 | どれもバックアップを作らず、データも変わらない。理由が出る。`.gitignore` は書き換えられない。このファイルを消してもう一度行うと、できて、ファイルも作り直される | 画、自 B「the .gitignore」 |
-| F-18 | **全体が壊れた**、使えるバックアップがある。下の `prep`・`whole` のあと、`_sys` と `_sys/backups` の `sha256sum` を記録して、Data・種類・Backups・復元の画面を開き、書き出し・取り込み・作成・復元・バックアップの削除を画面と直接の要求（`deny`）で試す | どの画面にも「The data file of this project is damaged.」と、バックアップを消さないこと、戻す手順が出る。「データが無い」とも「バックアップが壊れている」とも言わない。どの操作も断り、理由も同じ原因を言う。`data.db` もバックアップも変わらない（`sha256sum`） | 画・道、自 T「whole:」 |
-| F-19 | F-18 の画面の案内（と仕様の手順 1〜4）だけを読んで、そのとおりに操作する。Studio を終えるのは `stop`、開くのは `start` | すべての種類が、バックアップを作ったときの内容に戻る（`cmp`）。バックアップのあとに増えた分は、読める種類が無いので戻らない。`data.db` を移したあとの Data の画面に、プレビューを始める前に Backups から戻す案内が出て、書いてあることが画面と合う（データのファイルから戻ったレコードが一覧にあるのに、1 件も無いとは言わない） | 画・道、自 T「the sentence after the file」 |
+| F-18 | **全体が壊れた**、使えるバックアップがある。下の `prep`・`whole` のあと、`_sys` と `_sys/backups` の `sha256sum` を記録して、Data・種類・Backups・復元の画面を開き、書き出し・取り込み・作成・復元・バックアップの削除を画面と直接の要求（`deny`）で試す | どの画面にも「The data file of this project is damaged.」と、バックアップを消さないこと、戻す手順（仕様の手順 1〜4 と同じ内容）が出る。手順 3 に、データのファイルがある種類のほかは、まだレコードが出ないことと、データのファイルは変わらず、あとで「Use the file」を選べることがある。「データが無い」とも「バックアップが壊れている」とも言わない。どの操作も断り、理由も同じ原因を言う。`data.db` もバックアップも変わらない（`sha256sum`） | 画・道、自 T「whole:」 |
+| F-19 | F-18 の画面の案内（と仕様の手順 1〜4）だけを読んで、そのとおりに操作する。Studio を終えるのは `stop`、開くのは `start` | すべての種類が、バックアップを作ったときの内容に戻る（`cmp`）。バックアップのあとに増えた分は、読める種類が無いので戻らない。`data.db` を移したあとの Data の画面には案内が出ず、手順 3 のとおり、データのファイルがある種類（`items` など）はファイルの内容、`contacts` は 0 件 | 画・道、自 T「the steps of the screen」 |
 | F-20 | **一部だけ壊れた**: `prep`・`part` のあと、Data の画面と各種類の画面、`deny`。`many` のほかは `t export <種類> json \| cmp - <種類>.json`（`contacts` だけは 1 件多い） | F-18 と同じ案内。`many` は読めないと出て、0 件とは言わない。ほかの種類は一覧・検索・「Export JSON」が使えて、全件を書き出せる。取り込み・作成・復元と、レコードの追加・「Edit」・「Delete」はできない。壊れる前から開いていた画面で押しても断られ、`t rows items` は変わらない | 画・道、自 T「page:」「one damaged page」「damage that no reading meets」 |
 | F-21 | F-20 のあと、案内の手順 1〜4 を行う | `many` はバックアップの内容に、`contacts` はバックアップのあとの 1 件（あとの人）も含めて戻る。`members` のパスワードも、バックアップのとおり残る | 画・道、自 T「the steps of the screen」 |
 | F-22 | **使えるバックアップが無い**: `prep; stop; cp -r $D copy; rm -r $D/_sys/backups; whole` で画面を見る。`part` と、バックアップが「Damaged」か「Before a restore」のものだけのときも。最後に、仕様の手順で `data.db` を移し、`copy/_sys/data.db*` を `_sys` に入れて `start` | 使えるバックアップが無いことと、ファイルを動かしたり消したりしないこと、読める種類の書き出し、フォルダのコピーを探すことが出る。`data.db` を移す手順は出ない。コピーを入れると、すべての値が戻る | 画・道、自 T「a damaged file without a backup」（案内まで） |
 | F-23 | **開けない（壊れていない）**: `prep; stop; mv $D/_sys/data.db keep.db; mkdir $D/_sys/data.db; start`。確かめたら `stop; rmdir $D/_sys/data.db; mv keep.db $D/_sys/data.db; start` | 「The data of this project cannot be opened right now.」と、`_sys` のファイルを動かさないこと。壊れたとは言わず、移す手順も「データが無い」も出ない。操作は断る。元に戻すと、すべての値がそのまま | 画・道、自 T「folder:」（元に戻すのは道） |
 | F-24 | F-19 のあと、仕様の「元に戻したいときは」のとおりに戻す | 手順 2 で移したファイルが、元の名前と中身で戻り、F-18 の案内がまた出る | 道 |
-| F-25 | 何も壊れていないとき: `fresh` の直後、レコードもバックアップも無い新しいプロジェクト、壊れたバックアップだけがあるプロジェクト（`mkdir -p $D/_sys/backups; echo x > $D/_sys/backups/20260101-000000000-manual-0000.db`）。新しいプロジェクトは `stop; mv $D away; mkdir $D; echo "<p>x</p>" > $D/index.html; start`（終わったら `stop; rm -r $D; mv away $D; start`） | どの案内も出ない。新しいプロジェクトでは、今までどおり、まだデータが無いと出る | 画、自 T「a damaged backup says nothing」「other failures do not say」「the sentence after the file」 |
+| F-25 | 何も壊れていないとき: `fresh` の直後、レコードもバックアップも無い新しいプロジェクト、壊れたバックアップだけがあるプロジェクト（`mkdir -p $D/_sys/backups; echo x > $D/_sys/backups/20260101-000000000-manual-0000.db`）。新しいプロジェクトは `stop; mv $D away; mkdir $D; echo "<p>x</p>" > $D/index.html; start`（終わったら `stop; rm -r $D; mv away $D; start`）。`contacts` が 0 件のまま、`items` に取り込んだあと・「Create a backup」のあと。`contacts` に 1 件登録して「Create a backup」、その 1 件を「Delete」したあと | Data の画面に、壊れたという案内も、復元を勧める文も出ない。新しいプロジェクトでは、今までどおり、まだデータが無いと出る | 画、自 T「a damaged backup says nothing」「other failures do not say」「the data file is not damaged: no message, whether or not there are records or backups」 |
 | F-26 | 「Delete...」を開くだけ、開いてから閉じる、「Delete this backup」。キーボードだけでも、JavaScript を切っても | 開いただけでは消えない。どの日時のものか、戻せないことが出る。ボタンを押したときだけ、その 1 つが消える | 画 |
 | F-27 | 続けて 2 つバックアップを作る | 一覧と復元の画面の日時が秒まで出て、見分けられる | 画、自 B「two backups of the same minute」 |
+| F-28 | 手でバックアップを作り、`items` を 1 件直してから、復元の画面と、`items` の取り込みの確認の画面を開いておく。`stop; up` のあと、開いたままの画面で「Restore」と「Import」 | どちらも断り、1 件も変わらず、バックアップも増えない。復元は F-11 の文が出て、そのまま、もう一度「Restore」を押すと戻せる。取り込みは、ファイルを選び直す案内が出る | 画、自 B「the fingerprints of the screens」 |
+| F-29 | **データのファイルのほうが新しい**: `prep` のあと、下の手順で `items.json` に 1 件足し、`whole`。案内の手順 2・3 を行い、`items` の画面で「Use the file」 | 復元のあと、`items` はバックアップの 3 件で、`items.json` は 4 件のまま変わらない（`sha256sum`）。「Use the file」のあとは 4 件になる | 画・道（`t rows items`） |
 
 ```bash
 # F-18〜F-23
@@ -354,6 +356,7 @@ deny() {                                        # 直接の要求。どの行に
     curl -s -o /dev/null -w '%{redirect_url}\n' -d "backup=$B&entity=items&expect=x&format=csv" "$S/_sys/studio/$r" | sed 's/.*error=//;s/%20/ /g'; done
   for r in "records?project=t&entity=items" "records/update?project=t&entity=items&id=1" "records/delete?project=t&entity=items&id=1"; do
     curl -s -o /dev/null -w '%{redirect_url}\n' -d 'name=z' -d 'data-t-redirect=/data/entity.html' "$S/_sys/studio/$r" | sed 's/.*error=//;s/%20/ /g'; done; }
+# F-29: node -e 'const f=process.env.D+"/_sys/data/items.json",a=JSON.parse(fs.readFileSync(f));a.push({id:"4",name:"もも",price:300});fs.writeFileSync(f,JSON.stringify(a))'; curl -s -o /dev/null $V/index.html; t rows items | wc -l（4 になってから whole）
 # 戻ったかを比べる: for e in items members many odd site contacts; do t rows $e | cmp - $e.rows; done（F-21・F-22・F-23 の contacts は after.rows と）
 ```
 
@@ -434,6 +437,7 @@ for n in 200 201; do node -p 'JSON.stringify([Object.fromEntries(Array.from({len
 | I-11 | 写真のあるレコードのバックアップを作り、Data 画面の「Delete」で消してから「Restore...」 | 「Delete」のあと、`_sys/uploads` からファイルが無くなり、復元の画面に、見つからないファイルの数が出る。戻すと、レコードは戻り、写真は戻らない | 画、自 B「uploaded files that are gone」 |
 | I-12 | 外部のデータベースにつないだ種類 | 書き出しだけができる。取り込みの欄は無く、理由が出る。要求を直接送っても取り込まない | 自 I「external database」 |
 | I-13 | 外部につないだ種類があるときのバックアップと復元 | 入らない。外部のデータと、接続の設定は変わらない | 自 B「external database」 |
+| I-14 | 今はフォームから送れない形の、保存済みの値（入れ子が 150 段、長さ 1,000,001 の一覧、`{"toString":"x"}`）を持つレコード | 一覧の画面が開き、CSV でも JSON でも書き出せる。ほかの行を取り込んでも（`add`・`update`）変わらない。置き換えたあとに復元すると、保存されていた文字のまま戻る | 自 I「stored values that no form can send now」 |
 
 ## 12. J: 検索・並び替え・ページ送り
 
@@ -493,7 +497,7 @@ exports.shown = async ({ app, window, js, go, sleep, say }) => {
 
 | ID | 手順 | 期待する結果 | 確かめ方 |
 |---|---|---|---|
-| L-01 | 下の「すべての自動テスト」 | `fail 0`・`cancelled 0`。スキップは、理由の出る、環境によるものだけ | 自 |
+| L-01 | 下の「すべての自動テスト」 | 失敗と取り消しは 0。スキップは環境によるもの（Windows 専用の 1 件、IPv6 の 2 件）だけで、この変更で増えていない | 自 |
 | L-02 | `git -C $R diff --stat origin/main...HEAD -- '*/tests/*'` で、変わった既存のテストを読む | 変わった理由が、仕様の変更で説明できる。消した確認、緩めた確認が無い | 目 |
 | L-03 | Data 画面の、レコードの作成・「Edit」・「Delete」、「Scaffold」と「Create inbox page」 | 今までと同じ。必須・型の検証も、ファイルへの書き込みも同じ | 画 |
 | L-04 | 「Use the file」と「Save to the file」。画面を出したあとでデータを変えてから「Use the file」 | 今までと同じ結果で、前にバックアップが増える。データが変わっていたら、何も変えずに表示し直す | 画、自 B「"Use the file"」 |
@@ -501,6 +505,7 @@ exports.shown = async ({ app, window, js, go, sleep, say }) => {
 | L-06 | プレビューと公開用サーバーのフォーム送信・検索・一覧、`examples/bracify-books` | 今までと同じ | 自（L-01）、画 |
 | L-07 | `origin/main` の版で作った `_sys/data.db` のプロジェクトを、この版で開く。そのあと `origin/main` の版で開く | どちらでも、データも接続の設定も同じ | 道（`t rows`） |
 | L-08 | 新しい設定と環境変数（`git diff origin/main...HEAD` で `process.env` を探す） | 増えていない | 目 |
+| L-09 | main の「項目名の番号と入れ子」の決まりとの組み合わせ: `curl -d 'name=番号&tags.0=a&tags.1=b&g.01=x&g.1e3=y' $V/_sys/data/contacts.json` のあと、`for f in csv json; do t export contacts $f > c.$f; t check contacts c.$f mode=update; done` | `tags` は一覧、`g` の `01`・`1e3` は名前として保存される（`t rows contacts`）。CSV も JSON も、取り込み直すと「変わらない」 | 道 |
 
 ```bash
 export H=$W/home; mkdir -p "$H"                 # ほかの節と並べない（時間を測るテストがある）
@@ -551,9 +556,25 @@ grep -hE '(tests|pass|fail|cancelled|skipped) [0-9]+$' "$W/npm.log" "$W/top.log"
 | 値の変換 | B-04, D-07〜D-26 |
 | 取り込めるファイルの大きさ | H-07〜H-11 |
 | 1 件だけのデータ ／ データのファイルがあるとき | I-01〜I-03 ／ I-04〜I-08, G-08 |
-| バックアップを作る ／ 復元する | F-01, F-02, F-12, F-13, F-15, E-10, E-11, E-13 ／ A-07〜A-09, F-03〜F-11, F-14, I-06, I-07 |
+| バックアップを作る ／ 復元する | F-01, F-02, F-12, F-13, F-15, E-10, E-11, E-13 ／ A-07〜A-09, F-03〜F-11, F-14, F-28, I-06, I-07, I-14 |
 | バックアップに入らないもの ／ 置き場所と取り扱い | F-16, I-10, I-11, I-13 ／ F-08, F-13, F-17, F-26, F-27, G-09〜G-13 |
-| データのファイルが開けないとき | F-18〜F-25 |
+| データのファイルが開けないとき | F-18〜F-25, F-29 |
 | レコードを探す | J, G-07, G-15, G-16, G-18 |
 | 外部のデータベース ／ 公開したサイトのデータ | I-12, I-13 ／ H-06, N-10 |
 | `security.md`・`studio.md` の変更 | B-11, H-01〜H-06, G-06, G-14 |
+
+## 18. 最終 QA の範囲
+
+3 周目で変えた所、main の取り込みで影響する所、データを失わないことに関わる所の 46 項目だけを行う。前の周（`a8def76`）で合格し、そのあとコードが変わっていない項目は、やり直さない。すべての自動テスト（L-01）は、main を取り込んだあとに 1 回だけ動かす。
+
+| 確かめること | 項目 |
+|---|---|
+| 取り込みは全件か 0 件か、確認の画面、途中の失敗とプログラムの停止 | E-01〜E-08, E-13, C-03, D-05 |
+| 自動のバックアップを作れないときは中止する | E-10, E-11, F-17 |
+| 復元に失敗したら元のまま、古い画面、一覧に無いバックアップ | F-09, F-10, F-11, F-28 |
+| パスワードを出さない・失わない | G-01, G-02, G-03, G-09, G-15 |
+| CSV の往復 | B-01, B-04 |
+| `data.db` が壊れた・開けないとき、壊れていないとき | F-18〜F-23, F-25, F-29 |
+| main の取り込みの影響（ページの表示、項目名の決まり、依存の更新） | H-01, I-14, K-05, L-09 |
+| 今までの機能（L 節の残り） | L-01〜L-08 |
+| 変えた文書の日本語と英語 | M-01 |
