@@ -27,7 +27,6 @@
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
         <p data-t-if="_sys.query.scaffolded" style="color: #22c55e;">Scaffold created for {?scaffolded}.</p>
         <div class="stack" data-t-include="_parts/data-file.html"></div>
-        <p data-t-if="datafile.isEmptied" class="message-warning">The data that has no file of its own in _sys/data has no records (for example, what was sent with a form). If you moved a damaged data file away, go to <a href="/data/backups.html?project={?project}" style="text-decoration: underline;">Backups</a> before you start the preview, and restore the newest backup from before the problem.</p>
 
         <div class="card" data-t-if="!datafile.cannotOpen">
             <table class="data-table">

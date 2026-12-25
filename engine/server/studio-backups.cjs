@@ -18,7 +18,7 @@ const VERSION = '1';
 // Backups made automatically: the newest ones, and those of the last days, stay
 const KEEP = { newest: 20, days: 30 };
 const BUSY = 'The data is being used by another program, so nothing was changed. Try again.';
-const STALE = 'The data changed after this screen was shown, so nothing was changed. Check the numbers again.';
+const STALE = 'The data may have changed after this screen was shown, so nothing was changed. Check the numbers again.';
 const UNSURE = 'Something went wrong, and it is not known whether the data was changed. Look at the records before you try again. The data as it was before is under Backups.';
 const NO_BACKUP = 'Nothing was changed, because the backup could not be made';
 
@@ -302,7 +302,7 @@ class StudioBackups {
         if (out.missingFiles) out.missingFilesText = `${counted(out.missingFiles, 'uploaded file')} that the records of this backup name ${out.missingFiles === 1 ? 'is' : 'are'} not in _sys/uploads any more. A restore does not bring ${out.missingFiles === 1 ? 'it' : 'them'} back.`;
         out.canRestore = out.rows.some(r => r.canChoose);
         out.isSame = !out.canRestore;
-        out.expect = crypto.createHash('sha256').update(JSON.stringify([await sha256Of(backup.file), Array.from(now.values())])).digest('hex');
+        out.expect = this.studio.seal([await sha256Of(backup.file), Array.from(now.values())]);
         return out;
     }
 

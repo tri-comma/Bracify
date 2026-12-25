@@ -36,6 +36,7 @@ async function entityOf(inputs, records = []) {
     };
     return { info, csv, plan };
 }
+const LOST = /^These fields get no values from the file, so their values are removed from every record: price$/m;
 const INPUTS = '<label>商品名 <input name="title" required maxlength="10"></label><input type="number" name="price" min="0"><input type="date" name="day"><input type="time" name="at"><input type="datetime-local" name="when"><input type="checkbox" name="ok"><select name="tags" multiple><option>red</option><option>blue</option></select><input name="meta.isbn"><textarea name="body"></textarea>';
 const one = async (cell, name, options, before) => {
     const e = await entityOf(INPUTS, before ? [{ id: '1', title: 'A', ...before }] : []);
@@ -124,7 +125,9 @@ test('the modes: add, update, replace; ids and times', async () => {
     assert.deepStrictEqual(update.changes, [{ id: '1', fields: [{ name: 'title', before: 'A', after: 'X' }] }]);
     const replace = await e.plan('id,title\n2,B\n1,A', { mode: 'replace' });
     assert.deepStrictEqual(replace.records.map(r => [r.id, r.price]), [['2', undefined], ['1', undefined]], 'the order of the file; the column that is not in it goes');
-    assert.match(replace.warnings.join(), /Not in the file, so their values are removed from every record: price/);
+    assert.match(replace.warnings.join('\n'), LOST);
+    assert.match((await e.plan('id,title,price\n2,B,3\n1,A,4', { mode: 'replace', mapping: [undefined, undefined, 'skip'] })).warnings.join('\n'), LOST);
+    assert.match((await e.plan('[{"id":"2","title":"B"},{"id":"1","title":"A"}]', { mode: 'replace' })).warnings.join('\n'), LOST);
     assert.deepStrictEqual([(await e.plan('id,title,price\n2,B,2', { mode: 'replace' })).removedIds], [['1']]);
     for (const text of ['title\nA', 'id,title\n,A']) assert.match((await e.plan(text, { mode: 'update' })).errors[0], /has no id/, text);
     for (const [id, message] of [['1', /same as in row 2/], [' 5', /space/], ['a{x}', /\{ and \}/], ['x'.repeat(201), /longer than 200/], ['1E+15', /cannot be read/], ['a\u0001', /character/], ['__default__', /one record/]]) assert.match((await e.plan(csvLine(['id', 'title']) + csvLine(['1', 'Z']) + csvLine([id, 'Y']), { mode: 'update' })).errors[0] || '', message, id);
@@ -150,8 +153,9 @@ test('columns: names, labels, choices, and what cannot be used', async () => {
     assert.match((await e.plan('[{"title":"A","暗証番号":"1"}]')).warnings.join('\n'), HIDDEN);
     assert.deepStrictEqual(await names('title,ﾊﾟｽﾜｰﾄﾞ,ログインPW,passenger'), ['title', null, null, 'passenger']);
     for (const bad of ['__proto__', 'constructor', 'a.__proto__.b', 'prototype', '_secret', 'a..b', 'x'.repeat(201)]) assert.deepStrictEqual(await names(`title,${bad}`, [undefined, 'new']), ['title', null], bad);
-    assert.match((await go('title,title')).errors.join(), /in the file twice/);
-    assert.match((await go('title,商品名')).errors.join(), /both go to "title"/);
+    const twice = await go('title,title'), same = await go('title,商品名');
+    assert.deepStrictEqual([twice.errors, twice.errorCount, twice.canImport], [['The column "title" is in the file twice.'], 1, false]);
+    assert.deepStrictEqual([same.errors, same.errorCount, same.canImport], [['The columns "title" and "商品名" both go to "title". Choose "Do not import" for one of them.'], 1, false]);
     assert.match((await go('title,meta,meta.isbn')).errors.join(), /one is a part of the other/);
     assert.match((await e.plan('title,\nA,x')).errors.join(), /Column 2 has no name/);
     assert.match((await e.plan('[{"title":"A","__proto__":{"x":1}}]')).errors.join(), /"__proto__", which cannot be used/);
@@ -306,7 +310,7 @@ test('with errors in the file, nothing is said about what "Replace all records" 
     assert.deepStrictEqual([bad.errorCount, bad.counts.removed, bad.removedIds, bad.warnings, bad.canImport], [1, 0, [], [], false]);
     const good = await e.plan('id,title\ngone0,B\ngone1,B\nnew,C', { mode: 'replace' });
     assert.deepStrictEqual([good.counts.removed, good.removedIds], [3, ['gone2', 'gone3', 'gone4']]);
-    assert.match(good.warnings.join('\n'), /The passwords of 3 records that are not in the file are removed with them\.\n3 uploaded files of the removed records stay .*\nNot in the file, so their values are removed from every record: price$/m);
+    assert.match(good.warnings.join('\n'), /The passwords of 3 records that are not in the file are removed with them\.\n3 uploaded files of the removed records stay .*\nThese fields get no values from the file, so their values are removed from every record: price$/m);
 });
 
 test('new fields whose names no input can have: the Data screen shows them only, and that is said', async () => {

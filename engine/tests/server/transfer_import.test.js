@@ -524,6 +524,31 @@ test('values with < > and { } are shown as they are', async () => {
 });
 const csv = (rows) => rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
 
+test('stored values that no form can send now: shown, exported, kept by an import, and restored as they were', async () => {
+    const deep = '{"a":'.repeat(150) + '1' + '}'.repeat(150), long = `[${'0,'.repeat(1000000)}0]`;
+    for (const [what, raw] of [['deep', `{"title":"A","v":${deep}}`], ['long', `{"title":"A","v":${long}}`], ['no text', '{"title":"A","v":{"toString":"x"}}']]) {
+        const p = await s.project(PAGE, { items: [{ id: '1', raw }, { id: '2', title: 'B' }] });
+        const stored = async () => (await p.raw('items')).find(([id]) => id === '1')[1] === raw;
+        const page = await s.page(`/data/entity.html?project=${p.id}&entity=items`);
+        assert.match(page, /1–2 of 2/, what);
+        for (const format of ['csv', 'json']) {
+            const file = await p.exportFile('items', format);
+            assert.strictEqual(file.status, 200, `${what} ${format}`);
+            if (format === 'json') assert.ok(JSON.stringify(JSON.parse(file.bytes).find(r => r.id === '1').v) === JSON.stringify(JSON.parse(raw).v), what);
+        }
+        for (const [mode, content] of [['add', 'title\nC'], ['update', 'id,title\n2,D']]) {
+            assert.strictEqual((await p.importFile('items', content, { mode })).after.isDone, true, `${what} ${mode}`);
+            assert.ok(await stored(), `${what} ${mode}`);
+        }
+        const before = await p.raw('items');
+        assert.strictEqual((await p.importFile('items', 'id,title\n1,Z', { mode: 'replace' })).after.isDone, true, what);
+        assert.ok(!(await stored()), what);
+        const { items } = await p.source('backups');
+        assert.strictEqual((await p.restore(items[0].name)).done, 'restored', what);
+        assert.ok(JSON.stringify(await p.raw('items')) === JSON.stringify(before), what);
+    }
+});
+
 test('data in an external database can only be exported', async () => {
     const other = tempDir('bracify-external-');
     const p = await s.project({ ...PAGE, '_sys/settings.json': {} }, ITEMS);

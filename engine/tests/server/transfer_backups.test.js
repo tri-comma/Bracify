@@ -10,6 +10,8 @@ const { removeTempDirs, tempDir } = require('../helpers/studio.cjs');
 const SQLiteAdapter = require('../../server/db/drivers/sqlite.cjs');
 const { StudioBackups } = require('../../server/studio-backups.cjs');
 const sqlite3 = require('sqlite3');
+const crypto = require('crypto');
+const { JSDOM } = require('jsdom');
 
 // Backups of the data (#131): made, listed, restored. docs/ja/data-transfer.md
 
@@ -217,7 +219,7 @@ test('a restore that fails, or data that changed, leaves the data as it is', asy
     const back = swap(t, StudioBackups.prototype, 'create', async function (real, ...args) { const n = await real.apply(this, args); await p.put('news', [{ id: 'late' }]); return n; });
     const r = await p.restore(name);
     back();
-    assert.match(r.error, /^The data changed after this screen was shown/);
+    assert.match(r.error, /^The data may have changed after this screen was shown, so nothing was changed\. Check the numbers again\.$/);
     assert.strictEqual((await p.all('news')).length, 2);
     assert.deepStrictEqual(await p.raw('items'), before);
     fs.renameSync(folder(p), folder(p) + '-x');
@@ -238,8 +240,52 @@ test('the data changes after the restore screen is shown: nothing is restored', 
     await p.put('items', [{ id: '9', title: 'sent by a visitor' }]);
     const before = await p.raw('items'), backups = p.backups();
     const r = await s.post(p.url('backups/restore'), { backup: name, expect, entity: 'items' });
-    assert.match(r.error, /^The data changed after this screen was shown/);
+    assert.match(r.error, /^The data may have changed after this screen was shown, so nothing was changed\. Check the numbers again\.$/);
     assert.deepStrictEqual([await p.raw('items'), p.backups()], [before, backups]);
+});
+
+test('the fingerprints of the screens: the same while Studio runs, another value after a new start', async () => {
+    const p = await s.project(PAGE, ITEMS);
+    const { name } = await p.backup();
+    await p.put('items', [{ id: '1', title: 'now' }]);
+    const c = await p.check('items', 'title\nC');
+    const both = async () => [(await p.source('restore', `&backup=${name}`)).expect, (await c.screen()).expect];
+    const old = await both(), before = await p.raw('items');
+    assert.deepStrictEqual(await both(), old);
+    // The key is the only thing that a new start changes here
+    const data = s.server.studioData, key = data.sealKey;
+    assert.ok(!key.equals(new data.constructor(s.server).sealKey));
+    data.sealKey = new data.constructor(s.server).sealKey;
+    const now = await both();
+    assert.ok(now.every((v, i) => /^[0-9a-f]{64}$/.test(v) && v !== old[i]));
+    const post = (expect) => s.post(p.url('backups/restore'), { backup: name, expect, entity: 'items' });
+    assert.match((await post(old[0])).error, /^The data may have changed/);
+    await c.run(old[1]);
+    assert.ok(!(await c.screen()).isDone);
+    assert.deepStrictEqual([await p.raw('items'), p.backups()], [before, [name]]);
+    // Made with the value that changes at each start
+    const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
+    const shown = JSON.stringify([sha(fs.readFileSync(path.join(folder(p), name))), await p.own(m => m.fingerprints())]);
+    assert.ok(![old[0], now[0]].includes(sha(shown)));
+    assert.strictEqual(now[0], crypto.createHmac('sha256', data.sealKey).update(shown).digest('hex'));
+    await c.run(now[1]);
+    assert.strictEqual((await c.screen()).isDone, true);
+    assert.strictEqual((await post((await both())[0])).error, null);
+});
+
+test('the folder of the backups is a file: one reason on the restore screen, which does not blame the backup', async () => {
+    const p = await s.project(PAGE, ITEMS);
+    const { name } = await p.backup();
+    await p.put('items', [{ id: '1', title: 'now' }]);
+    const { expect } = await p.source('restore', `&backup=${name}`);
+    fs.renameSync(folder(p), folder(p) + '-x');
+    fs.writeFileSync(folder(p), 'x');
+    const address = `/data/restore.html?project=${p.id}&backup=${name}`;
+    const errors = async (url) => Array.from(new JSDOM(await s.page(url)).window.document.querySelectorAll('.message-error, .message-warning'), e => e.textContent.trim());
+    assert.deepStrictEqual(await errors(address), ['The backup or the data could not be read. Go back and try again.']);
+    const { error } = await s.post(p.url('backups/restore'), { backup: name, expect, entity: 'items', 'data-t-redirect': address });
+    assert.ok(error);
+    assert.deepStrictEqual(await errors(`${address}&error=${encodeURIComponent(error)}`), [error]);
 });
 
 test('a backup holds neither the data of an external database nor names that cannot be used', async () => {

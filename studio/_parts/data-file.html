@@ -16,7 +16,7 @@
     <ol>
         <li>If a kind of data still shows its records, save it with "Export JSON".</li>
         <li>Quit Studio. In the <code>_sys</code> folder of the project, move the file <code>data.db</code>, and every file whose name starts with <code>data.db-</code>, to another folder. Do not delete them. Do not move the folder called <code>data</code>.</li>
-        <li>Open Studio again. Before you start the preview, go to "Backups", press "Restore..." at the newest backup from before the problem, check every kind of data, and press "Restore".</li>
+        <li>Open Studio again. No records are shown yet, except those of data files (<code>_sys/data/*.json</code>). Before you start the preview, go to "Backups", press "Restore..." at the newest backup from before the problem, check every kind of data, and press "Restore". The data files do not change; if one was newer than the backup, press "Use the file" on the screen of that data afterwards.</li>
         <li>Import the files of step 1 with "Update records with the same id" to get back what was added after the backup.</li>
     </ol>
 </div>

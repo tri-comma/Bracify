@@ -172,7 +172,7 @@ test('other failures do not say that the file is damaged, and "No entities found
     assert.strictEqual(await state(p), '');
     const page = async () => text((await screens(p, 'x')).index.body);
     assert.match(await page(), /No entities found\./);
-    assert.doesNotMatch(await page(), /Data file|has no records/);
+    assert.doesNotMatch(await page(), /Data file|damaged|[Rr]estore/);
     const SQLiteAdapter = require('../../server/db/drivers/sqlite.cjs');
     const real = SQLiteAdapter.prototype.init;
     t.after(() => { SQLiteAdapter.prototype.init = real; });
@@ -191,6 +191,8 @@ test('the steps of the screen, done as they are written: every record comes back
     await p.put('contacts', contacts(5, 3).map(({ pw, ...r }) => r));
     const truth = { many: plain(await p.all('many')), contacts: plain(await p.all('contacts')) };
     DAMAGE.page(p);
+    const steps = Array.from((await screens(p, name)).index.querySelectorAll('ol li'), text);
+    assert.strictEqual(steps[2], 'Open Studio again. No records are shown yet, except those of data files (_sys/data/*.json). Before you start the preview, go to "Backups", press "Restore..." at the newest backup from before the problem, check every kind of data, and press "Restore". The data files do not change; if one was newer than the backup, press "Use the file" on the screen of that data afterwards.');
     // 1
     const saved = (await p.exportFile('contacts', 'json')).bytes;
     // 2
@@ -198,9 +200,9 @@ test('the steps of the screen, done as they are written: every record comes back
     fs.mkdirSync(away);
     for (const f of fs.readdirSync(path.join(p.dir, '_sys'))) if (f === 'data.db' || f.startsWith('data.db-')) fs.renameSync(path.join(p.dir, '_sys', f), path.join(away, f));
     // 3
-    assert.strictEqual(await state(p), 'hasBackup,isEmptied');
+    assert.strictEqual(await state(p), '');
     const { index, backups } = await screens(p, name);
-    assert.match(text(index.body), /The data that has no file of its own in _sys\/data has no records \(for example, what was sent with a form\)\. If you moved a damaged data file away, go to Backups before you start the preview, and restore the newest backup from before the problem\./);
+    assert.deepStrictEqual(Array.from(index.querySelectorAll('tbody tr'), r => [text(r.cells[0]), text(r.cells[2])]).sort(), [['contacts', '0'], ['many', '0'], ['news', '1']]);
     assert.ok(buttons(backups).includes('Restore...'));
     const r = await p.restore(name, ['contacts', 'many', 'news']);
     assert.strictEqual(r.done, 'restored');
@@ -211,17 +213,25 @@ test('the steps of the screen, done as they are written: every record comes back
     assert.deepStrictEqual({ many: plain(await p.all('many')), contacts: plain(await p.all('contacts')) }, truth);
 });
 
-test('the sentence after the file was moved away: not in a new project, not while there are records', async () => {
+test('the data file is not damaged: no message, whether or not there are records or backups', async () => {
     const seeded = { ...FILES, '_sys/data/contacts.json': [{ id: '1', name: 'x' }] };
-    for (const [what, files, records, wanted] of [['records', FILES, { contacts: contacts(0, 1) }, ''], ['records from a data file only', seeded, {}, 'hasBackup,isEmptied'], ['new', FILES, {}, '']]) {
+    const gone = (p) => fs.rmSync(fileOf(p));
+    const clear = async (p) => { for (const { id } of await p.all('contacts')) await s.post(`${p.url('records/delete', 'contacts')}&id=${id}`); };
+    for (const [what, files, records, then] of [
+        ['after an import', FILES, {}, (p) => p.importFile('many', 'name\nX')],
+        ['only a backup', FILES, { contacts: contacts(0, 1) }],
+        ['no record in one kind, a data file for the other', seeded, {}],
+        ['every record was deleted', FILES, { contacts: contacts(0, 2) }, clear],
+        ['every kind has a data file', { '_sys/data/news.json': [{ id: '1', t: 'x' }] }, {}],
+        ['moved away', FILES, { contacts: contacts(0, 2) }, gone]
+    ]) {
         const p = await s.project(files, records);
-        if (what === 'records from a data file only') await p.source('browse', '&entity=contacts');
+        await p.source('entities');
         await p.backup();
-        assert.strictEqual(await state(p), wanted, what);
+        if (then) await then(p);
+        assert.deepStrictEqual(await p.source('datafile'), { cannotOpen: false, isDamaged: false, hasBackup: false }, what);
+        const page = new JSDOM(await s.page(`/data/index.html?project=${p.id}`)).window.document;
+        assert.doesNotMatch(text(page.body), /Data file|damaged|[Rr]estore/, what);
+        if (/deleted|moved/.test(what)) assert.deepStrictEqual(await p.all('contacts'), [], what);
     }
-    // Every kind has a data file: its records are back at once, and nothing tells that the data was moved away
-    const p = await s.project({ '_sys/data/news.json': [{ id: '1', t: 'x' }] });
-    await p.source('browse', '&entity=news');
-    await p.backup();
-    assert.strictEqual(await state(p), '');
 });

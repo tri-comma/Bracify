@@ -22,7 +22,7 @@
 
         <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
         <div class="stack" data-t-include="_parts/data-file.html"></div>
-        <p data-t-if="!restore !datafile.cannotOpen !datafile.isDamaged" class="message-error">The backup could not be read. Go back and try again.</p>
+        <p data-t-if="!restore !datafile.cannotOpen !datafile.isDamaged !_sys.query.error" class="message-error">The backup or the data could not be read. Go back and try again.</p>
         <p data-t-if="restore !restore.found" class="message-warning">This backup is not in the list any more.</p>
         <p data-t-if="restore.damaged" class="message-error">Damaged: this backup cannot be restored, because its file is broken or its content is not right.</p>
         <p data-t-if="restore.isSame" class="message-ok">The data is the same as in this backup, so there is nothing to restore.</p>

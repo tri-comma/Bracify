@@ -216,7 +216,7 @@ class StudioTransfer {
         plan.single = single;
         plan.dataHash = hash;
         plan.stored = stored.size;
-        plan.expect = sha256(JSON.stringify([item.sha256, item.encoding, item.mode, item.dates, item.mapping, info.key, single, hash]));
+        plan.expect = this.studio.seal([item.sha256, item.encoding, item.mode, item.dates, item.mapping, info.key, single, hash]);
         return plan;
     }
 

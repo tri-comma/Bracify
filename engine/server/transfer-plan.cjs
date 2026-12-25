@@ -125,6 +125,7 @@ function columnErrors(columns, columnOf) {
         else if (headers.has(c.header)) errors.push(`The column "${short(c.header)}" is in the file twice.`);
         headers.add(c.header);
         if (c.name === null) continue;
+        if (names.get(c.name) === c.header) continue; // said above
         if (names.has(c.name)) errors.push(`The columns "${short(names.get(c.name))}" and "${short(c.header)}" both go to "${short(c.name)}". Choose "Do not import" for one of them.`);
         else names.set(c.name, c.header);
     }
@@ -467,7 +468,7 @@ async function planImport(file, info, stored, single, options) {
         const names = new Set(isCsv ? fields.map(f => f.path[0]) : given);
         const missing = info.columns.filter(c => !c.isFile && (isCsv ? !fields.some(f => f.path.every((key, i) => c.path[i] === key)) : !names.has(c.path[0])));
         const lost = missing.filter(c => Array.from(seen.keys()).some(id => stored.has(id) && !isBlank(valueAt(stored.get(id).record, c.path))));
-        if (lost.length) warnings.push(`Not in the file, so their values are removed from every record: ${listed(lost.map(c => c.name))}`);
+        if (lost.length) warnings.push(`These fields get no values from the file, so their values are removed from every record: ${listed(lost.map(c => c.name))}`);
     }
     if (foundPasswords.size) warnings.push(`Passwords are not imported: ${listed([...foundPasswords])}. The stored ones stay.`);
     if (foundFiles.size) warnings.push(`Files are not imported: ${listed([...foundFiles])}. The stored ones stay. Add new ones with a form of the project.`);

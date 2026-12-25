@@ -1,4 +1,5 @@
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const db = require('./db/index.cjs');
 const scanner = require('./schema-scanner.cjs');
@@ -156,11 +157,17 @@ class StudioData {
     constructor(server) {
         this.server = server;
         this.logger = server.logger;
+        this.sealKey = crypto.randomBytes(32); // changes at each start
         this.projects = new StudioProjects(this); // the project list (#129)
         this.publish = new StudioPublish(this); // SSH publishing (#105); publishImpl may be set by tests
         this.exporter = new StudioExport(this); // static export (#147)
         this.backups = new StudioBackups(this); // backups of the data (#131)
         this.transfer = new StudioTransfer(this); // its export and import (#131)
+    }
+
+    // The fingerprint of what a screen shows (#131), for the form of that screen
+    seal(value) {
+        return crypto.createHmac('sha256', this.sealKey).update(JSON.stringify(value)).digest('hex');
     }
 
     // { id -> project path } via Studio's own 'projects' entity
@@ -224,18 +231,9 @@ class StudioData {
 
     // datafile.json: the state of _sys/data.db, for the message at the top of the Data screens. Never throws.
     async describeDataFile(projectId) {
-        const out = { cannotOpen: false, isDamaged: false, hasBackup: false, isEmptied: false };
+        const out = { cannotOpen: false, isDamaged: false, hasBackup: false };
         try {
-            await this.withProjectDb(projectId, async (dbm, projectPath) => {
-                await dbm.quickCheck();
-                // A kind with a data file has its records back at once, so it does not tell whether the data was moved away
-                const stored = (await dbm.list()).map(r => r.name).filter(scanner.isValidEntityName);
-                const names = new Set([...scanner.scan(projectPath).map(e => e.entity), ...stored]);
-                const loose = Array.from(names).filter(n => dbm.isBuiltIn(n) && !fs.existsSync(path.join(projectPath, '_sys', 'data', `${n}.json`)));
-                if (loose.some(n => stored.includes(n)) || (names.size && !loose.length)) return;
-                out.hasBackup = await this.backups.hasUsable(projectPath);
-                out.isEmptied = out.hasBackup;
-            });
+            await this.withProjectDb(projectId, (dbm) => dbm.quickCheck());
         } catch (e) {
             out.cannotOpen = e.dataFile === 'closed';
             out.isDamaged = e.dataFile === 'damaged';
