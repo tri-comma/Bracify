@@ -7,6 +7,7 @@
     <title>Data Manager | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="entities" href="_sys/studio/entities.json?project={?project}">
+    <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -25,8 +26,10 @@
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
         <p data-t-if="_sys.query.scaffolded" style="color: #22c55e;">Scaffold created for {?scaffolded}.</p>
+        <div class="stack" data-t-include="_parts/data-file.html"></div>
+        <p data-t-if="datafile.isEmptied" class="message-warning">There are no records. If you moved a damaged data file away, go to <a href="/data/backups.html?project={?project}" style="text-decoration: underline;">Backups</a> before you start the preview, and restore the newest backup from before the problem.</p>
 
-        <div class="card">
+        <div class="card" data-t-if="!datafile.cannotOpen">
             <table class="data-table">
                 <thead>
                     <tr>
@@ -47,7 +50,7 @@
                             <span data-t-if="entities.isFeed" style="font-size: 0.8rem; color: var(--text-muted);">Feed</span>
                         </td>
                         <td>{entities.fieldCount}</td>
-                        <td>{entities.count}</td>
+                        <td><span data-t-if="!entities.isUnreadable">{entities.count}</span><span data-t-if="entities.isUnreadable" class="message-error">Cannot be read</span></td>
                         <td><span data-t-if="!entities.isFeed">{entities.fileCount} file(s)</span><span data-t-if="entities.isFeed" style="overflow-wrap: anywhere;">{entities.url}</span></td>
                         <td>
                             <form data-t-if="!entities.isFeed" method="POST" action="/_sys/studio/scaffold?project={?project}&entity={entities.entity}">
@@ -59,7 +62,8 @@
                     </tr>
                 </tbody>
             </table>
-            <p data-t-if="!entities" style="color: var(--text-muted);">No entities found.</p>
+            <p data-t-if="entities._length=0 !datafile.isDamaged" style="color: var(--text-muted);">No entities found.</p>
+            <p data-t-if="!entities entities._length:ne=0 !datafile.isDamaged" class="message-error">The data could not be read. Try again.</p>
         </div>
     </div>
 

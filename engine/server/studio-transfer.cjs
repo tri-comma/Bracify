@@ -14,11 +14,12 @@ const { readInclude } = require('./public-path.cjs');
 const format = require('./transfer-format.cjs');
 const { describeEntity, allMayBePasswords, cellText, valueAt } = require('./transfer-fields.cjs');
 const { MODES, DATE_ORDERS, planImport, recordsOf, short } = require('./transfer-plan.cjs');
-const { failureText, isBusy, BUSY, STALE } = require('./studio-backups.cjs');
+const { failureText, dataFileText, isBusy, BUSY } = require('./studio-backups.cjs');
 
 const fsp = fs.promises;
 const TMP_PREFIX = 'bracify-import-';
 const WAITING = { files: 3, ms: 30 * 60000 };
+const CHANGED = 'The data, the forms of the project or the choices on this screen changed after the result was shown, so nothing was imported. Check the result again, then press "Import".';
 const EXPIRED = 'This check of a file has ended. Choose the file again.';
 const FORMS_UNREAD = 'a page of the project could not be read, so it is not known which fields are passwords. Close other programs that have the files of the project open, and try again.';
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -116,7 +117,7 @@ class StudioTransfer {
             const file = sent.files.find(f => f.field === 'file');
             if (!file) throw new UserError('Choose a file that is not empty.');
             if (file.tooBig) throw new UserError('The file is larger than 10 MB. Split it into smaller files.');
-            return { bytes: await fsp.readFile(file.tmp), fileName: uploads.cleanName(file.filename), fields: Object.fromEntries(sent.fields) };
+            return { bytes: await fsp.readFile(file.tmp), fileName: uploads.cleanName(file.filename).replace(/%22/g, '"'), /* a browser writes " that way */ fields: Object.fromEntries(sent.fields) };
         } catch (e) {
             if (e.code === 'TOO_LARGE') throw new UserError('The file is larger than 10 MB. Split it into smaller files.');
             throw e;
@@ -173,24 +174,45 @@ class StudioTransfer {
         return item;
     }
 
+    // { type: 'csv' or 'json', encoding, ... }: the waiting file as it is read with the encoding chosen for it
+    parse({ bytes, encoding: wanted, fileName }) {
+        const { text, encoding } = format.decodeText(bytes, wanted);
+        const isJson = /\.json$/i.test(fileName) || (!/\.(?:csv|tsv|txt)$/i.test(fileName) && /^\s*[[{]/.test(text));
+        return isJson ? { type: 'json', encoding, ...format.parseJson(text) } : { type: 'csv', encoding, ...format.parseCsv(text) };
+    }
+
+    // Read in another encoding, the columns have other names, so they are matched again. What was not to be imported stays out, unless
+    // the columns themselves are others.
+    changeEncoding(item, encoding) {
+        item.encoding = encoding;
+        item.hadChoices = item.hadChoices || item.mapping.some(Boolean);
+        let header = null;
+        try { header = this.parse(item).header; } catch (e) { /* the screen says what is wrong */ }
+        const isOther = !!header && item.columnCount !== undefined && header.length !== item.columnCount;
+        item.mapping = isOther ? [] : item.mapping.map(v => (v === 'skip' ? v : undefined));
+        if (!header || !item.hadChoices) return;
+        item.hadChoices = false;
+        if (!item.notice) item.notice = isOther ? 'The text encoding changed, and so did the columns. Choose again which of them to import.'
+            : 'The text encoding changed, so the columns were matched again. Columns set to "Do not import" stay that way. Check "Goes to the field" below.';
+    }
+
     // --- The plan ---
     // What the import of a waiting file would do with the data as it is now, and the fingerprint of all it was made from
     // item: a copy (copyOf). Another request may change the choices while this waits or works.
     async plan(item, dbm, projectPath) {
         if (projectPath !== item.projectPath) throw new UserError(EXPIRED);
         if (!dbm.isBuiltIn(item.entity)) throw new UserError('This data is in an external database, so nothing can be imported.');
-        const { bytes, entity } = item;
+        const { entity } = item;
         const { stored, hash } = await this.readStored(dbm, entity);
         const info = await this.describe(projectPath, entity, Array.from(stored.values(), s => s.record));
         if (!info) throw new UserError(`Nothing can be imported, because ${FORMS_UNREAD}`);
         if (info.unknown) throw new UserError('Nothing can be imported, because a form of the project has a password field whose name is only a { }: any field may be a password.');
         const single = await dbm.singleId(entity) !== null;
-        const { text, encoding } = format.decodeText(bytes, item.encoding);
-        const isJson = /\.json$/i.test(item.fileName) || (!/\.(?:csv|tsv|txt)$/i.test(item.fileName) && /^\s*[[{]/.test(text));
-        const file = isJson ? { type: 'json', ...format.parseJson(text) } : { type: 'csv', ...format.parseCsv(text) };
+        const file = this.parse(item);
         const plan = await planImport(file, info, stored, single, item);
-        plan.isCsv = !isJson;
-        plan.readAs = encoding;
+        plan.isCsv = file.type === 'csv';
+        plan.columnCount = plan.isCsv ? file.header.length : undefined;
+        plan.readAs = file.encoding;
         plan.single = single;
         plan.dataHash = hash;
         plan.stored = stored.size;
@@ -216,10 +238,10 @@ class StudioTransfer {
             plan = await this.studio.withProjectDb(projectId, (dbm, projectPath) => this.plan(item, dbm, projectPath));
         } catch (e) {
             if (!e.userSafe) this.studio.logger('[Studio] import: the file could not be checked');
-            return { ...base, encodings, problem: e.userSafe ? e.message : isBusy(e) ? BUSY : 'The file could not be checked. Try again.' };
+            return { ...base, encodings, problem: e.userSafe ? e.message : e.dataFile ? dataFileText(e) : isBusy(e) ? BUSY : 'The file could not be checked. Try again.' };
         }
         const targets = plan.targets.map((name, i) => ({ name, value: String(i) }));
-        if (kept.state !== 'done') kept.targets = plan.targets;
+        if (kept.state !== 'done') Object.assign(kept, { targets: plan.targets, columnCount: plan.columnCount });
         const used = new Set(plan.columns.map(c => c.name));
         const freeOptions = targets.filter(t => !used.has(t.name)).map(t => ({ value: t.value, label: short(t.name) }));
         const columns = plan.columns.map(c => {
@@ -235,9 +257,9 @@ class StudioTransfer {
             ...base, encodings, readAs: plan.readAs.toUpperCase(), isCsv: plan.isCsv, isSingle: plan.single, columns,
             modes: choicesOf(MODES, plan.mode), dates: plan.usesDates ? choicesOf(DATE_ORDERS, item.dates) : [], usesDates: plan.usesDates,
             targetsKey: sha256(JSON.stringify(plan.targets)),
-            errors: plan.errors, hasErrors: plan.errorCount > 0, errorCount: number(plan.errorCount), hasMoreErrors: plan.errorCount > plan.errors.length,
+            errors: plan.errors, hasErrors: plan.errorCount > 0, errorText: `${format.counted(plan.errorCount, 'problem')} in the file. Nothing can be imported until ${plan.errorCount === 1 ? 'it is' : 'they are'} gone`, hasMoreErrors: plan.errorCount > plan.errors.length,
             warnings: plan.warnings, hasWarnings: plan.warnings.length > 0,
-            hasCounts: !plan.errorCount, counts: Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, number(n)])), hasSkipped: counts.skipped > 0, hasRemoved: counts.removed > 0,
+            hasCounts: !plan.errorCount, counts: Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, number(n)])), hasSkipped: counts.skipped > 0, hasRemoved: !plan.errorCount && counts.removed > 0,
             changes: plan.changes, hasChanges: !plan.errorCount && plan.changes.length > 0, added: plan.added, hasAdded: !plan.errorCount && plan.added.length > 0,
             removedIds: plan.removedIds.join(', ') + (counts.removed > plan.removedIds.length ? ' ...' : ''),
             allSkipped: plan.allSkipped, nothing: !plan.errorCount && !plan.canImport && !plan.allSkipped,
@@ -250,16 +272,17 @@ class StudioTransfer {
         const { projectId, entity } = item;
         const result = await this.studio.backups.guarded(projectId, { kind: 'import', entities: [entity] }, async ({ dbm, projectPath, backup, now }) => {
             const plan = await this.plan(item, dbm, projectPath);
-            if (!expect || plan.expect !== expect || !plan.canImport) throw new UserError(STALE);
+            if (!expect || plan.expect !== expect || !plan.canImport) throw new UserError(CHANGED);
             const toFile = !(await this.studio.keptOutOfFile(projectPath, entity));
             await backup();
             const r = await dbm.importRecords(entity, { puts: recordsOf(plan, now), replace: plan.replace }, { expect: plan.dataHash, toFile });
-            return r.stale ? false : { ...r, counts: plan.counts };
+            return r.stale ? false : { ...r, counts: plan.counts, passwordNotice: plan.passwordNotice };
         });
-        if (!result) throw new UserError(STALE);
+        if (!result) throw new UserError(CHANGED);
         const { added, updated, unchanged, skipped, removed } = result.counts;
         return {
             text: [[added, 'added'], [updated, 'updated'], [unchanged, 'not changed'], [skipped, 'skipped'], [removed, 'removed']].filter(([n], i) => n || i < 2).map(([n, what]) => `${n.toLocaleString('en-US')} ${what}`).join(', '),
+            passwordNotice: result.passwordNotice,
             fileNotice: result.error || result.raced ? `The import is in the data, but _sys/data/${entity}.json could not be written${result.raced ? ', because it was changed at the same moment' : ' (another program may have it open)'}. Choose on the screen of the data which to keep.` : ''
         };
     }
@@ -281,7 +304,7 @@ class StudioTransfer {
             } catch (e) {
                 this.studio.logger(`[Studio] ${name}: ${e.userSafe ? 'refused' : 'failed'}`);
                 if (res.headersSent) return res.destroy();
-                go('entity', `&error=${encodeURIComponent(e.userSafe ? e.message : 'This did not work. Nothing was changed.')}`);
+                go('entity', `&error=${encodeURIComponent(failureText(e, 'This did not work. Nothing was changed.', name === 'export' ? 'exported' : 'changed'))}`);
             }
         });
         route('export', async ({ res, project, entity, body }) => {
@@ -294,19 +317,20 @@ class StudioTransfer {
             const projectPath = await this.studio.resolveProjectPath(project);
             const encoding = valid(format.ENCODINGS, fields.encoding) ? fields.encoding : 'auto';
             format.decodeText(bytes, encoding);
+            await this.studio.checkDataFile(project);
             toImport(this.put({ projectId: project, projectPath, entity, bytes, sha256: sha256(bytes), fileName, encoding, mode: 'add', dates: 'ymd', mapping: [] }));
         });
         route('import/options', async ({ item, body, toImport }) => {
             if (item && item.state === 'waiting') {
                 item.notice = '';
-                if (valid(format.ENCODINGS, body.encoding) && body.encoding !== item.encoding) Object.assign(item, { encoding: body.encoding, mapping: [] });
-                else if (body.targets === sha256(JSON.stringify(item.targets || []))) {
+                if (body.targets === sha256(JSON.stringify(item.targets || []))) {
                     for (let i = 0; i < format.LIMITS.columns; i++) {
                         const v = body[`col${i}`];
                         if (v === 'skip' || v === 'new') item.mapping[i] = v;
                         else if (typeof v === 'string' && /^\d{1,5}$/.test(v) && item.targets[Number(v)] !== undefined) item.mapping[i] = { name: item.targets[Number(v)] };
                     }
                 } else if (body.targets !== undefined) item.notice = 'The fields of the data changed after this screen was shown. Choose the columns again.';
+                if (valid(format.ENCODINGS, body.encoding) && body.encoding !== item.encoding) this.changeEncoding(item, body.encoding);
                 if (valid(MODES, body.mode)) item.mode = body.mode;
                 if (valid(DATE_ORDERS, body.dates)) item.dates = body.dates;
             }

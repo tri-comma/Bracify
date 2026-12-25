@@ -319,7 +319,13 @@ const openProject = async (projectPath, options = {}) => {
         throw new Error(`Project path not found: ${projectPath}`);
     }
     const manager = new DbManager();
-    await manager.init(path.resolve(projectPath), options);
+    try {
+        await manager.init(path.resolve(projectPath), options);
+    } catch (e) {
+        // A file that opened and then turned out to be no database: Windows cannot move it while it is open
+        await manager.close().catch(() => { });
+        throw e;
+    }
     return manager;
 };
 

@@ -83,7 +83,10 @@ test('values: numbers, checkboxes, lists, dates and times', async () => {
     assert.match((await one('green', 'tags'))[0], /tags/);
     assert.match((await one('["red"', 'tags'))[0], /must be one value or a list/);
     for (const [cell, order, value] of [['2026/1/5', 'ymd', '2026-01-05'], ['1/5/2026', 'mdy', '2026-01-05'], ['1/5/2026', 'dmy', '2026-05-01'], ['2026-01-05', 'mdy', '2026-01-05'], ["'2026-01-05", 'ymd', '2026-01-05']]) assert.strictEqual(await one(cell, 'day', { dates: order }), value, cell + order);
-    for (const [cell, order] of [['1/5/2026', 'ymd'], ['12/25/2026', 'dmy'], ['2026/2/30', 'ymd'], ['2/30/2026', 'mdy'], ['soon', 'ymd']]) assert.match((await one(cell, 'day', { dates: order }))[0], /^Row 2: day is not a date in the chosen "Date order"/, cell + order);
+    for (const [cell, order] of [['1/5/2026', 'ymd'], ['12/25/2026', 'dmy'], ['30/2/2026', 'ymd'], ['soon', 'ymd']]) assert.match((await one(cell, 'day', { dates: order }))[0], /^Row 2: day is not a date in the chosen "Date order"/, cell + order);
+    for (const [cell, order] of [['2026/2/30', 'ymd'], ['2/30/2026', 'mdy'], ['30/2/2026', 'dmy'], ['2026-02-30', 'dmy']]) assert.deepStrictEqual(await one(cell, 'day', { dates: order }), [`Row 2: day is not a day that exists: "${cell}"`], order);
+    assert.match((await one('2026/2/30 9:30', 'when'))[0], /when is not a day that exists/);
+    assert.match((await one('2026/2/3 99:30', 'when'))[0], /when is not a date and time in the chosen/);
     for (const [cell, value] of [['9:30', '09:30'], ['09:30:00', '09:30'], ['9:30 PM', '21:30'], ['12:05 am', '00:05']]) assert.strictEqual(await one(cell, 'at'), value, cell);
     assert.match((await one('25:00', 'at'))[0], /is not a time/);
     assert.strictEqual(await one('1/5/2026 9:30', 'when', { dates: 'mdy' }), '2026-01-05T09:30');
@@ -167,13 +170,13 @@ test('passwords and files are never read; the stored ones stay', async () => {
         assert.ok(!JSON.stringify(p).includes('NEWPW'), mode);
         assert.ok(!/OLDPW|OLDPIN/.test(JSON.stringify({ ...p, puts: 0, records: 0 })), mode);
         assert.deepStrictEqual([p.records[0].pw, p.records[0].staff, p.records[0].photo, p.records[1].pw], ['OLDPW', [{ n: 'x', pin: 'OLDPIN' }], photo, undefined], mode);
-        assert.match(p.warnings.join('\n'), /Password and file fields are not imported/);
+        assert.match(p.warnings.join('\n'), /^Passwords are not imported: pw, Pw, staff\.pin\. The stored ones stay\.\nFiles are not imported: photo\. The stored ones stay\. Add new ones with a form of the project\.$/m);
     }
     const two = await entityOf(inputs, [{ id: '1', name: 'A', staff: [{ n: 'x', pin: 'P1' }, { n: 'y', pin: 'P2' }] }]);
     const lost = await two.plan(JSON.stringify([{ id: '1', name: 'A', staff: [{ n: 'z' }, { n: 'w' }] }]), { mode: 'update' });
     assert.match(lost.errors.join(), /^Record 1: a stored password or file would be lost/, 'it is not known whose password it was');
     const gone = await e.plan('id,name\n5,X', { mode: 'replace' });
-    assert.match(gone.warnings.join('\n'), /The passwords of 1 records that are not in the file are removed with them\.\n1 uploaded files of the removed records stay/);
+    assert.match(gone.warnings.join('\n'), /The passwords of 1 record that is not in the file are removed with it\.\n1 uploaded file of the removed records stays/);
 });
 
 test('data that holds one record takes a file with one record, with or without an id', async () => {
@@ -241,4 +244,63 @@ test('"Add new records": a record that is skipped is not checked, but its id is'
     assert.deepStrictEqual([p.errors, p.counts.skipped, p.counts.added], [[], 1, 1]);
     assert.match((await e.plan('id,title\n1,A\n1,B')).errors.join(), /^Row 3: the id "1" is the same as in row 2/);
     assert.match((await e.plan('id,title,price\n1,A,1\n2,B,x')).errors.join(), /^Row 3: price must be a number/);
+});
+
+test('"Not imported" is only said about values that are there, and that are not the stored ones', async () => {
+    const inputs = '<input name="name"><input type="password" name="pw"><input type="file" name="photo"><input type="file" name="docs" multiple><input type="file" name="list.0.pic">';
+    const file = (c, name) => ({ url: `/_sys/files/${c.repeat(22)}`, name, type: 'image/png', size: 1 });
+    const record = { id: '1', name: 'A', pw: 'OLDPW', photo: file('a', '=p.png'), docs: [file('b', 'x.pdf'), file('c', 'y.pdf')], list: [{ pic: file('d', 'z.png') }] };
+    const e = await entityOf(inputs, [record, { id: '2', name: 'B' }]);
+    const about = (p) => p.warnings.filter(w => /not imported/.test(w));
+    const { pw, ...exported } = record;
+    for (const mode of ['update', 'replace']) {
+        assert.deepStrictEqual(about(await e.plan(e.csv().replace('B', 'C'), { mode })), [], mode);
+        assert.deepStrictEqual(about(await e.plan(JSON.stringify([{ ...exported, name: 'C' }, { id: '2', pw: '', photo: null }]), { mode })), [], mode);
+    }
+    const files = (names) => [`Files are not imported: ${names}. The stored ones stay. Add new ones with a form of the project.`];
+    assert.deepStrictEqual(about(await e.plan(e.csv().replace('p.png', 'q.png'), { mode: 'update' })), files('photo'));
+    assert.deepStrictEqual(about(await e.plan('id,photo\n2,p.png', { mode: 'update' })), files('photo'));
+    assert.deepStrictEqual(about(await e.plan(JSON.stringify([{ ...exported, list: [{ pic: file('e', 'z.png') }] }]), { mode: 'update' })), files('list.pic'));
+    // A password is not compared: that would tell whether it is right
+    for (const sent of ['OLDPW', 'NEWPW']) {
+        const p = await e.plan(`id,pw\n1,${sent}\n2,`, { mode: 'update' });
+        assert.deepStrictEqual(about(p), ['Passwords are not imported: pw. The stored ones stay.']);
+        assert.ok(!JSON.stringify({ ...p, puts: 0, records: 0 }).includes(sent));
+    }
+    assert.deepStrictEqual(about(await e.plan('id,pw\n1,\n2,', { mode: 'update' })), []);
+    assert.deepStrictEqual(about(await e.plan('id,name,pw,photo\n1,X,NEW,q.png\n3,Y,,', { mode: 'add' })), [], 'a record that is skipped does not count');
+});
+
+test('new records have no password: said whenever there are any, whether or not the file has the column', async () => {
+    const inputs = '<input name="name"><input type="password" name="pw">';
+    const e = await entityOf(inputs, [{ id: '1', name: 'A', pw: 'OLDPW' }]);
+    const notice = 'The new records have no password (pw), because passwords are never imported. After the import, enter them with a form of the project.';
+    for (const [text, options, wanted] of [['name\nB', {}, notice], ['name,pw\nB,X', {}, notice], ['[{"name":"B"}]', {}, notice], ['id,name\n1,C\n2,D', { mode: 'update' }, notice], ['id,name\n2,D', { mode: 'replace' }, notice],
+        ['id,name\n1,C', { mode: 'update' }, ''], ['id,name\n1,C', {}, ''], ['id,name\n ,C\n2 ,D', {}, '']]) {
+        const p = await e.plan(text, options);
+        assert.strictEqual(p.passwordNotice, wanted, text);
+        assert.strictEqual(p.warnings.includes(notice), wanted !== '', text);
+    }
+    assert.strictEqual((await (await entityOf('<input name="name">')).plan('name\nB')).passwordNotice, '');
+});
+
+test('with errors in the file, nothing is said about what "Replace all records" removes', async () => {
+    const photo = { url: `/_sys/files/${'a'.repeat(22)}`, name: 'p.png' };
+    const e = await entityOf('<input name="title" required><input type="number" name="price"><input type="password" name="pw"><input type="file" name="photo">', Array.from({ length: 5 }, (_, i) => ({ id: `gone${i}`, title: 'A', price: 1, pw: 'P', photo })));
+    const bad = await e.plan('id,title\ngone0,B\ngone1,\nnew,C', { mode: 'replace' });
+    assert.deepStrictEqual([bad.errorCount, bad.counts.removed, bad.removedIds, bad.warnings, bad.canImport], [1, 0, [], [], false]);
+    const good = await e.plan('id,title\ngone0,B\ngone1,B\nnew,C', { mode: 'replace' });
+    assert.deepStrictEqual([good.counts.removed, good.removedIds], [3, ['gone2', 'gone3', 'gone4']]);
+    assert.match(good.warnings.join('\n'), /The passwords of 3 records that are not in the file are removed with them\.\n3 uploaded files of the removed records stay .*\nNot in the file, so their values are removed from every record: price$/m);
+});
+
+test('new fields whose names no input can have: the Data screen shows them only, and that is said', async () => {
+    const e = await entityOf('<input name="name">', [{ id: '1', name: 'A', 備考: 'x' }]);
+    const about = async (text, options) => (await e.plan(text, options)).warnings.filter(w => /Data screen will show/.test(w));
+    const wanted = (names, first) => [`The Data screen will show ${names} but cannot edit them, because their names have characters other than A-Z, a-z, 0-9, "_", "-" and ".". To edit them there, first make a form for this data in which the input has a name such as tel and the label ${first}, then choose this file again.`];
+    assert.deepStrictEqual(await about('name,電話番号,備考,住所.番地,住所.市\nB,1,2,3,4'), wanted('電話番号, 住所', '電話番号'));
+    assert.deepStrictEqual(await about('[{"name":"B","電話番号":1,"備考":2}]'), wanted('電話番号', '電話番号'));
+    assert.deepStrictEqual(await about('name,tel,暗証番号\nB,1,2'), []);
+    assert.deepStrictEqual(await about('name,電話番号\nB,1', { mapping: [undefined, 'skip'] }), []);
+    assert.deepStrictEqual((await e.plan('name,電話番号\nB,1')).records[0].電話番号, '1', 'the value is imported');
 });

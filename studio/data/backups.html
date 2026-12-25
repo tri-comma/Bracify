@@ -7,6 +7,7 @@
     <title>Backups | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="backups" href="_sys/studio/backups.json?project={?project}">
+    <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -25,10 +26,12 @@
         <p data-t-if="_sys.query.done=deleted !_sys.query.error" class="message-ok">The backup was deleted.</p>
 
         <div class="stack">
+            <div class="stack" data-t-include="_parts/data-file.html"></div>
+
             <div class="card">
                 <p>A backup keeps all records of this project as they are now, to put them back later.</p>
                 <p class="hint">Uploaded files, pages, settings and external databases are not in it. Before an import, a restore and "Use the file", a backup is made automatically; the 20 newest of those and those of the last 30 days are kept.</p>
-                <form method="POST" action="/_sys/studio/backups?project={?project}">
+                <form data-t-if="!datafile.cannotOpen !datafile.isDamaged" method="POST" action="/_sys/studio/backups?project={?project}">
                     <button type="submit" class="btn-primary">Create a backup</button>
                 </form>
             </div>
@@ -39,7 +42,7 @@
 
             <div class="card" data-t-if="backups">
                 <p data-t-if="backups.isEmpty" class="hint">There are no backups yet.</p>
-                <p data-t-if="!backups.isEmpty" class="hint">{backups.count} backup(s), {backups.totalText} in all. They hold passwords and personal data as they are: remove the folder <code>_sys/backups</code> before you give the project to somebody.</p>
+                <p data-t-if="!backups.isEmpty" class="hint">{backups.countText}, {backups.totalText} in all. They hold passwords and personal data as they are: remove the folder <code>_sys/backups</code> before you give the project to somebody.</p>
             </div>
 
             <div class="card" data-t-if="backups !backups.isEmpty">
@@ -55,12 +58,16 @@
                                 <span data-t-if="backups.items.damaged" class="message-error">Damaged</span>
                             </td>
                             <td>
-                                <div class="actions">
+                                <div class="actions" style="align-items: flex-start;" data-t-if="!datafile.cannotOpen !datafile.isDamaged">
                                     <a data-t-if="!backups.items.damaged" href="/data/restore.html?project={?project}&backup={backups.items.name}" class="btn-secondary">Restore...</a>
-                                    <form method="POST" action="/_sys/studio/backups/delete?project={?project}">
-                                        <input type="hidden" name="backup" value="{backups.items.name}">
-                                        <button type="submit" class="btn-secondary">Delete</button>
-                                    </form>
+                                    <details>
+                                        <summary class="btn-secondary">Delete...</summary>
+                                        <form method="POST" action="/_sys/studio/backups/delete?project={?project}">
+                                            <input type="hidden" name="backup" value="{backups.items.name}">
+                                            <p>Delete the backup of {backups.items.createdText}? It cannot be brought back.</p>
+                                            <button type="submit" class="btn-secondary">Delete this backup</button>
+                                        </form>
+                                    </details>
                                 </div>
                             </td>
                         </tr>

@@ -28,20 +28,20 @@ function looseNames(names) {
         if (key.length > MAX_KEY) return { hit: true, next: [] };
         return walk(states, segmentsOf(key).map(s => s.trim()).filter(Boolean), top, 'loose');
     };
-    // Takes the fields out of a value (changed in place) that belongs at `path`; the names go into `found`
+    // Takes the fields out of a value (changed in place) that belongs at `path`: found(name, value, the keys that lead to it) for each
     const takeOut = (value, path, found) => {
         let states = start;
         path.forEach((key, i) => { states = step(states, key, i === 0).next; });
-        const visit = (v, at, top, base) => {
+        const visit = (v, at, top, base, keys) => {
             if (!at.length || v === null || typeof v !== 'object') return;
-            if (Array.isArray(v)) { for (const item of v) visit(item, at, false, base); return; }
+            if (Array.isArray(v)) { v.forEach((item, i) => visit(item, at, false, base, [...keys, String(i)])); return; }
             for (const key of Object.keys(v)) {
                 const name = base ? `${base}.${key}` : key;
                 const r = step(at, key, top);
-                if (r.hit) { delete v[key]; found.add(name); } else visit(v[key], r.next, false, name);
+                if (r.hit) { found(name, v[key], [...keys, key]); delete v[key]; } else visit(v[key], r.next, false, name, [...keys, key]);
             }
         };
-        visit(value, states, path.length === 0, path.join('.'));
+        visit(value, states, path.length === 0, path.join('.'), path);
         return value;
     };
     return { has: (name) => step(start, name, true).hit, takeOut };

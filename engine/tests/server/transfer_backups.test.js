@@ -389,6 +389,31 @@ test('nothing of a backup is in a static export or in what is published', async 
     assert.ok(sent.includes('index.html') && !sent.includes('backups') && !sent.includes(name), sent);
 });
 
+test('two backups of the same minute are told apart, in the time zone of the project', async (t) => {
+    const p = await s.project({ ...PAGE, '_sys/settings.json': { timeZone: 'Asia/Tokyo' } }, ITEMS);
+    t.after(() => s.setClock(null));
+    for (const at of ['2026-12-25T10:31:07.000Z', '2026-12-25T10:31:42.000Z']) { s.setClock(Date.parse(at)); await p.backup(); }
+    const { items, countText } = await p.source('backups');
+    assert.deepStrictEqual(items.map(b => b.createdText), ['2026/12/25 19:31:42', '2026/12/25 19:31:07']);
+    assert.strictEqual(countText, '2 backups');
+    const page = await s.page(`/data/backups.html?project=${p.id}`);
+    assert.match(page, /Delete the backup of 2026\/12\/25 19:31:07\? It cannot be brought back\./);
+    assert.match(await s.page(`/data/restore.html?project=${p.id}&backup=${items[1].name}`), /<h1>2026\/12\/25 19:31:07<\/h1>/);
+});
+
+test('one or more: the numbers on the restore screen', async () => {
+    const photo = (c) => ({ url: `/_sys/files/${c.repeat(22)}`, name: 'a.png' });
+    const p = await s.project(PAGE, { items: [{ id: '1', photo: photo('x') }] });
+    const { name } = await p.backup();
+    const texts = async (n) => { const r = await p.source('restore', `&backup=${n}`); return [r.rows[0].lostText, r.missingFilesText]; };
+    await p.put('items', [{ id: '2' }]);
+    assert.deepStrictEqual(await texts(name), ['1 record added since then will be removed', '1 uploaded file that the records of this backup name is not in _sys/uploads any more. A restore does not bring it back.']);
+    await p.put('items', [{ id: '2', photo: photo('y') }]);
+    const second = (await p.backup()).name;
+    await p.put('items', [{ id: '3' }, { id: '4' }]);
+    assert.deepStrictEqual(await texts(second), ['2 records added since then will be removed', '2 uploaded files that the records of this backup name are not in _sys/uploads any more. A restore does not bring them back.']);
+});
+
 // The last one: this server takes the place of Studio's in this process
 test('uploaded files that are gone are counted; a backup is served to nobody', async () => {
     const id = 'x'.repeat(22);

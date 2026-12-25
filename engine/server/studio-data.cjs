@@ -16,15 +16,18 @@ const { readInclude } = require('./public-path.cjs');
 const { fieldNamesOf } = require('./ssr-data.cjs');
 const { secretNames, searchView } = require('./secret-names.cjs');
 const { logUrl } = require('./log-text.cjs');
-const { StudioBackups, failureText } = require('./studio-backups.cjs');
+const { StudioBackups, failureText, dataFileText, isDamage } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
+const { PASSWORD_LIKE, short, listed } = require('./transfer-plan.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|sync|feed|browse|import|backups|restore)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|sync|feed|browse|import|backups|restore|datafile)\.json(?:\?(.*))?$/;
 const PAGE = 50; // records on a page of the Data screen
+const WORDS_MAX = 200; // characters of a search: longer ones would not fit into the address of the page
+const EXTRA_MAX = 200; // fields shown on the Data screen that no form can have
 
 // Plain-language names of the refusal reasons (#124); the internal keys never reach the screen
 const PROTECTION_LABELS = [
@@ -198,12 +201,45 @@ class StudioData {
 
     async withProjectDb(projectId, fn) {
         const projectPath = await this.resolveProjectPath(projectId);
-        const dbm = await db.openProject(projectPath);
+        const dbm = await db.openProject(projectPath).catch(e => {
+            throw Object.assign(e, isDamage(e) ? { dataFile: 'damaged' } : e.code === 'SQLITE_CANTOPEN' ? { dataFile: 'closed' } : {});
+        });
         try {
             return await fn(dbm, projectPath);
+        } catch (e) {
+            // A damaged backup gives the same codes, so the data file itself is asked
+            if (isDamage(e) && await dbm.quickCheck().then(() => false, isDamage)) e.dataFile = 'damaged';
+            throw e;
         } finally {
             await dbm.close();
         }
+    }
+
+    // Throws when the data file is damaged or cannot be opened. Any other failure says nothing about the file.
+    async checkDataFile(projectId) {
+        await this.withProjectDb(projectId, (dbm) => dbm.quickCheck()).catch(e => { if (e.dataFile) throw e; });
+    }
+
+    // datafile.json: the state of _sys/data.db, for the message at the top of the Data screens. Never throws.
+    async describeDataFile(projectId) {
+        const out = { cannotOpen: false, isDamaged: false, hasBackup: false, isEmptied: false };
+        try {
+            await this.withProjectDb(projectId, async (dbm, projectPath) => {
+                await dbm.quickCheck();
+                // A kind with a data file has its records back at once, so it does not tell whether the data was moved away
+                const stored = (await dbm.list()).map(r => r.name).filter(scanner.isValidEntityName);
+                const names = new Set([...scanner.scan(projectPath).map(e => e.entity), ...stored]);
+                const loose = Array.from(names).filter(n => dbm.isBuiltIn(n) && !fs.existsSync(path.join(projectPath, '_sys', 'data', `${n}.json`)));
+                if (loose.some(n => stored.includes(n)) || (names.size && !loose.length)) return;
+                out.hasBackup = await this.backups.hasUsable(projectPath);
+                out.isEmptied = out.hasBackup;
+            });
+        } catch (e) {
+            out.cannotOpen = e.dataFile === 'closed';
+            out.isDamaged = e.dataFile === 'damaged';
+            if (out.isDamaged) out.hasBackup = await this.resolveProjectPath(projectId).then(p => this.backups.hasUsable(p)).catch(() => false);
+        }
+        return out;
     }
 
     // Scan HTML + existing DB data
@@ -213,16 +249,16 @@ class StudioData {
         try {
             for (const row of await dbm.list()) if (scanner.isValidEntityName(row.name)) names.add(row.name);
         } catch (e) { /* ignore */ }
-        const records = {};
+        const records = {}, unreadable = new Set();
         for (const name of names) {
-            try { records[name] = await dbm.find(name, {}); } catch (e) { records[name] = []; }
+            try { records[name] = await dbm.find(name, {}); } catch (e) { records[name] = []; if (isDamage(e)) unreadable.add(name); }
         }
-        return scanner.scan(projectPath, { records });
+        return scanner.scan(projectPath, { records }).map(e => ({ ...e, isUnreadable: unreadable.has(e.entity) }));
     }
 
     // Reads the records of this entity only (rows: those that were read already)
     async schemaFor(dbm, projectPath, entity, rows) {
-        if (!rows) { try { rows = await dbm.find(entity, {}); } catch (e) { rows = []; } }
+        if (!rows) { try { rows = await dbm.find(entity, {}); } catch (e) { if (isDamage(e)) throw e; rows = []; } }
         return scanner.scan(projectPath, rows.length ? { records: { [entity]: rows } } : {}).find(s => s.entity === entity) || null;
     }
 
@@ -234,23 +270,27 @@ class StudioData {
     async browse(dbm, projectPath, search, projectId) {
         // An address without a value leaves {?q} here; braces that were typed arrive encoded
         const q = Object.fromEntries(search.split('&').filter(part => !/=\{\?[^{}]*\}$/.test(part)).flatMap(part => Array.from(new URLSearchParams('&' + part))));
-        const { entity } = q, words = (q.q || '').trim();
-        const schema = await this.schemaFor(dbm, projectPath, entity);
+        const { entity } = q, typed = (q.q || '').trim();
+        const isLong = typed.length > WORDS_MAX, words = isLong ? '' : typed;
+        const all = await dbm.find(entity, {});
+        const schema = await this.schemaFor(dbm, projectPath, entity, all);
         const fields = (schema ? schema.fields : []).filter(f => f.name !== 'id');
-        const out = { q: words, notice: '', hasSearch: words !== '', rows: [], columns: [] };
+        const out = { q: typed.slice(0, WORDS_MAX).replace(/[\ud800-\udbff]$/, ''), notice: isLong ? `The words to search for can have up to ${WORDS_MAX} characters. All records are shown.` : '', hasSearch: words !== '', rows: [], columns: [] };
 
-        let names = null; // the password and file fields; null when they are not known
-        try { names = fieldNamesOf(await scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } }), entity).all; } catch (e) { /* not known */ }
+        let known = null; // the password and file fields; null when they are not known
+        try { known = fieldNamesOf(await scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } }), entity); } catch (e) { /* not known */ }
+        const names = known && known.all;
         const passwords = fields.filter(f => f.type === 'password').map(f => f.name);
+        const extra = this.extraFields(all, known && [...known.passwords, ...passwords]);
         const filters = {}, options = {};
         if (words) {
             const view = names && searchView([...names, ...passwords]);
-            if (view) { filters._q = words; options.view = view; }
+            if (view) { filters._q = words; options.view = r => extra.hide(view(r)); }
             else out.notice = names ? 'The records cannot be searched, because a form of the project has a password field whose name is only a { }: any field may be a password. All records are shown.'
                 : 'The records cannot be searched, because a page of the project could not be read, so it is not known which fields are passwords. Close other programs that have the files of the project open, then search again. All records are shown.';
         }
         const secret = secretNames([...(names || []).filter(n => !fields.some(f => f.name === n && f.type === 'file')), ...passwords]);
-        const sortable = [...(names ? fields.filter(f => !secret.touches(f.name)).map(f => f.name) : []), 'id', ...Bracify.RECORD_META];
+        const sortable = [...(names ? fields.filter(f => !secret.touches(f.name)).map(f => f.name) : []), ...extra.sortable, 'id', ...Bracify.RECORD_META];
         const sort = sortable.includes(q.sort) ? q.sort : '', order = q.order === 'desc' ? 'desc' : 'asc';
         if (sort) Object.assign(filters, { _sort: sort, _order: order });
 
@@ -269,14 +309,55 @@ class StudioData {
         const number = (n) => n.toLocaleString('en-US');
         return Object.assign(out, {
             sort, order: sort ? order : '',
-            columns: [column('id'), ...fields.map(f => column(f.name)), column('_created_at', 'Created'), column('_updated_at', 'Updated')],
-            rows: this.rowsFor(records, fields, projectId, projectPath),
+            columns: [column('id'), ...fields.map(f => column(f.name)), ...extra.names.map(n => column(n, short(n))), column('_created_at', 'Created'), column('_updated_at', 'Updated')],
+            // Only what the screen shows: all of it is in the source of the page
+            rows: this.rowsFor(records, fields, projectId, projectPath).map(({ id, cells, createdText, updatedText }, i) => ({ id, cells, extras: extra.cells(records[i], projectId), createdText, updatedText })),
+            extraNotice: extra.notice(dbm.isBuiltIn(entity)), notEditable: extra.names.length ? `Not editable here: ${listed(extra.names)}. Saving keeps their values.` : '',
             isEmpty: !records.length, total,
             range: records.length ? `${number((page - 1) * PAGE + 1)}\u2013${number((page - 1) * PAGE + records.length)} of ${number(total)}` : '',
             previous: page > 1 ? address({ page: page > 2 ? String(page - 1) : '' }) : '', next: page < pages ? address({ page: String(page + 1) }) : '',
             self: address({}), clear: address({ q: '', page: '' }),
             canImport: dbm.isBuiltIn(entity), isExternal: !dbm.isBuiltIn(entity)
         });
+    }
+
+    // The fields of the records whose names no input of a form can have (電話番号): shown, not edited. Values that may be passwords are
+    // neither shown nor searched. passwords: the names of the password fields, null when they are not known.
+    extraFields(records, passwords) {
+        const isExtra = (name) => !scanner.FIELD_NAME_RE.test(name) && !name.startsWith('_');
+        const secret = passwords && secretNames(passwords);
+        const isHidden = (name) => !secret || secret.touches(name) || PASSWORD_LIKE.test(name);
+        const found = new Set();
+        for (const r of records) {
+            for (const name of Object.keys(r)) if (isExtra(name)) found.add(name);
+            if (found.size > EXTRA_MAX) break;
+        }
+        const names = Array.from(found).slice(0, EXTRA_MAX), shown = names.filter(n => !isHidden(n));
+        // Changed in place: what looks like a password goes, at any depth
+        const inner = (value) => {
+            if (value === null || typeof value !== 'object') return value;
+            for (const key of Object.keys(value)) { if (!Array.isArray(value) && PASSWORD_LIKE.test(key)) delete value[key]; else inner(value[key]); }
+            return value;
+        };
+        return {
+            names,
+            sortable: shown.filter(n => /^[\p{L}\p{N}_\- ]+$/u.test(n)), // the names that work in a path of SQLite's JSON functions
+            hide: (record) => {
+                for (const name of Object.keys(record)) if (isExtra(name)) { if (isHidden(name)) delete record[name]; else inner(record[name]); }
+                return record;
+            },
+            cells: (record, project) => names.map(name => {
+                const raw = record[name];
+                if (isHidden(name)) return { value: displayValue(raw) === '' ? '' : 'Hidden', isNotFileLink: true };
+                const link = fileLink(raw, project);
+                return link ? { value: link.name, fileUrl: link.url, isFileLink: true } : { value: displayValue(inner(structuredClone(raw))), isNotFileLink: true };
+            }),
+            notice: (canImport) => [
+                shown.length && `These fields can be seen but not edited here, because their names have characters other than A-Z, a-z, 0-9, "_", "-" and ".": ${listed(shown)}.${canImport ? ' To change them, use "Export CSV", correct the table, and import it with "Update records with the same id".' : ''}`,
+                shown.length < names.length && 'Values of fields whose names look like a password are not shown.',
+                found.size > EXTRA_MAX && `Only the first ${EXTRA_MAX} of these fields are shown.`
+            ].filter(Boolean).join(' ')
+        };
     }
 
     // Records with what the screen shows of them. Dates are those of the target project (#122), not of Studio.
@@ -348,6 +429,7 @@ class StudioData {
             if (kind === 'export') return await this.exporter.describe(q.project);
             if (kind === 'feed') return await this.describeFeed(q.project, q.url);
             if (kind === 'protection') return await this.describeProtection(q.project);
+            if (kind === 'datafile') return await this.describeDataFile(q.project);
             if (kind === 'backups') return await this.backups.list(q.project);
             if (kind === 'restore') return await this.backups.describe(q.project, q.backup);
             if (kind === 'import') return await this.transfer.forScreen(q.project, q.entity, q.import);
@@ -364,7 +446,7 @@ class StudioData {
                     const feeds = this.feedsFor(projectPath);
                     for (const { name, url } of feeds.list()) {
                         const f = feeds.describe(url);
-                        list.push({ entity: name, isFeed: true, url, urlParam: encodeURIComponent(url), count: f ? f.items.length : 0, fieldCount: 8, fileCount: 0, fields: [], files: [] });
+                        list.push({ entity: name, isFeed: true, isUnreadable: false, url, urlParam: encodeURIComponent(url), count: f ? f.items.length : 0, fieldCount: 8, fileCount: 0, fields: [], files: [] });
                     }
                     return list;
                 }
@@ -416,7 +498,7 @@ class StudioData {
             const body = req.body || {};
             const fail = (e) => {
                 this.logger(`[Studio] ${action} error: ${e.message}`);
-                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+                this.server.redirectBack(req, res, e.userSafe ? e.message : e.dataFile ? dataFileText(e) : 'Internal Server Error');
             };
             try {
                 this.checkEntity(q.entity);

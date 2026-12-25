@@ -34,6 +34,7 @@
 
         <div class="card" data-t-if="check.isDone">
             <p class="message-ok">Imported: {check.result.text}.</p>
+            <p data-t-if="check.result.passwordNotice" class="message-warning">{check.result.passwordNotice}</p>
             <p data-t-if="check.result.fileNotice" class="message-warning">{check.result.fileNotice}</p>
             <p class="hint">The data as it was before is under Backups, as "Before an import".</p>
             <div class="actions">
@@ -68,7 +69,7 @@
                 <p class="hint">File: {check.fileName} ({check.readAs}). Nothing is changed until you press "Import".</p>
 
                 <div data-t-if="check.hasErrors">
-                    <p class="message-error">{check.errorCount} problem(s) in the file. Nothing can be imported until they are gone: correct the file and choose it again, or change the settings below.</p>
+                    <p class="message-error">{check.errorText}: correct the file and choose it again, or change the settings below.</p>
                     <ul>
                         <li data-t-list="check.errors" class="wrap">{check.errors}</li>
                     </ul>
@@ -166,7 +167,7 @@
                 </div>
                 <div data-t-if="check.isCsv">
                     <input type="hidden" name="targets" value="{check.targetsKey}">
-                    <table class="data-table">
+                    <table class="data-table mapping">
                         <thead>
                             <tr><th>Column of the file</th><th>Goes to the field</th></tr>
                         </thead>

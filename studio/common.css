@@ -342,6 +342,30 @@ button.btn-secondary {
     font-weight: 500;
 }
 
+.data-table th a {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+/* The records: the column of the buttons comes first, so that it is seen without scrolling, however many fields there are */
+.records td:not(:first-child) {
+    min-width: 6rem;
+    max-width: 20rem;
+    overflow-wrap: anywhere;
+}
+
+.records td:first-child {
+    min-width: 7rem;
+}
+
+.records td:first-child .btn-secondary {
+    padding: 0.4rem 0.9rem;
+}
+
+.records details[open] {
+    min-width: 16rem;
+}
+
 .wrap {
     overflow-wrap: anywhere;
 }
@@ -361,6 +385,32 @@ button.btn-secondary {
 
 .check input {
     width: auto;
+}
+
+.check input:focus-visible {
+    outline: 3px solid var(--text-main);
+    outline-offset: 2px;
+}
+
+/* The columns of a file to import: on a narrow screen, the choice goes below the name of its column */
+@media (max-width: 40rem) {
+    .mapping thead {
+        display: none;
+    }
+
+    .mapping tr,
+    .mapping td {
+        display: block;
+    }
+
+    .mapping tr {
+        border-bottom: 1px solid var(--card-border);
+    }
+
+    .mapping td {
+        padding: 0.4rem 0;
+        border: 0;
+    }
 }
 
 /* Search of the Data Manager */

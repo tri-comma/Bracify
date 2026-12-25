@@ -7,6 +7,7 @@ const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const uploads = require('./uploads.cjs');
+const { counted } = require('./transfer-format.cjs');
 const Bracify = require('../lib/engine.cjs');
 const { isValidEntityName } = require('./schema-scanner.cjs');
 
@@ -23,9 +24,12 @@ const NO_BACKUP = 'Nothing was changed, because the backup could not be made';
 
 const sizeText = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const isBusy = (e) => !!e && ['SQLITE_BUSY', 'SQLITE_LOCKED'].includes(e.code);
+const isDamage = (e) => !!e && ['SQLITE_NOTADB', 'SQLITE_CORRUPT'].includes(e.code);
 const noSpace = (e) => !!e && ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes(e.code);
+// Why nothing was done when the data file cannot be used (dataFile: see StudioData.withProjectDb). done: 'changed' or 'exported'
+const dataFileText = (e, done = 'changed') => `Nothing was ${done}, because ${e.dataFile === 'damaged' ? 'the data file of this project (_sys/data.db) is damaged. Do not delete your backups.' : 'the data of this project (_sys/data.db) cannot be opened right now.'} The Data screen says what you can do.`;
 // What the screen says about a failure. other: when nothing was changed, for a reason that is not known
-const failureText = (e, other) => (e.userSafe ? e.message : e.unsure ? UNSURE : isBusy(e) ? BUSY : noSpace(e) ? 'There is not enough free space on the disk. Nothing was changed.' : other);
+const failureText = (e, other, done) => (e.userSafe ? e.message : e.unsure ? UNSURE : e.dataFile ? dataFileText(e, done) : isBusy(e) ? BUSY : noSpace(e) ? 'There is not enough free space on the disk. Nothing was changed.' : other);
 const rowProblem = (row) => Object.assign(new Error('A record that cannot be read'), { row });
 
 // Whether a backup is sound; throws when it is not. db: an adapter that has it attached as `schema`, or opened it as 'main'.
@@ -119,7 +123,7 @@ class StudioBackups {
     async about(projectPath, { name, file }) {
         const { timeZone } = settings.effective(projectPath);
         const [, y, mo, d, h, mi, s, ms, kind] = NAME.exec(name);
-        const about = { kind, label: KINDS[kind], entities: [], damaged: false };
+        const about = { kind, label: KINDS[kind], entities: [], damaged: false, hasRecords: false };
         let created = `${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`;
         try {
             await this.open(file, async (a) => {
@@ -128,9 +132,10 @@ class StudioBackups {
                 if (typeof info.created_at === 'string' && !isNaN(Date.parse(info.created_at))) created = info.created_at;
                 const entities = info.entities ? JSON.parse(info.entities) : [];
                 if (kind !== 'manual' && Array.isArray(entities)) about.entities = entities.filter(isValidEntityName);
+                about.hasRecords = !!(await a._get('SELECT 1 AS x FROM data_records LIMIT 1'));
             });
         } catch (e) { about.damaged = true; }
-        about.createdText = Bracify.resolveValue("{value | date: 'yyyy/mm/dd HH:MM'}", { value: created, _sys: { __timeZone: timeZone } });
+        about.createdText = Bracify.resolveValue("{value | date: 'yyyy/mm/dd HH:MM:SS'}", { value: created, _sys: { __timeZone: timeZone } });
         return about;
     }
 
@@ -144,7 +149,18 @@ class StudioBackups {
             total += b.size;
             items.push({ name: b.name, sizeText: sizeText(b.size), createdText: about.createdText, label: about.label, about: about.entities.join(', '), damaged: about.damaged });
         }
-        return { items, isEmpty: !items.length, count: items.length, totalText: sizeText(total) };
+        return { items, isEmpty: !items.length, countText: counted(items.length, 'backup'), totalText: sizeText(total) };
+    }
+
+    // Whether there is a backup to go back to when the data is gone. Those made before a restore do not count: somebody who tries the
+    // steps of the screen again has made one of the empty data.
+    async hasUsable(projectPath) {
+        for (const b of await this.names(projectPath)) {
+            if (NAME.exec(b.name)[8] === 'restore') continue;
+            const about = await this.about(projectPath, b);
+            if (!about.damaged && about.hasRecords) return true;
+        }
+        return false;
     }
 
     // --- Making one ---
@@ -179,7 +195,7 @@ class StudioBackups {
             return name;
         } catch (e) {
             if (partial) for (const f of [partial, `${partial}-journal`]) await fsp.rm(f, { force: true }).catch(() => { });
-            if (e.refused) throw e;
+            if (e.refused || isDamage(e)) throw e;
             if (e.userSafe) throw refuse(e.message);
             if (e.row) throw refuse(`the record "${e.row.id.slice(0, 100)}" of ${e.row.entity.slice(0, 100)} is damaged in _sys/data.db and cannot be read, so it could not be put back later.`);
             if (noSpace(e)) throw refuse('there is not enough free space on the disk.');
@@ -228,11 +244,12 @@ class StudioBackups {
 
     // fn({ dbm, projectPath, backup }) as one operation of the project; `backup` makes the automatic backup before the data changes, and
     // the old ones go when fn is done. The backup is not needed when nothing was changed: fn resolves false, or fails and that is sure.
-    // Any other failure after the backup has `unsure`: the change may be there.
+    // Any other failure after the backup has `unsure`: the change may be there. Nothing is started while the data file is damaged.
     async guarded(projectId, { kind, entities }, fn) {
         const projectPath = await this.studio.resolveProjectPath(projectId);
         let name = null;
         return this.serial(projectPath, () => this.studio.withProjectDb(projectId, async (dbm) => {
+            await dbm.quickCheck();
             const now = this.studio.server.now();
             const backup = async (more = {}) => { name = await this.create(dbm, projectPath, { kind, entities, now, ...more }); };
             const result = await fn({ dbm, projectPath, now, backup }).catch(async (e) => {
@@ -267,6 +284,7 @@ class StudioBackups {
                         row.lost = (await dbm.rawRecords(entity)).rows.filter(r => !kept.has(String(r.id))).length;
                         row.checked = about.kind === 'manual' ? row.lost === 0 : about.entities.includes(entity);
                     }
+                    row.lostText = row.lost ? `${counted(row.lost, 'record')} added since then will be removed` : '';
                     row.canChoose = !row.isExternal && !row.isSame;
                     row.isChecked = row.canChoose && row.checked;
                     row.isUnchecked = row.canChoose && !row.checked;
@@ -276,10 +294,12 @@ class StudioBackups {
             });
         } catch (e) {
             if (isBusy(e)) throw e;
+            if (isDamage(e)) await dbm.quickCheck(); // the same code when it is the data that is damaged, not the backup
             return { ...out, rows: [], damaged: true };
         }
         const dir = path.join(projectPath, '_sys', 'uploads');
         for (const id of files) if (!(await fsp.stat(path.join(dir, id)).then(s => s.isFile(), () => false))) out.missingFiles++;
+        if (out.missingFiles) out.missingFilesText = `${counted(out.missingFiles, 'uploaded file')} that the records of this backup name ${out.missingFiles === 1 ? 'is' : 'are'} not in _sys/uploads any more. A restore does not bring ${out.missingFiles === 1 ? 'it' : 'them'} back.`;
         out.canRestore = out.rows.some(r => r.canChoose);
         out.isSame = !out.canRestore;
         out.expect = crypto.createHash('sha256').update(JSON.stringify([await sha256Of(backup.file), Array.from(now.values())])).digest('hex');
@@ -315,6 +335,7 @@ class StudioBackups {
     async remove(projectId, name) {
         const projectPath = await this.studio.resolveProjectPath(projectId);
         await this.serial(projectPath, async () => {
+            await this.studio.checkDataFile(projectId);
             const { file } = await this.find(projectPath, name);
             await fsp.rm(file, { maxRetries: 3, retryDelay: 50 }).catch(() => { throw new UserError('The backup could not be deleted (another program may have it open). Try again.'); });
         });
@@ -337,7 +358,7 @@ class StudioBackups {
         const text = (v) => (typeof v === 'string' ? v : '');
         route('/_sys/studio/backups', 'backup', 'backups', async (id) => {
             const projectPath = await this.studio.resolveProjectPath(id);
-            await this.serial(projectPath, () => this.studio.withProjectDb(id, (dbm) => this.create(dbm, projectPath, { kind: 'manual', now: this.studio.server.now() })));
+            await this.serial(projectPath, () => this.studio.withProjectDb(id, async (dbm) => { await dbm.quickCheck(); await this.create(dbm, projectPath, { kind: 'manual', now: this.studio.server.now() }); }));
             return '&done=created';
         });
         route('/_sys/studio/backups/restore', 'restore', 'restore', async (id, body) => {
@@ -352,4 +373,4 @@ class StudioBackups {
     }
 }
 
-module.exports = { StudioBackups, failureText, isBusy, BUSY, STALE };
+module.exports = { StudioBackups, failureText, dataFileText, isBusy, isDamage, BUSY, STALE };

@@ -24,6 +24,8 @@ const ITEMS = { items: [{ id: '1', title: 'A', price: 1 }, { id: '2', title: 'B'
 const seedOf = (p) => path.join(p.dir, '_sys', 'data', 'items.json');
 const swap = (t, object, name, fn) => { const real = object[name]; object[name] = function (...args) { return fn.call(this, real, ...args); }; t.after(() => { object[name] = real; }); return () => { object[name] = real; }; };
 
+const CHANGED = /^The data, the forms of the project or the choices on this screen changed after the result was shown, so nothing was imported\. Check the result again, then press "Import"\.$/;
+
 test('export: the files, their headers, and an unknown format', async () => {
     const p = await s.project(PAGE, { items: [{ id: '1', title: '=A', price: 1.5, note: '名前' }], none: [] });
     const csv = await p.exportFile('items');
@@ -46,7 +48,7 @@ test('export, change, import: only what changed is updated; a backup is made; th
     const same = await p.check('items', text, { mode: 'update' });
     assert.deepStrictEqual((({ canImport, nothing, counts }) => ({ canImport, nothing, unchanged: counts.unchanged }))(await same.screen()), { canImport: false, nothing: true, unchanged: '2' });
     const r = await p.importFile('items', text.replace('B,2', 'B,20') + '3,C,3,,\r\n', { mode: 'update' });
-    assert.deepStrictEqual(r.after.result, { text: '1 added, 1 updated, 1 not changed', fileNotice: '' });
+    assert.deepStrictEqual(r.after.result, { text: '1 added, 1 updated, 1 not changed', passwordNotice: '', fileNotice: '' });
     assert.deepStrictEqual((await p.all('items')).map(x => [String(x.id), x.price, '_updated_at' in x]), [['1', 1, false], ['2', 20, true], ['3', 3, true]]);
     const inFile = () => JSON.parse(fs.readFileSync(seedOf(p), 'utf8')).map(x => [x.id, x.price]);
     assert.deepStrictEqual(inFile(), [[1, 1], [2, 20], ['3', 3]]);
@@ -119,13 +121,13 @@ test('the data changes after the check: nothing is imported, and the numbers are
     await p.put('items', [{ id: '9', title: 'sent by a visitor' }]);
     await c.run(expect);
     const again = await c.screen();
-    assert.match(again.notice, /^The data changed after this screen was shown, so nothing was changed/);
+    assert.match(again.notice, CHANGED);
     assert.deepStrictEqual([(await p.all('items')).length, p.backups()], [3, []]);
     // Between the plan and the write: another process writes while the backup is made
     const back = swap(t, StudioBackups.prototype, 'create', async function (real, ...args) { const name = await real.apply(this, args); await p.put('items', [{ id: '10', title: 'late' }]); return name; });
     await c.run(again.expect);
     back();
-    assert.match((await c.screen()).notice, /^The data changed/);
+    assert.match((await c.screen()).notice, CHANGED);
     assert.deepStrictEqual([(await p.all('items')).map(x => x.id).sort(), p.backups()], [['1', '10', '2', '9'], []]);
     await c.run((await c.screen()).expect);
     assert.strictEqual((await c.screen()).isDone, true);
@@ -171,11 +173,11 @@ test('a choice of the mode or of the columns makes the fingerprint of an earlier
     const replace = await c.screen();
     assert.deepStrictEqual([add.canImport, replace.canImport, replace.counts.removed], [true, true, '1']);
     await c.run(add.expect);
-    assert.match((await c.screen()).notice, /^The data changed after this screen was shown/);
+    assert.match((await c.screen()).notice, CHANGED);
     await c.options({ mode: 'replace', targets: replace.targetsKey, col2: 'skip' });
     assert.strictEqual((await c.screen()).canImport, true);
     await c.run(replace.expect);
-    assert.match((await c.screen()).notice, /^The data changed after this screen was shown/);
+    assert.match((await c.screen()).notice, CHANGED);
     assert.deepStrictEqual([await p.raw('items'), p.backups()], [before, []]);
 });
 
@@ -197,7 +199,7 @@ test('the choices change in another tab while the screen is worked out: its numb
         assert.ok(changed);
         assert.deepStrictEqual([shown.counts, shown.expect, shown.modes, shown.dates, shown.columns], [first.counts, first.expect, first.modes, first.dates, first.columns]);
         await c.run(shown.expect);
-        assert.match((await c.screen()).notice, /^The data changed after this screen was shown/, JSON.stringify(change));
+        assert.match((await c.screen()).notice, CHANGED, JSON.stringify(change));
         assert.notStrictEqual((await c.screen()).expect, shown.expect);
         await c.cancel();
     }
@@ -517,4 +519,67 @@ test('data in an external database can only be exported', async () => {
     assert.match((await p.exportFile('items')).bytes.toString(), /e1,E/);
     assert.match((await p.check('items', 'title\nC')).error || (await (await p.check('items', 'title\nC')).screen()).problem, /external database/);
     assert.deepStrictEqual((({ canImport, isExternal }) => [canImport, isExternal])(await p.source('browse', '&entity=items')), [false, true]);
+});
+
+test('another text encoding: "Do not import" stays, the other columns are matched again, and that is said', async () => {
+    const p = await s.project(PAGE);
+    const sjis = Buffer.concat([Buffer.from('title,price,'), Buffer.from([0x96, 0xbc, 0x91, 0x4f]), Buffer.from('\nA,1,KEPTOUT')]);
+    const c = await p.check('items', sjis);
+    const chosen = async () => (await c.screen()).columns.map(x => x.chosen.label);
+    const send = async (fields) => { const { targetsKey } = await c.screen(); await c.options({ targets: targetsKey, ...fields }); return c.screen(); };
+    assert.deepStrictEqual(await chosen(), ['title', 'price', 'New field']);
+    // Both at once, as the form of the screen sends them
+    let shown = await send({ encoding: 'shift_jis', col0: 'new', col1: '0', col2: 'skip' });
+    const AGAIN = 'The text encoding changed, so the columns were matched again. Columns set to "Do not import" stay that way. Check "Goes to the field" below.';
+    assert.strictEqual(shown.notice, AGAIN);
+    assert.deepStrictEqual(await chosen(), ['title', 'price', 'Do not import']);
+    // An encoding that cannot read it, and back
+    shown = await send({ encoding: 'utf-8' });
+    assert.deepStrictEqual([/could not be read with this text encoding/.test(shown.problem), shown.notice], [true, '']);
+    await c.options({ encoding: 'auto' });
+    shown = await c.screen();
+    assert.strictEqual(shown.notice, AGAIN);
+    assert.deepStrictEqual(await chosen(), ['title', 'price', 'Do not import']);
+    assert.ok(!JSON.stringify(shown).includes('KEPTOUT'));
+    await c.run(shown.expect);
+    assert.deepStrictEqual((await p.all('items')).map(({ title, price, ...r }) => [title, price, Object.keys(r).length]), [['A', 1, 3]]);
+});
+
+test('another text encoding with other columns: everything is matched again', async () => {
+    const p = await s.project(PAGE);
+    const c = await p.check('items', 'title,price,ソ\nA,1,x');
+    const { targetsKey } = await c.screen();
+    // None of the encodings there are now changes the number of columns: as if there had been four
+    s.server.studioData.transfer.waiting.get(c.mark).columnCount = 4;
+    await c.options({ targets: targetsKey, encoding: 'shift_jis', col2: 'skip' });
+    const shown = await c.screen();
+    assert.strictEqual(shown.notice, 'The text encoding changed, and so did the columns. Choose again which of them to import.');
+    assert.notStrictEqual(shown.columns[2].chosen.label, 'Do not import');
+});
+
+test('new records of data with a password: the notice is on both screens; a password is on none', async () => {
+    const p = await s.project({ 'a.html': FORM('items', '<input name="title"><input type="password" name="pw">') });
+    const c = await p.check('items', 'title,pw\nA,SENTPW');
+    const NOTICE = /The new records have no password \(pw\), because passwords are never imported\. After the import, enter them with a form of the project\./;
+    const page = async () => (await s.page(c.address)).replace(/\s+/g, ' ');
+    for (const step of [() => { }, async () => c.run((await c.screen()).expect)]) {
+        await step();
+        assert.match(await page(), NOTICE);
+        assert.ok(!(await page()).includes('SENTPW'));
+    }
+    const again = await p.importFile('items', (await p.exportFile('items')).bytes.toString().replace('A', 'B'), { mode: 'update' });
+    assert.deepStrictEqual([again.before.warnings, again.after.result.passwordNotice], [[], '']);
+});
+
+test('the words of the check: one problem, the name of the file, what goes only without errors', async () => {
+    const p = await s.project(PAGE, ITEMS);
+    const c = await p.check('items', 'id,title\n1,B\n5,', { name: 'a%22b.csv', mode: 'replace' });
+    const page = async () => (await s.page(c.address)).replace(/&quot;/g, '"');
+    assert.match(await page(), /1 problem in the file\. Nothing can be imported until it is gone: correct the file/);
+    assert.match(await page(), /File: a"b\.csv/);
+    const shown = await c.screen();
+    assert.deepStrictEqual([shown.hasRemoved, shown.hasCounts, shown.removedIds], [false, false, '']);
+    assert.doesNotMatch(await page(), /are removed: /);
+    const two = await p.check('items', 'title,price\n,1\n,2');
+    assert.match(await s.page(two.address), /2 problems in the file/);
 });

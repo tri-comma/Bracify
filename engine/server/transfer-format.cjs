@@ -203,4 +203,7 @@ function decodeText(bytes, wanted = 'auto') {
     throw new UserError(wanted === 'auto' || bom ? 'The file could not be read as text. Save it as CSV (UTF-8) or JSON, and choose it again.' : 'The file could not be read with this text encoding. Choose another one.');
 }
 
-module.exports = { LIMITS, ENCODINGS, UNSAFE_NAMES, risky, guard, unguard, guardNumber, quote, csvLine, parseCsv, parseJson, inspect, decodeText };
+// A number with its word: "1 record", "1,200 records"
+const counted = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+
+module.exports = { counted, LIMITS, ENCODINGS, UNSAFE_NAMES, risky, guard, unguard, guardNumber, quote, csvLine, parseCsv, parseJson, inspect, decodeText };

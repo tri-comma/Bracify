@@ -130,9 +130,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
   ([Exporting, importing and backing up data](docs/en/data-transfer.md)).
 - **Backups of the data** (#131): "Backups" on the "Data" screen makes backups of the data and restores them from a list. One is
   made automatically before an import and a restore. Uploaded files are not in it. Backups hold passwords and personal data as they
-  are, so remove `_sys/backups` before you give the project folder to somebody.
+  are, so remove `_sys/backups` before you give the project folder to somebody. When `_sys/data.db` is damaged or cannot be opened, the
+  "Data" screens now say so and what you can do, instead of "No entities found."
 - **Search, order and pages for records** (#131): the list of records on the "Data" screen can be searched and sorted. **It now
-  shows 50 records at a time.**
+  shows 50 records at a time.** "Edit" and "Delete" are now in the first column, and fields with names such as `電話番号`, which were not
+  shown before, are in the list too (to read only).
 - **A backup before "Use the file"** (#131): "Use the file" makes a backup before it replaces the data. When that is not possible
   (the disk is full, for example), nothing is replaced and the reason is shown.
 - Admin login: password on the Studio settings screen (stored as a hash), `POST /_sys/auth/login` / `logout`,
@@ -391,8 +393,10 @@ change needs nothing from you. Otherwise check these in order. The other changes
   書き出しも取り込みもしません（[データの書き出し・取り込み・バックアップ](docs/ja/data-transfer.md)）。
 - **データのバックアップと復元** (#131): 「Data」の「Backups」で、データのバックアップを作り、一覧から戻せます。取り込みと復元の前には
   自動で作ります。アップロードしたファイルは含みません。バックアップにはパスワードと個人情報がそのまま入るので、プロジェクトのフォルダを
-  人に渡すときは、先に `_sys/backups` を消してください。
+  人に渡すときは、先に `_sys/backups` を消してください。`_sys/data.db` が壊れているときや開けないときは、「No entities found.」ではなく、
+  その理由とできることを「Data」の画面に表示します。
 - **レコードの検索・並び替え・ページ送り** (#131): 「Data」の画面のレコードの一覧に、検索と並び替えが付きました。**一覧は 50 件ずつの表示に変わります**。
+  「Edit」と「Delete」はいちばん左の列に移り、これまで一覧に出なかった `電話番号` のような名前の項目も表示します（編集はできません）。
 - **「Use the file」の前の自動バックアップ** (#131): 「Use the file」は、データを置き換える前にバックアップを作ります。ディスクの空きが足りないなどで
   作れないときは、置き換えずに理由を表示します。
 - 管理者ログイン: Studio の設定画面でのパスワード設定（ハッシュで保存）、`POST /_sys/auth/login` / `logout`、
