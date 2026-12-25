@@ -437,9 +437,17 @@ test('Electron: a Japanese computer: the menu, the question of the start and the
         await see('choices');
         await press('English');
         await see('english');
+        // The menu of a Mac, made anew for another language: nothing of Electron's own menus is missing
+        const { platform } = process;
+        const tree = (m) => m.items.filter(i => i.type !== 'separator').map(i => (i.submenu ? [i.label, ...tree(i.submenu)] : [i.role, i.label].filter(Boolean).join(' ')));
+        Object.defineProperty(process, 'platform', { value: 'darwin' });
+        await press('日本語');
+        Object.defineProperty(process, 'platform', { value: platform });
+        say({ mac: tree(require('electron').Menu.getApplicationMenu()) });
+        await press('English');
         window.close();
     };`, { home, lang: 'ja-JP' });
-    const { first } = await app.line('first'), { choices } = await app.line('choices'), { english } = await app.line('english');
+    const { first } = await app.line('first'), { choices } = await app.line('choices'), { english } = await app.line('english'), { mac } = await app.line('mac');
     assert.strictEqual(await exitOf(app), 0);
     const [box] = app.lines().filter(l => l.box);
     assert.strictEqual(box.box, 'Bracify Studio を起動できませんでした。');
@@ -454,6 +462,13 @@ test('Electron: a Japanese computer: the menu, the question of the start and the
     assert.ok(english.labels.every(l => /^[A-Z][\w' ]+$/.test(l)), english.labels.join());
     assert.strictEqual(english.lang, 'en');
     assert.match(english.text, /Same as this computer/);
+    assert.deepStrictEqual(mac.slice(0, 2), [
+        ['Bracify Studio', 'about Bracify Studio について', 'services サービス', 'hide Bracify Studio を隠す', 'hideothers ほかを隠す', 'unhide すべてを表示', 'quit Bracify Studio を終了'],
+        ['編集', 'undo 元に戻す', 'redo やり直す', 'cut 切り取り', 'copy コピー', 'paste 貼り付け', 'pasteandmatchstyle 書式なしで貼り付け', 'delete 削除', 'selectall すべて選択',
+            ['自動置換', 'showsubstitutions 自動置換を表示', 'togglesmartquotes スマート引用符', 'togglesmartdashes スマートダッシュ記号', 'toggletextreplacement テキストの置き換え'],
+            ['スピーチ', 'startspeaking 読み上げを開始', 'stopspeaking 読み上げを停止']]
+    ]);
+    assert.deepStrictEqual(mac[3], ['ウィンドウ', 'minimize 最小化', 'zoom 拡大 / 縮小', 'front すべてを手前に移動']);
 
     const again = electron(`${look} exports.shown = async ({ window, js, say }) => { say({ again: { ...menu(), text: await js('document.body.innerText') } }); window.close(); };`, { home, lang: 'ja-JP' });
     const { again: seen } = await again.line('again');

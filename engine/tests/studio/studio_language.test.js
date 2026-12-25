@@ -318,5 +318,6 @@ const EngineServer = require('./server/index.cjs');
     assert.strictEqual(child.status, 0, child.stderr);
     const seen = JSON.parse(child.stdout.trim().split('\n').pop());
     assert.strictEqual(seen.shown, true);
+    assert.strictEqual(seen.key, true, 'a {t.key} in the page of a site is not a text of Studio');
     assert.ok(seen.status === 404 || seen.status === 405, String(seen.status));
 });

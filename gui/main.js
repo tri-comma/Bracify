@@ -235,9 +235,15 @@ function setMenu() {
     const mac = process.platform === 'darwin', line = { type: 'separator' };
     const roles = (...names) => names.map(role => ({ role, label: t(`menu.${role}`) }));
     const goBack = () => { if (mainWindow && mainWindow.webContents.canGoBack()) mainWindow.webContents.goBack(); };
+    // The rest of the Edit menu of a Mac, as in the default one of Electron
+    const macEdit = [
+        ...roles('pasteAndMatchStyle', 'delete', 'selectAll'), line,
+        { label: t('menu.substitutions'), submenu: [...roles('showSubstitutions'), line, ...roles('toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement')] },
+        { label: t('menu.speech'), submenu: roles('startSpeaking', 'stopSpeaking') }
+    ];
     Menu.setApplicationMenu(Menu.buildFromTemplate([
         ...(mac ? [{ role: 'appMenu', label: t('gui.app'), submenu: [...roles('about'), line, ...roles('services'), line, ...roles('hide', 'hideOthers', 'unhide'), line, ...roles('quit')] }] : []),
-        { role: 'editMenu', label: t('menu.edit'), submenu: [...roles('undo', 'redo'), line, ...roles('cut', 'copy', 'paste', ...(mac ? ['pasteAndMatchStyle'] : []), 'delete'), ...(mac ? [] : [line]), ...roles('selectAll')] },
+        { role: 'editMenu', label: t('menu.edit'), submenu: [...roles('undo', 'redo'), line, ...roles('cut', 'copy', 'paste'), ...(mac ? macEdit : [...roles('delete'), line, ...roles('selectAll')])] },
         {
             label: t('menu.view'),
             submenu: [{ label: t('menu.back'), accelerator: mac ? 'Cmd+[' : 'Alt+Left', click: goBack }, ...roles('reload'), line, ...roles('resetZoom', 'zoomIn', 'zoomOut')]

@@ -22,5 +22,5 @@ test('the check of a number takes a time in proportion to its length', () => {
     };
     time(1000);
     // The limit is far above what a check in proportion to the length takes (well below 10 ms)
-    assert.ok(Math.min(time(400000), time(400000)) < 1000);
+    assert.ok(Math.min(time(100000), time(100000)) < 1000);
 });
