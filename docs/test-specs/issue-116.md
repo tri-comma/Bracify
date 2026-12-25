@@ -19,12 +19,12 @@ export R=/home/user/Bracify WANT=<PR の先頭のコミット>
 [ "$(git -C $R rev-parse HEAD)" = "$WANT" ] || echo "対象のコミットが違う。ここで止める"
 W=$(mktemp -d) || exit; chmod 755 "${W:?}"; export W TMPDIR="$W/tmp" C="$W/clone" E="$W/empty" P=4870 PID=
 export S="$W/サイト 1" B=http://localhost:$P NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1
-mkdir -p "$TMPDIR" "$E" "$W/log" "$W/展開 先" "$W/node-home" "$S/_sys/data"
+mkdir -p "$TMPDIR" "$E" "$W/log" "$W/展開 先" "$W/node-home" "$S/_sys/data" && cd "$W"      # $R の中では作業しない
 snap() { (cd "$1" 2>/dev/null || { echo なし; exit; }; find . -printf '%y %p %l\n' | sort; find . -type f -exec sha256sum {} + | sort -k2); }
 real() { snap ~/.bracify; snap ~/.config/@bracify; git -C $R status --short; }; real > $W/log/real.0
 
 git clone -q $R $C && (cd $C && npm ci) && cp -a $C $W/base        # base は、ビルドする前のきれいな複製
-fork() { cp -a "$W/base" "$W/$1" && cd "$W/$1"; }                  # 項目ごとに新しい複製を作って入る。終わったら: cd $W; rm -rf "${W:?}/<名前>"
+fork() { cp -a "$W/base" "$W/$1" && cd "$W/$1"; }                  # 項目ごとに新しい複製を作って入る（失敗したら先へ進まない）。終わったら: cd $W; rm -rf "${W:?}/<名前>"
 (cd $C && npm run package) 2>&1 | tee $W/log/z01.txt; echo "rc=${PIPESTATUS[0]}"     # Z-01
 V=$(node -p "require('$C/gui/package.json').version"); Z=$C/dist/package/Bracify-Studio-$V-linux-x64.zip
 unzip -q "$Z" -d "$W/展開 先"; export T="$W/展開 先/Bracify-Studio-$V"; export N="$T/resources" EXE="$T/bracify-studio"; snap "$T" > $W/log/t.0
@@ -65,7 +65,7 @@ cd / && rm -rf "${W:?}"
 | Z-04 | `find "$T"` で、`@bracify/engine` のフォルダ ／ `*.node` ／ `.env*` `.git*` `.npmrc` `.DS_Store` `*.db` `*.sqlite*` `*.log` `*.pem` `*.key` `*.ppk` `session.key` `tests` を探す。`(cd "$N/node_modules/sqlite3" && find . -type f)` | 1 つ ／ `node_sqlite3.node` の 1 つ ／ 0 件。`sqlite3` は `lib/`・`LICENSE`・`package.json`・`build/Release/node_sqlite3.node` だけ | 2.4, 2.5 |
 | Z-05 | `ls "$N/node_modules" "$N/app/node_modules"` で `socket.io` `node-addon-api` `prebuild-install` `tar` `node-gyp` `cpu-features` `nan` `electron` と、`bindings` `ssh2` `jsdom` `express` を探す | 前の 8 つは無い。後の 4 つはある | 2.4 |
 | Z-06 | `grep -rlaiF "$C" "$N/app" "$N/studio" "$N/node_modules" "$T/LICENSE.txt" "$T/THIRD-PARTY-NOTICES.txt"` | 0 件。Electron の配布物のファイルは対象外 | 2.5 |
-| Z-07 | 改行の設定・未追跡・変更中をまとめて見る: `git clone -q -c core.autocrlf=true $R $W/z07; cp -a $W/base/node_modules $W/z07/; cd $W/z07`。`echo A=1 > gui/.env; echo x > gui/memo.txt; echo x > studio/data.db; echo '/* x */' >> studio/common.css` → `node scripts/package/build.mjs`。zip を展開し、`app`・`studio`・`@bracify/engine` を `$N` と `diff -r`。最後に `cd $W; rm -rf "${W:?}/z07"` | 成功する。コミットしていない変更は配布物に入らないと表示される。差は 0（足した物が無く、改行も同じ） | 2.4, 6 |
+| Z-07 | 改行の設定・未追跡・変更中をまとめて見る: `git clone -q -c core.autocrlf=true $R $W/z07 && cp -a $W/base/node_modules $W/z07/ && cd $W/z07`。`echo A=1 > gui/.env; echo x > gui/memo.txt; echo x > studio/data.db; echo '/* x */' >> studio/common.css` → `node scripts/package/build.mjs`。zip を展開し、`app`・`studio`・`@bracify/engine` を `$N` と `diff -r`。最後に `cd $W; rm -rf "${W:?}/z07"` | 成功する。コミットしていない変更は配布物に入らないと表示される。差は 0（足した物が無く、改行も同じ） | 2.4, 6 |
 | Z-08 | `cmp "$T/LICENSE.txt" $C/LICENSE`。`ez=$(find ~/.cache/electron -name 'electron-v45.*-linux-x64.zip' \| head -1)` として、`unzip -p "$ez" LICENSE \| cmp - "$T/LICENSE.electron.txt"`、`LICENSES.chromium.html` も同じ。`$N` の全パッケージ（`@bracify/*` を除く）の名前と版を `THIRD-PARTY-NOTICES.txt` と照らす | どれも同じ内容。過不足が無く、1 件ごとに名前・版・ライセンスと、本文か配布元がある（著者は、あれば）。空欄や `undefined` が無い | 2.6 |
 | Z-09 | 2 節の最後の `real` の比較 | 差が無い（ビルドの中の smoke も、本物のホームに触れない） | 6 |
 
@@ -80,9 +80,9 @@ cd / && rm -rf "${W:?}"
 | K-03 | a: `openssl genpkey -algorithm ed25519 > "$Q/node_modules/express/note.txt"` ／ b: `echo "$C/x" >> "$Q/node_modules/sqlite3/build/Release/node_sqlite3.node"` | どれも失敗（拡張子でなく中身で見つける） |
 | K-04 | a: `rm -r "$Q/node_modules/bindings"` ／ b: `rm "$Q/node_modules/@bracify/engine/server/auth.cjs"` ／ c: `echo >> "$Q/app/main.js"` | どれも失敗 |
 | K-05 | `echo "$C/x" >> "$M/LICENSES.chromium.html"` | 絶対パスの違反にはならない |
-| K-06 | `fork k06; GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.9.9 npm run package` ／ `build.mjs` を `process.exit(0)`、`check.mjs` を `process.exit(1)` だけにして `npm run package` | ビルドの前に失敗し、両方の版が出る ／ 0 以外で終わり、smoke に進まない |
-| K-07 | `fork k07; npm uninstall socket.io -w gui --package-lock-only --ignore-scripts; git commit -qam x; node scripts/package/build.mjs; npm run test:package`。続けて `echo "require('tar')" >> gui/main.js` で `npm run test:package` | 警告に `socket.io` が出るが、ビルドもテストも成功する ／ 切った名前を直接読み込んだので失敗する |
-| K-08 | `fork k08` の `node_modules/electron/checksums.json` で Linux x64 の zip の値を 1 文字変え、`mkdir $W/ec; electron_config_cache=$W/ec node scripts/package/build.mjs`（**本物のキャッシュは消さない**） | チェックサムの違いで失敗する |
+| K-06 | `fork k06 && GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.9.9 npm run package` ／ `build.mjs` を `process.exit(0)`、`check.mjs` を `process.exit(1)` だけにして `npm run package` | ビルドの前に失敗し、両方の版が出る ／ 0 以外で終わり、smoke に進まない |
+| K-07 | `fork k07 && { npm uninstall socket.io -w gui --package-lock-only --ignore-scripts; git commit -qam x; node scripts/package/build.mjs; npm run test:package; }`。続けて `echo "require('tar')" >> gui/main.js` で `npm run test:package` | 警告に `socket.io` が出るが、ビルドもテストも成功する ／ 切った名前を直接読み込んだので失敗する |
+| K-08 | `fork k08` の `node_modules/electron/checksums.json` で Linux x64 の zip の値を 1 文字変え、`mkdir $W/ec; XDG_CACHE_HOME=$W/ec node scripts/package/build.mjs`（**本物のキャッシュは消さない**） | チェックサムの違いで失敗する |
 
 ## 5. Node.js の無い状態で使えること（A）
 
@@ -167,17 +167,17 @@ const inList = async () => { await until('一覧に残っていること', () =>
 
 ## 6. 壊れた Studio を smoke が見逃さないこと（S）
 
-`try smoke S-01 'rm "$Q/app/server.js"'` の形で 1 つずつ実行する（中身の検査は通さない）。「失敗」は、`rc` が 0 以外で、**どこまで進んだか（1〜6）と理由が出力から分かること**。壊した物の名前が出る必要は無い。始める前に `sleep 9999 & other=$!` を動かし、終わったら `kill $other` で止める。
+`try smoke S-01 'rm "$Q/app/server.js"'` の形で 1 つずつ実行する（中身の検査は通さない）。「失敗」は、`rc` が 0 以外で、**どこまで進んだか（1〜6）と理由が出力から分かること**。壊した物の名前が出る必要は無い。始める前に `sleep 9999 & other=$!` を動かし、`ls -A $TMPDIR > $W/log/tmp.0` を取り、終わったら `kill $other` で止める。
 
 | ID | 壊し方 | 期待結果 |
 |---|---|---|
 | S-01 | `rm "$Q/app/server.js"` | 4 で失敗。理由: `Cannot find module`、または画面が出ないままの時間切れ |
-| S-02 | `echo 'setInterval(() => {}, 1000)' > "$Q/app/main.js"`（画面を作らない） | 4 で失敗。理由: 時間切れ。固まらない |
+| S-02 | `echo "setInterval(() => {}, 1000)" > "$Q/app/main.js"`（画面を作らない） | 4 で失敗。理由: 時間切れ。固まらない |
 | S-03 | `sed -i "1i setTimeout(() => process.exit(0), 5000);" "$Q/app/main.js"` | 4 か 5 で失敗。理由: 途中終了 |
 | S-04 | `rm "$Q/node_modules/sqlite3/build/Release/node_sqlite3.node"` | 1 か 2 で失敗。理由: 保存できない、またはモジュールが読めない |
 | S-05 | `rm "$Q/studio/project.html"` | 5 で失敗。理由: プレビューの開始まで進めない |
-| S-06 | `sed -i "1i require('fs').writeFileSync(__dirname + '/written.txt', 'x');" "$Q/app/main.js"` | 6 で失敗。理由: 展開したフォルダに増えたファイルの名前 |
-| S-07 | S-01〜S-06 の後に `ps -eo pid,args \| grep -E 'bracify-studio\|Xvfb\|start.cjs' \| grep -vE 'grep\|defunct'`、`kill -0 $other`、`ls -A $TMPDIR` | 起動したものと一時フォルダが残らない。関係の無い `sleep` は動いたまま |
+| S-06 | `sed -i "1i require(\"fs\").writeFileSync(__dirname + \"/written.txt\", \"x\");" "$Q/app/main.js"` | 6 で失敗。理由: 展開したフォルダに増えたファイルの名前 |
+| S-07 | S-01〜S-06 の後に `ps -eo pid,args \| grep -E 'bracify-studio\|Xvfb\|start.cjs' \| grep -vE 'grep\|defunct'`、`kill -0 $other`、`ls -A $TMPDIR \| diff $W/log/tmp.0 -` | 起動したものと一時フォルダが残らない。関係の無い `sleep` は動いたまま |
 
 ## 7. ワークフロー（W）と署名の場所（G）
 
@@ -192,7 +192,7 @@ const inList = async () => { await until('一覧に残っていること', () =>
 | W-05 | `workflow.test.mjs` の release ジョブのテストを読む（実行は K-01） | YAML から取り出した本物の shell を動かしている。一覧にタグが無ければ draft を作る。draft が 1 件なら添付だけ差し替え。公開済み・複数・照会の失敗・zip がちょうど 3 つでない（不足・余分）は、何も書き込まずに失敗 | 7, 14 |
 | W-06 | `$W/w06` で `release.yml` の `*.zip` を作る段の shell を、偽の zip 3 つと `TAG='v1$(touch pwned)'`・`TAG='v1";touch pwned;"'` で動かす | どちらも失敗し、`pwned` ができない | 7 |
 | G-01 | `sign.mjs` と呼び出し元を読む | 署名は `sign.mjs` だけにあり、packager の後・zip の前。macOS は `.app` 全体へのアドホック署名と検証で、失敗すればビルドも失敗。ほかの OS では何もしない。証明書を足す場所がコメントで分かり、空の変数や秘密の値の枠は無い | 10 |
-| G-02 | `git -C $R grep -n 'no-sandbox' -- . ':!docs/test-specs'` | 実際に付けるのは `smoke.mjs` の Linux の分岐だけ。利用者向けの docs に無い | 5, 6 |
+| G-02 | `git -C $R grep -n 'no-sandbox' -- . ':!docs/test-specs'` | 配布物の検査で付けるのは `smoke.mjs` の Linux の分岐だけ。ほかは `engine/tests` の自動テストだけ。利用者向けの docs に無い | 5, 6 |
 
 ## 8. docs（T）と既存の流れ（E）
 
@@ -206,8 +206,8 @@ const inList = async () => { await until('一覧に残っていること', () =>
 | T-06 | 日英の install.md・deployment.md・studio.md と CHANGELOG・CONTRIBUTING を比べて読む | 日英が同じ内容。「配布済みのインストーラーはありません」が残っていない。ソースからは Node.js 22.12 以上、公開先は 20 以上のまま、最初の `npm start` で Electron をダウンロード、対応 OS は Windows 10・macOS 13 以降。SHA256 は任意で署名の代わりではない | 4, 8, 9 |
 | T-07 | 変えた `.md` のリンクとアンカーを調べる（相対リンクは、ファイルと見出しがあるか。外部は開く） | 切れたリンクが 0 件。日本語以外の README は `docs/en/install.md` へ | 9 |
 | E-01 | `git -C $R diff --stat origin/main...HEAD -- gui engine cli studio examples docs/ja/settings.md` | `gui/package.json`（道具と scripts だけ）の 1 つ。旧 `electron-packager`・旧 `electron-rebuild`・`copy-engine` が残っていない。新しい設定・環境変数が無い | 1, 4 |
-| E-02 | `fork e02; npm test`。続けて `cd engine && node --test tests/*.test.js` | どちらも失敗 0。engine・examples・`test:package` の 3 つが動く | 4, 6 |
-| E-03 | `fork e03; mkdir $W/ec3`。`electron_config_cache=$W/ec3 HOME=$W/ec3 timeout 120 xvfb-run -a npm start -- -- --no-sandbox` を 2 回（root のため。利用者の手順ではない） | 1 回目に Electron を `$W/ec3` へダウンロードし、起動したままになる（時間で止まる）。2 回目はダウンロードしない | 4 |
+| E-02 | `fork e02 && npm test`。続けて `cd engine && node --test tests/*.test.js` | どちらも失敗 0。engine・examples・`test:package` の 3 つが動く | 4, 6 |
+| E-03 | `fork e03 && mkdir $W/ec3`。`electron_config_cache=$W/ec3 HOME=$W/ec3 timeout 120 xvfb-run -a npm start -- -- --no-sandbox` を 2 回（root のため。利用者の手順ではない） | 1 回目に Electron を `$W/ec3` へダウンロードし、起動したままになる（時間で止まる）。2 回目はダウンロードしない | 4 |
 
 ## 9. この環境でできない確認（M。人が行う）
 
