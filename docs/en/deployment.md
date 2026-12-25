@@ -142,12 +142,12 @@ With `BRACIFY_DATA_DIR`, the seed data (`_sys/data/*.json`) and the settings fil
 
 ## Development Flow
 
-There is no downloadable installer yet. You start Studio from the repository.
+If you only want to use Studio, download it as described in [Install and Start](./install.md). This section explains how to start Studio from the source in the repository (for developers; also for Linux, and while no zip whose name starts with `Bracify-Studio-` is available).
 
-1. Install Node.js, get the repository, and run `npm install` at the root (this sets up Electron for Studio and the native SQLite module).
-2. Run `npm start` at the root to launch Studio. The list of your projects appears.
+1. Install Node.js 22.12 or later, get the repository, and run `npm install` at the root (this also sets up the native SQLite module).
+2. Run `npm start` at the root to launch Studio. The list of your projects appears. The first time, it downloads Electron itself, so it needs an internet connection and takes a while.
 3. Create a project with "New project", or open an existing folder with "Open project", then press "Start preview" ([Bracify Studio](./studio.md)).
 4. Edit `index.html`, `_parts/header.html`, etc. When you save, open pages [update by themselves](./studio.md#3-automatic-preview-updates).
 5. To publish, publish to your own server from Studio, export a static site, or run server mode on a host that runs Node.js, as described under "Deployment" above.
 
-The only terminal work needed to use Studio is the launch in steps 1 and 2. Building the site after that needs neither a terminal nor configuration files. When Studio starts a project's server, it uses Studio's own runtime (Electron), so running a project does not require a separate Node.js. The CLI (static build) is optional and needs Node.js.
+Even when you start from source, the only terminal work is the launch in steps 1 and 2. Building the site after that needs neither a terminal nor configuration files. When Studio starts a project's server, it uses Studio's own runtime (Electron), so running a project does not require a separate Node.js. The CLI (static build) is optional and needs Node.js.

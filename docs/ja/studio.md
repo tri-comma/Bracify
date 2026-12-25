@@ -4,6 +4,7 @@
 
 `Bracify` には、サイト作りの作業をまとめて行う専用のアプリ（**Bracify Studio**）があります。
 Studio はデスクトップアプリ（Electron 製）で、画面は `Bracify` 自身で作られています。画面の操作に JavaScript は使いません（標準の `<form>` による SSR です）。
+入手と起動の手順は、[インストールと起動](./install.md)にあります。
 
 ## 1. 起動と終了
 

@@ -29,7 +29,7 @@ Bracify busca la simplicidad: "Crea aplicaciones solo con marcado".
 - **Solo marcado HTML**: Crea aplicaciones solo marcando HTML, sin escribir programas.
 - **Creación sin terminal**: Crear páginas, previsualizarlas y gestionar datos no requiere terminal. Bracify Studio, la herramienta GUI, lo resuelve. La CLI (para compilaciones estáticas) es opcional.
 - **Renderizado híbrido**: Desarrolla con `file://` (CSR) y publica como servidor `https://` (SSR) tal cual.
-- **Configuración mínima**: Un proyecto no necesita archivos de configuración ni pasos de compilación. Iniciar Studio requiere Node.js y un `npm install` una sola vez (véase Inicio rápido).
+- **Configuración mínima**: Un proyecto no necesita archivos de configuración ni pasos de compilación. La versión descargable de Studio no necesita Node.js (iniciarlo desde el código fuente sí; véase Inicio rápido).
 - **Portátil**: El proyecto es solo HTML. Llévalo a cualquier parte y ejecútalo de inmediato.
 
 ## Inicio rápido
@@ -38,7 +38,9 @@ Comencemos creando una página simple. Solo toma 4 pasos.
 
 ### 1. Preparación
 
-Inicia Bracify Studio y crea un proyecto con "New project" (se crea una carpeta con un `index.html`). Por ahora Studio se inicia desde el código fuente (requiere Node.js): ejecuta `npm install` una vez en la raíz del repositorio y luego `npm start`. Consulta [Studio](./docs/en/studio.md) para más detalles.
+Descarga de [Releases](https://github.com/tri-comma/Bracify/releases) el archivo `Bracify-Studio-…zip` para tu ordenador, extráelo e inicia Studio (no necesitas Node.js). Los pasos están en [Install and Start](./docs/en/install.md). No elijas «Source code»: no es Studio. Si todavía no hay ningún zip cuyo nombre empiece por `Bracify-Studio-`, o si usas Linux, [inícialo desde el código fuente](./docs/en/deployment.md#development-flow).
+
+Cuando Studio esté abierto, crea un proyecto con "New project" (se crea una carpeta con un `index.html`). Consulta [Studio](./docs/en/studio.md) para más detalles sobre las pantallas.
 
 ### 2. Crear HTML
 

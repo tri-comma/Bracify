@@ -29,7 +29,7 @@ Bracify pursues simplicity: "Build apps just by marking up."
 - **HTML Markup Only**: Build apps just by marking up HTML without writing programs.
 - **Terminal-free Authoring**: Creating pages, previewing and managing data need no terminal. Bracify Studio, the GUI tool, covers it. The CLI (for static builds) is optional.
 - **Hybrid Rendering**: Develop with `file://` (CSR), and publish as a server `https://` (SSR) as is.
-- **Minimal Setup**: A project needs no configuration files or build steps. Starting Studio requires Node.js and a one-time `npm install` (see Quick Start below).
+- **Minimal Setup**: A project needs no configuration files or build steps. The downloadable Studio does not need Node.js (starting from source does; see Quick Start below).
 - **Portable**: The project is just HTML. Carry it anywhere and run it immediately.
 
 ## Quick Start
@@ -38,7 +38,9 @@ Let's start by creating a simple page. It only takes 4 steps.
 
 ### 1. Preparation
 
-Start Bracify Studio and create a project with "New project" (this makes a folder with an `index.html`). Studio is currently started from source (Node.js is required): run `npm install` once at the repository root, then `npm start`. See [Studio](./docs/en/studio.md) for details.
+Download the `Bracify-Studio-…zip` for your computer from [Releases](https://github.com/tri-comma/Bracify/releases), extract it and start Studio (Node.js is not needed). The steps are in [Install and Start](./docs/en/install.md). Do not choose "Source code"; it is not Studio. If there is no zip whose name starts with `Bracify-Studio-` yet, or on Linux, [start from source](./docs/en/deployment.md#development-flow).
+
+Once Studio is running, create a project with "New project" (this makes a folder with an `index.html`). See [Studio](./docs/en/studio.md) for details of the screens.
 
 ### 2. Create HTML
 
