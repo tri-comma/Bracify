@@ -44,6 +44,8 @@ const REFUSALS = [
     ['token', 'ページを読み込み直してから送ってください。', 'Please reload the page and send the form again.'],
     ['cap', '受付を停止しています。', 'This form is not accepting submissions right now.'],
     ['size', '送信内容が大きすぎます。', 'The form is too large.'],
+    ['numberTooLarge', '項目名の番号が大きすぎるか、一覧が長すぎるため、保存しませんでした。', 'Nothing was saved, because a number in a field name is too large or a list is too long.'],
+    ['tooDeep', '項目の入れ子が深すぎるため、保存しませんでした。', 'Nothing was saved, because the fields are nested too deeply.'],
     ['internal', '保存できませんでした。時間をおいてもう一度送ってください。', 'Could not save. Please try again later.']
 ];
 
@@ -88,7 +90,7 @@ for (const [key, ja, en] of REFUSALS) {
 
 test('refusal: every key of the table is covered here', () => {
     assert.deepStrictEqual(REFUSALS.map(r => r[0]),
-        ['adminLogin', 'adminNoPassword', 'duplicateId', 'badId', 'putNoId', 'deleteNoFilter', 'rate', 'tooFast', 'token', 'cap', 'size', 'internal']);
+        ['adminLogin', 'adminNoPassword', 'duplicateId', 'badId', 'putNoId', 'deleteNoFilter', 'rate', 'tooFast', 'token', 'cap', 'size', 'numberTooLarge', 'tooDeep', 'internal']);
 });
 
 test('join(): Japanese messages are joined as they are, English ones with a space', () => {

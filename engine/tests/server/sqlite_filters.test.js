@@ -62,3 +62,29 @@ test('SQLiteAdapter: operators and non-string equality filters', async (t) => {
     await adapter.close();
     fs.rmSync(projectRoot, { recursive: true, force: true });
 });
+
+test('SQLiteAdapter: a stored record that is nested too deeply for SQLite counts as one without the field', async () => {
+    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bracify-deep-'));
+    const adapter = new SQLiteAdapter({ sqlite3, projectPath: projectRoot });
+    await adapter.init();
+    try {
+        await adapter.save('items', 'a', { name: 'A', price: 2, _created_at: '2026-01-02T00:00:00.000Z' });
+        await adapter.save('items', 'b', { name: 'B', price: 1, _created_at: '2026-01-01T00:00:00.000Z' });
+        await adapter._run('INSERT INTO data_records (entity, id, value) VALUES (?, ?, ?)', ['items', 'deep', '{"name":"D","price":3,"m":' + '['.repeat(1001) + ']'.repeat(1001) + '}']);
+        const ids = async (f) => (await adapter.find('items', f)).map(r => r.id);
+        assert.deepStrictEqual(await ids({ _sort: 'price' }), ['deep', 'b', 'a']);
+        assert.deepStrictEqual(await ids({ _sort: 'price', _order: 'desc' }), ['a', 'b', 'deep']);
+        assert.deepStrictEqual(await ids({ _sort: '_created_at' }), ['b', 'a', 'deep']);
+        assert.deepStrictEqual(await ids({ name: 'A' }), ['a']);
+        assert.deepStrictEqual(await ids({ name: 'A*' }), ['a']);
+        assert.deepStrictEqual(await ids({ 'name:ne': 'A' }), ['b', 'deep']);
+        assert.deepStrictEqual(await ids({ 'price:gte': '1' }), ['a', 'b']);
+        assert.deepStrictEqual(await ids({ 'name:gt': 'A' }), ['b']);
+        assert.strictEqual(await adapter.count('items', { price: '1' }), 1);
+        await adapter.remove('items', { name: 'B' });
+        assert.deepStrictEqual(await ids({}), ['a', 'deep']);
+    } finally {
+        await adapter.close();
+        fs.rmSync(projectRoot, { recursive: true, force: true });
+    }
+});

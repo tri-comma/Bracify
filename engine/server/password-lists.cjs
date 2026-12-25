@@ -2,6 +2,7 @@
 // as a whole, so the passwords that were not sent are put back into its items, where it is certain which item is which.
 //   at: the states of name-patterns.cjs, at the list or the item
 const { isObj, isAlways, walkKey, allBlank } = require('./name-patterns.cjs');
+const { toText } = require('../lib/engine.cjs');
 
 // A list of plain values (pins.0, pins.1): a position that was not sent gets the stored value of the same position
 function fillPositions(stored, merged) {
@@ -104,7 +105,7 @@ function lacks(needs, item) {
     });
 }
 
-const idOf = (item) => !isObj(item) || item.id === undefined || item.id === null || item.id === '' ? null : String(item.id);
+const idOf = (item) => !isObj(item) || item.id === undefined || item.id === null || item.id === '' ? null : toText(item.id);
 
 // The names in any of the new items, as nested objects: a field that the form does not send is not compared
 function sentNames(items) {
