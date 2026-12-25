@@ -1,3 +1,4 @@
+const path = require('path');
 const crypto = require('crypto');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
@@ -102,7 +103,7 @@ class StudioPublish {
             ...opts,
             transport: require('./publish/ssh.cjs'),
             keyStore: require('./publish/studio-key.cjs'),
-            enginePath: require('path').resolve(__dirname, '..')
+            enginePath: path.resolve(__dirname, '..')
         }));
         const targetFields = { publish_host: target.host, publish_port: target.port, publish_user: target.user, publish_domain: target.domain };
         // A different server: nothing recorded for the previous one applies any more
@@ -172,8 +173,10 @@ class StudioPublish {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
             try {
-                const projectPath = await this.studioData.resolveProjectPath(id);
+                await this.studioData.resolveProjectPath(id);
+                // From one record, read last: "Change folder" may have run during the check
                 const rec = await this.findRecord(id);
+                const projectPath = path.resolve(rec.path);
                 const running = this.jobs.get(id);
                 if (running && running.status === 'running') return res.redirect(303, pageUrl(id, `&job=${running.id}`));
 

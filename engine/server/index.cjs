@@ -153,7 +153,8 @@ class EngineServer {
         if (this.manageProjects) {
             this.studioData = new StudioData(this);
             // Never leave orphaned children if the parent dies
-            process.on('exit', () => this.processManager.killAllSync());
+            this.onExit = () => this.processManager.killAllSync();
+            process.on('exit', this.onExit);
         }
 
         // Cache loaded renderer
@@ -872,7 +873,8 @@ class EngineServer {
                 if (action === 'start') {
                     const projectPath = record.path ? path.resolve(record.path) : '';
                     const info = await this.processManager.start(id, projectPath, record.port);
-                    await projects.update(id, { status: 'running', pid: info.pid, port: info.port });
+                    // A port saved while the preview was starting is the user's, for the next start
+                    await projects.update(id, (now) => ({ status: 'running', pid: info.pid, ...(String(now.port) === String(record.port) ? { port: info.port } : {}) }));
                 } else {
                     await this.processManager.stop(id);
                     await projects.update(id, { status: 'stopped', pid: '' });
@@ -1824,6 +1826,7 @@ class EngineServer {
         return new Promise((resolve, reject) => {
             if (this.server) return resolve(this.port);
             this.processManager.closed = false;
+            if (this.onExit && !process.listeners('exit').includes(this.onExit)) process.on('exit', this.onExit);
 
             const onListening = (err) => {
                 // Express 5 passes listen errors (e.g. EADDRINUSE) to the callback
@@ -1842,6 +1845,7 @@ class EngineServer {
     async stop() {
         clearTimeout(this.writeSchemaTimer);
         await this.processManager.stopAll();
+        if (this.onExit) process.off('exit', this.onExit);
         return new Promise((resolve, reject) => {
             if (this.watcher) {
                 this.watcher.close();

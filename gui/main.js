@@ -17,6 +17,11 @@ let studioUrl = '';
 let log = null;
 let quitState = ''; // '' | 'asking' | 'stopping' | 'done'
 let lastCrash = 0;
+let shown = false; // the window has shown the project list
+let opening = null; // the start (or restart) in progress; settles when it ended or gave up
+let asking = false; // a question of the start is on the screen
+let onCrash = null; // told when the window stops working while it loads the project list
+let openAgain = false; // Studio was started again while it was ending
 
 const dataDir = keyPaths().dir;
 const list = path.join(dataDir, 'data.db');
@@ -27,6 +32,8 @@ function showLog() {
     if (log.file) shell.showItemInFolder(log.file);
 }
 
+const openInBrowser = (url) => shell.openExternal(url).catch((e) => logger(`Could not open ${url} in the browser: ${e.message}`));
+
 // A message box on the window when there is one. options: { message, detail, buttons: [[label, answer], ...], ... }
 async function ask({ buttons, ...options }) {
     const all = { type: 'warning', title: TEXT.APP, noLink: true, buttons: buttons.map(b => b[0]), ...options };
@@ -35,10 +42,13 @@ async function ask({ buttons, ...options }) {
     return buttons[response][1];
 }
 
-// Asks again after "Show log"
+// A question of the start; asks again after "Show log". 'quit' without a dialog once Studio is ending.
 async function askWithLog(options) {
     for (;;) {
-        const answer = await ask(options);
+        if (quitState) return 'quit';
+        asking = true;
+        const answer = await ask(options).finally(() => { asking = false; });
+        if (quitState) return 'quit';
         if (answer !== 'log') return answer;
         showLog();
     }
@@ -91,23 +101,28 @@ function createWindow() {
         const where = whereToOpen(url, new URL(studioUrl).origin);
         if (where === 'stay') return;
         event.preventDefault();
-        if (where === 'browser') shell.openExternal(url);
+        if (where === 'browser') openInBrowser(url);
     };
     contents.on('will-navigate', guard);
     contents.on('will-redirect', guard);
     contents.setWindowOpenHandler(({ url }) => {
-        if (isWebUrl(url)) shell.openExternal(url);
+        if (isWebUrl(url)) openInBrowser(url);
         return { action: 'deny' };
     });
     contents.session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
     contents.session.setPermissionCheckHandler(() => false);
     contents.on('render-process-gone', (_event, details) => {
-        if (quitState || details.reason === 'clean-exit') return;
+        if (ending() || details.reason === 'clean-exit') return;
         logger(`The window stopped working: ${details.reason}`);
         const again = Date.now() - lastCrash < CRASH_WINDOW_MS;
         lastCrash = Date.now();
-        if (again) restart(Object.assign(new Error('The window stopped working twice'), { screen: true }));
-        else contents.reload();
+        if (onCrash) return onCrash(again);
+        if (opening) return; // a question of the start is shown, or the server is being stopped
+        const { publishing, exporting } = systemServer ? systemServer.busy() : {};
+        if (!again) contents.reload();
+        // A publish or an export goes on without the window: only the screen starts over
+        else if (publishing || exporting) setTimeout(() => { if (!ending() && !opening && !window.isDestroyed()) window.loadURL(new URL('/', studioUrl).href).catch(() => { }); }, 1000);
+        else begin(() => restart(problem('The window stopped working twice')));
     });
     // Closing the window ends Studio on every system: a preview must not go on without a window that shows it
     window.on('close', (event) => {
@@ -115,7 +130,32 @@ function createWindow() {
         event.preventDefault();
         app.quit();
     });
+    window.on('closed', () => { mainWindow = null; });
     return window;
+}
+
+const ending = () => quitState === 'stopping' || quitState === 'done';
+const problem = (message) => Object.assign(new Error(message), { screen: true });
+
+// Only one start or restart at a time, and quitting waits for it
+function begin(job) {
+    opening = job().catch((e) => logger(`Starting failed: ${e.stack || e}`)).finally(() => { opening = null; });
+}
+
+// Shows the project list in the window. A window that stops working meanwhile gets a second chance.
+async function loadList() {
+    for (;;) {
+        const crash = new Promise((resolve) => { onCrash = (again) => resolve({ crashed: true, again }); });
+        const load = mainWindow.loadURL(studioUrl).then(() => ({}), (error) => ({ error: loadFailed(error) ? error : null }));
+        let end = await Promise.race([crash, load]);
+        // The load can fail just before the window is reported as gone
+        if (end.error) end = await Promise.race([crash, new Promise((resolve) => setTimeout(resolve, 500, end))]);
+        onCrash = null;
+        if (quitState) return;
+        if (end.crashed && end.again) throw problem('The window stopped working twice');
+        if (end.error) throw Object.assign(end.error, { screen: true });
+        if (!end.crashed) return;
+    }
 }
 
 // Starts the server and shows the project list; asks what to do when that fails
@@ -132,13 +172,15 @@ async function open() {
             studioUrl = started.url;
             if (quitState) return;
             if (!mainWindow) mainWindow = createWindow();
-            try { await mainWindow.loadURL(studioUrl); } catch (e) { if (loadFailed(e)) throw Object.assign(e, { screen: true }); }
+            await loadList();
             if (quitState) return;
+            shown = true;
             mainWindow.show();
             return;
         } catch (e) {
             if (quitState) return;
             if (systemServer) { await systemServer.stop().catch(() => { }); systemServer = null; }
+            if (quitState) return;
             if (!(await reportProblem(e))) return app.quit();
         }
     }
@@ -148,8 +190,16 @@ async function restart(error) {
     const server = systemServer;
     systemServer = null;
     if (server) await server.stop().catch(() => { });
+    if (quitState) return;
     if (await reportProblem(error)) await open();
     else app.quit();
+}
+
+// What must end before the app: the start in progress (SQLite aborts the process when it is torn down in the middle of a
+// call), then the server with its previews. A question of the start is not waited for.
+async function finish() {
+    if (opening && !asking) await opening;
+    if (systemServer) await systemServer.stop();
 }
 
 // Stops the previews before the app ends
@@ -167,14 +217,15 @@ async function quit() {
     }
     quitState = 'stopping';
     if (mainWindow) mainWindow.hide();
-    if (systemServer) {
-        let timer;
-        const limit = new Promise((resolve) => { timer = setTimeout(resolve, QUIT_TIMEOUT_MS); });
-        await Promise.race([systemServer.stop().catch((e) => logger(`Stopping failed: ${e.message}`)), limit]);
-        clearTimeout(timer);
-        systemServer.killPreviews();
-    }
+    let timer;
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, QUIT_TIMEOUT_MS); });
+    await Promise.race([finish().catch((e) => logger(`Stopping failed: ${e.message}`)), limit]);
+    clearTimeout(timer);
+    if (systemServer) systemServer.killPreviews();
+    // app.quit() has no effect inside the before-quit that called this
+    await new Promise((resolve) => setImmediate(resolve));
     quitState = 'done';
+    if (openAgain) app.relaunch();
     app.quit();
 }
 
@@ -195,7 +246,7 @@ function setMenu() {
             label: HELP,
             role: 'help',
             submenu: [
-                { label: DOCUMENTATION, click: () => shell.openExternal(TEXT.DOCUMENTATION_URL) },
+                { label: DOCUMENTATION, click: () => openInBrowser(TEXT.DOCUMENTATION_URL) },
                 { label: SHOW_LOG, click: showLog }
             ]
         }
@@ -206,7 +257,8 @@ if (!app.requestSingleInstanceLock()) {
     app.quit();
 } else {
     app.on('second-instance', () => {
-        if (!mainWindow) return;
+        if (ending()) { openAgain = true; return; }
+        if (!mainWindow || !shown) return;
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.show();
         mainWindow.focus();
@@ -219,8 +271,9 @@ if (!app.requestSingleInstanceLock()) {
         if (!quitState) quit();
     });
     app.whenReady().then(() => {
+        if (quitState) return;
         log = openLog([dataDir, app.getPath('userData')]);
         setMenu();
-        return open();
+        begin(open);
     });
 }

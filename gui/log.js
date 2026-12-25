@@ -8,9 +8,12 @@ const MAX_BYTES = 5 * 1024 * 1024;
 function openLog(folders, maxBytes = MAX_BYTES) {
     let fd = null, file = null, size = 0;
     const open = (target) => {
-        try { fs.renameSync(target, target + '.old'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-        fd = fs.openSync(target, 'w', 0o600);
-        size = 0;
+        // Another program may hold the earlier file (Windows): then the log goes on in the same file, emptied when it is full
+        let kept = 0;
+        try { fs.renameSync(target, target + '.old'); } catch (e) { if (e.code !== 'ENOENT') kept = fs.statSync(target).size; }
+        const go = kept > 0 && kept < maxBytes / 2;
+        fd = fs.openSync(target, go ? 'a' : 'w', 0o600);
+        size = go ? kept : 0;
     };
     for (const folder of folders) {
         try {
@@ -23,10 +26,11 @@ function openLog(folders, maxBytes = MAX_BYTES) {
     return {
         get file() { return file; },
         write(line) {
-            if (fd === null) return;
+            if (file === null) return;
             try {
+                if (fd === null) open(file);
                 const text = Buffer.from(`${new Date().toISOString()} ${line}\n`);
-                if (size + text.length > maxBytes && size) { fs.closeSync(fd); fd = null; open(file); }
+                if (size + text.length > maxBytes && size) { const full = fd; fd = null; fs.closeSync(full); open(file); }
                 fs.writeSync(fd, text);
                 size += text.length;
             } catch (e) { /* a full disk must not stop Studio */ }

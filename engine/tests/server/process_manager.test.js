@@ -49,7 +49,7 @@ const records = async () => {
 };
 const shown = async (id, origin = base) => {
     const html = await (await fetch(origin + '/index.html')).text();
-    return JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data.projects.find(r => r.id === id);
+    return JSON.parse(html.match(/<script type="application\/json" id="__bracify_state__">(.*?)<\/script>/s)[1]).data.projects.items.find(r => r.id === id);
 };
 
 const getRecord = async (id) => (await records()).find(r => r.id === id);

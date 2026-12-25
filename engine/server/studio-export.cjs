@@ -309,8 +309,10 @@ class StudioExport {
             const id = (req.query || {}).project;
             let locked = false, building = false;
             try {
-                const projectPath = await this.studioData.resolveProjectPath(id);
+                await this.studioData.resolveProjectPath(id);
+                // From one record, read last: "Change folder" may have run during the check
                 const rec = await this.findRecord(id);
+                const projectPath = path.resolve(rec.path);
                 if (this.running.has(id)) throw new UserError('An export of this project is already running.');
                 this.running.add(id);
                 locked = true;

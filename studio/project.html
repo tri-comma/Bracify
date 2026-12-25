@@ -19,7 +19,8 @@
         <div data-t-if="!project.id">
             <h1>Project</h1>
             <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
-            <p>This project is not in the list.</p>
+            <p data-t-if="project.unreadable" class="message-error">The project list could not be read. See the log (Help &gt; Show log).</p>
+            <p data-t-if="!project.unreadable">This project is not in the list.</p>
             <p><a href="index.html" class="btn-secondary">Projects</a></p>
         </div>
 

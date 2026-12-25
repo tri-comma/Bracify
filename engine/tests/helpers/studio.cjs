@@ -49,7 +49,7 @@ async function startStudioServer({ desktop = true, dataDir = path.join(tempDir()
     };
     studio.op = (name, fields, id) => studio.post(`/_sys/studio/projects/${name}${id === undefined ? '' : `?project=${encodeURIComponent(id)}`}`, fields);
     studio.open = (folder) => { studio.pick = folder; return studio.op('open'); };
-    studio.list = () => server.studioData.fetch('_sys/studio/projects.json');
+    studio.list = async () => (await server.studioData.fetch('_sys/studio/projects.json')).items;
     studio.page = async (url) => (await fetch(studio.base + url, { headers: { Connection: 'close' } })).text();
     return studio;
 }

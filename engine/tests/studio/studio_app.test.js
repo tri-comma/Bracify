@@ -25,10 +25,12 @@ const cleanups = [];
 after(async () => { for (const c of cleanups) await c(); await H.removeTempDirs(); });
 
 test('every method the app calls on SystemServer exists', () => {
+    const CALL = /\b(systemServer|server|SystemServer)\s*\??\.\s*(\w+)\s*(?:\?\.\s*)?\(/g;
+    assert.deepStrictEqual([...'systemServer.a(); systemServer?.b(); server ?. c?.(); x.server.d'.matchAll(CALL)].map(m => m[2]), ['a', 'b', 'c'], 'control: every way of calling');
     const found = new Set();
     for (const file of ['main.js', 'start-studio.js']) {
         const source = fs.readFileSync(path.join(GUI, file), 'utf8');
-        for (const m of source.matchAll(/\b(systemServer|server|SystemServer)\s*\.\s*(\w+)\s*\(/g)) {
+        for (const m of source.matchAll(CALL)) {
             const owner = m[1] === 'SystemServer' ? SystemServer : SystemServer.prototype;
             assert.strictEqual(typeof owner[m[2]], 'function', `${file} calls ${m[0]}...), which gui/server.js does not have`);
             found.add(m[2]);
@@ -93,6 +95,29 @@ test('a start that fails is closed again, so that the next one works', async () 
     await assert.rejects(launch({ studioDir: path.join(dataDir, 'none') }), /screens are missing/);
 });
 
+test('a project list that cannot be opened is reported, not waited for', { timeout: 20000 }, async () => {
+    const dataDir = path.join(H.tempDir(), 'data');
+    fs.mkdirSync(path.join(dataDir, 'data.db'), { recursive: true });
+    const result = await Promise.race([launch({ dataDir }).then(() => 'started', e => e), sleep(5000).then(() => 'no answer')]);
+    assert.deepStrictEqual(startProblem(result), { reason: 'write', newList: false }, String(result));
+    fs.rmdirSync(path.join(dataDir, 'data.db'));
+    const { systemServer } = await launch({ dataDir });
+    await systemServer.stop();
+});
+
+test('a stopped server leaves no exit listener', async () => {
+    const before = process.listenerCount('exit');
+    const { systemServer } = await launch();
+    assert.strictEqual(process.listenerCount('exit'), before + 1);
+    await systemServer.stop();
+    assert.strictEqual(process.listenerCount('exit'), before);
+    await systemServer.engine.setCurrentProjectPath(H.STUDIO_SRC);
+    await systemServer.start(); // started again: there again, once
+    assert.strictEqual(process.listenerCount('exit'), before + 1);
+    await systemServer.stop();
+    assert.strictEqual(process.listenerCount('exit'), before);
+});
+
 test('why Studio could not start', () => {
     const cases = { SQLITE_CORRUPT: ['list', true], SQLITE_NOTADB: ['list', true], SQLITE_BUSY: ['list', false], SQLITE_FULL: ['disk', false], ENOSPC: ['disk', false], EACCES: ['write', false], EPERM: ['write', false], EROFS: ['write', false], SQLITE_READONLY: ['write', false], SQLITE_CANTOPEN: ['write', false], OTHER: ['other', false] };
     for (const [code, [reason, newList]] of Object.entries(cases)) {
@@ -128,6 +153,29 @@ test('the log: one earlier file is kept, it does not grow without end, and Studi
     const none = openLog([path.join(blocked, 'x')]);
     none.write('x');
     assert.strictEqual(none.file, null);
+});
+
+test('the log goes on when its file cannot be renamed', (t) => {
+    const dir = path.join(H.tempDir(), 'a');
+    openLog([dir]).write('earlier');
+    t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('in use'), { code: 'EBUSY' }); });
+    const log = openLog([dir], 400);
+    assert.strictEqual(log.file, path.join(dir, 'studio.log'));
+    log.write('next');
+    assert.match(fs.readFileSync(log.file, 'utf8'), /earlier[\s\S]*next/);
+    for (let i = 0; i < 50; i++) {
+        log.write('line ' + i);
+        assert.match(fs.readFileSync(log.file, 'utf8'), new RegExp(`line ${i}\n$`));
+        assert.ok(fs.statSync(log.file).size <= 400);
+    }
+    // The file cannot be opened for a moment: recording resumes
+    const { openSync } = fs;
+    let fail = true;
+    t.mock.method(fs, 'openSync', (...a) => { if (fail) throw new Error('no'); return openSync(...a); });
+    for (let i = 0; i < 20; i++) log.write('lost ' + i);
+    fail = false;
+    log.write('back');
+    assert.match(fs.readFileSync(log.file, 'utf8'), /back\n$/);
 });
 
 test('stopping the server while a preview starts leaves no preview', { timeout: 60000 }, async () => {
@@ -276,4 +324,97 @@ test('Electron: a damaged list; the log; a new list; a second start; quitting du
     assert.deepStrictEqual(boxes[2].buttons, ['Keep running', 'Quit']);
     assert.deepStrictEqual(app.lines().filter(l => l.shown).map(l => l.shown), [path.join(data, 'studio.log')]);
     assert.ok(fs.readdirSync(data).some(f => f.startsWith('data.db.broken-')));
+});
+
+// The exit code of the app, or 'running' after a while
+const exitOf = (app, ms = 20000) => Promise.race([app.exited, sleep(ms).then(() => 'running')]);
+
+test('Electron: Quit ends the app after a failure with a window, and the hidden window stays hidden', { skip: noScreen, timeout: 90000 }, async () => {
+    const failing = electron(`exports.created = ({ window }) => { window.loadURL = async () => { throw Object.assign(new Error('x'), { code: 'ERR_CONNECTION_REFUSED' }); }; };
+    exports.before = ({ app, state, say }) => {
+        const { dialog, BrowserWindow } = require('electron'), { showMessageBox } = dialog;
+        dialog.showMessageBox = async (...a) => { app.emit('second-instance'); say({ visible: BrowserWindow.getAllWindows().some(w => w.isVisible()) }); return showMessageBox(...a); };
+    };
+    exports.shown = async ({ say }) => say({ wasShown: true });`);
+    const crashing = electron(`exports.shown = async ({ window, sleep }) => { window.webContents.forcefullyCrashRenderer(); await sleep(2000); window.webContents.forcefullyCrashRenderer(); };`);
+    assert.deepStrictEqual(await Promise.all([failing, crashing].map(a => exitOf(a, 40000))), [0, 0]);
+    assert.deepStrictEqual(failing.lines().map(({ box, ...l }) => box || l), [{ visible: false }, TEXT.START_FAILED]);
+    assert.deepStrictEqual(crashing.lines().filter(l => l.box).map(l => l.box), [TEXT.START_FAILED]);
+});
+
+test('Electron: quitting at any moment of the start ends cleanly', { skip: noScreen, timeout: 120000 }, async () => {
+    for (const ms of [0, 30, 100, 250]) {
+        const app = electron(`exports.before = ({ app, say }) => { app.whenReady().then(() => setTimeout(() => app.quit(), ${ms})); }; exports.shown = async () => { };`);
+        assert.strictEqual(await exitOf(app), 0, `${ms} ms after ready`);
+        assert.deepStrictEqual(app.lines().filter(l => l.box || l.failed), []);
+    }
+    const home = H.tempDir('bs-'), data = path.join(home, '.bracify', 'studio');
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(path.join(data, 'data.db'), 'not a database '.repeat(500));
+    const began = Date.now();
+    const asked = electron(`exports.before = ({ app }) => { require('electron').dialog.showMessageBox = () => { setTimeout(() => app.quit(), 300); return new Promise(() => { }); }; }; exports.shown = async () => { };`, { home });
+    assert.strictEqual(await exitOf(asked), 0, 'while a question of the start is shown');
+    assert.ok(Date.now() - began < 9500, 'the question is not waited for');
+});
+
+test('Electron: started again while it ends: the window stays hidden and Studio opens again afterwards', { skip: noScreen, timeout: 60000 }, async () => {
+    const app = electron(`exports.shown = async ({ app, window, say, sleep }) => {
+        const Server = require(${JSON.stringify(path.join(GUI, 'server.js'))}), { stop } = Server.prototype;
+        app.relaunch = () => say({ relaunch: true });
+        Server.prototype.stop = async function () { app.emit('second-instance'); await sleep(300); say({ visible: window.isVisible() }); return stop.call(this); };
+        window.close();
+    };`);
+    assert.strictEqual(await exitOf(app), 0);
+    assert.deepStrictEqual(app.lines(), [{ visible: false }, { relaunch: true }]);
+});
+
+test('Electron: the window stops working during a publish, and while quitting is asked: only the screen starts over', { skip: noScreen, timeout: 60000 }, async () => {
+    const app = electron(`let answer;
+    exports.shown = async ({ app, window, js, say, sleep }) => {
+        const projects = require(${JSON.stringify(path.resolve(HERE, '../../server/studio-projects.cjs'))});
+        let publishing = true;
+        projects.prototype.busy = () => ({ publishing, exporting: false });
+        const url = window.webContents.getURL(), crash = async () => { window.webContents.forcefullyCrashRenderer(); await sleep(2500); };
+        await crash(); await crash(); await crash();
+        say({ same: window.webContents.getURL() === url, text: await js('document.body.innerText') });
+        require('electron').dialog.showMessageBox = () => new Promise(r => { answer = r; });
+        app.quit(); await sleep(200);
+        await crash();
+        answer({ response: 0 }); await sleep(100);
+        say({ asked: await js('document.body.innerText') });
+        publishing = false;
+        window.close();
+    };`);
+    assert.strictEqual(await exitOf(app, 40000), 0);
+    const [first, asked, ...rest] = app.lines();
+    assert.strictEqual(first.same, true);
+    assert.match(first.text, /No projects yet/);
+    assert.match(asked.asked, /No projects yet/);
+    assert.deepStrictEqual(rest, []);
+    assert.strictEqual((app.log().match(/Server started/g) || []).length, 1, 'the server went on');
+});
+
+test('Electron: the window stops working while the first page loads', { skip: noScreen, timeout: 90000 }, async () => {
+    const script = (times) => `exports.created = ({ window }) => {
+        const load = window.loadURL.bind(window); let n = 0;
+        window.loadURL = (url) => { const p = load(url); if (n++ < ${times}) window.webContents.forcefullyCrashRenderer(); return p; };
+    };
+    exports.shown = async ({ window, js, say, sleep }) => { await sleep(1000); say({ text: await js('document.body.innerText') }); window.close(); };`;
+    const once = electron(script(1)), often = electron(script(100));
+    assert.deepStrictEqual(await Promise.all([exitOf(once, 40000), exitOf(often, 40000)]), [0, 0]);
+    assert.match(once.lines()[0].text, /No projects yet/);
+    assert.deepStrictEqual(often.lines().map(l => l.box), [TEXT.START_FAILED]);
+});
+
+test('Electron: a browser that cannot be opened is written to the log', { skip: noScreen, timeout: 60000 }, async () => {
+    const app = electron(`exports.shown = async ({ window, js, sleep }) => {
+        const { shell, Menu } = require('electron');
+        shell.openExternal = async (url) => { throw new Error('no browser for ' + url); };
+        await js("location.href = 'https://example.com/a'; 1"); await sleep(300);
+        await js("window.open('https://example.com/b'); 1"); await sleep(300);
+        Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).find(i => i.label === ${JSON.stringify(TEXT.MENU.DOCUMENTATION)}).click();
+        await sleep(100); window.close();
+    };`);
+    assert.strictEqual(await exitOf(app), 0);
+    for (const url of ['https://example.com/a', 'https://example.com/b', TEXT.DOCUMENTATION_URL]) assert.ok(app.log().includes('no browser for ' + url), url);
 });

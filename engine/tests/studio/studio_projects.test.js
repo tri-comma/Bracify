@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 // Issue #129: the project list (docs/ja/studio.md "画面と機能")
@@ -382,4 +383,103 @@ test('the screens get no server key and no export record; unknown ids say so', a
         assert.ok(!html.includes('SHA256:FP') && !html.includes('SECRETFILE'), p);
     }
     for (const p of ['/project.html', '/project.html?id=nope', '/remove.html?project=nope']) assert.ok((await s.page(p)).includes('This project is not in the list.'), p);
+});
+
+// away: on another disk, else on the disk of the home folder
+for (const away of [true, false]) test(`more folders that do not answer than Node has threads (${away ? 'another' : 'this'} disk): the screens and the data go on, other folders are found`, { timeout: 60000, skip: !posix }, async (t) => {
+    const good = H.makeSite(path.join(root, 'good'));
+    // Opening a pipe that nobody writes to holds a thread, as a network drive that is gone does
+    const pipes = new Map(Array.from({ length: away ? 6 : 5 }, (_, i) => [path.join(away ? '/mnt/bracify-test' : root, 'gone' + i), path.join(root, 'pipe' + i)]));
+    for (const [folder, pipe] of pipes) { execFileSync('mkfifo', [pipe]); await H.registerProject(s.server, { id: path.basename(folder), name: path.basename(folder), path: folder }); }
+    await H.registerProject(s.server, { id: 'good', name: 'good', path: good }); // the last one in the list
+    const real = fs.promises.stat;
+    t.mock.method(fs.promises, 'stat', async (p, ...rest) => { if (pipes.has(p)) { await (await fs.promises.open(pipes.get(p), 'r')).close(); throw new Error('gone'); } return real.call(fs.promises, p, ...rest); });
+    const look = async () => {
+        const began = Date.now();
+        const html = await Promise.race([s.page('/index.html'), new Promise(r => setTimeout(r, 5000, ''))]);
+        assert.ok(html, 'the screen answers');
+        assert.ok(Date.now() - began < 3000);
+        assert.strictEqual((await db.find('projects', {})).length, pipes.size + 1);
+        const shown = Object.fromEntries((await s.list()).map(p => [p.name, p.missing]));
+        assert.ok([...pipes.keys()].every(p => shown[path.basename(p)]));
+        return !shown.good;
+    };
+    // The system gives up on the folders asked so far
+    const giveUp = async () => {
+        for (let i = 0; i < 10; i++) {
+            for (const p of pipes.values()) try { fs.closeSync(fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); } catch (e) { /* nobody waits */ }
+            await new Promise(r => setTimeout(r, 30));
+        }
+    };
+    try {
+        if (away) { assert.ok(await look()); assert.ok(await look(), 'also while they hold their places'); }
+        else {
+            for (let i = 0; i < 3; i++) { await look(); await giveUp(); }
+            assert.ok(await look(), 'they are known by now');
+        }
+    } finally { await giveUp(); }
+});
+
+test('a list that cannot be read is not shown as an empty one, nor a project as removed', async (t) => {
+    const { id } = await s.open(H.makeSite(path.join(root, 'a')));
+    const { find } = db;
+    const pages = ['/index.html', `/project.html?id=${id}`, `/remove.html?project=${id}`];
+    t.mock.method(db, 'find', (entity, ...rest) => entity === 'projects' ? Promise.reject(new Error('SQLITE_IOERR /secret')) : find(entity, ...rest));
+    for (const p of pages) {
+        const html = await s.page(p);
+        assert.ok(html.includes('The project list could not be read. See the log'), p);
+        assert.ok(!html.includes('No projects yet') && !html.includes('not in the list') && !html.includes('/secret'), p);
+    }
+    t.mock.restoreAll();
+    for (const p of pages) assert.ok(!(await s.page(p)).includes('could not be read'), p);
+    await s.op('remove', {}, id);
+    const [list, project] = [await s.page('/index.html'), await s.page(`/project.html?id=${id}`)];
+    assert.ok(list.includes('No projects yet') && !list.includes('could not be read'));
+    assert.ok(project.includes('not in the list') && !project.includes('could not be read'));
+});
+
+test('publish and export use the folder of the record they start with', async (t) => {
+    const a = H.makeSite(path.join(root, 'a'), 'AAA'), b = H.makeSite(path.join(root, 'b'), 'BBB'), out = path.join(root, 'out');
+    const { id } = await s.open(a);
+    const { studioData } = s.server, { projects, publish } = studioData;
+    // The folder is changed while the old one is being checked
+    const resolve = studioData.resolveProjectPath;
+    let to = b;
+    t.mock.method(studioData, 'resolveProjectPath', async function (pid) { const r = await resolve.call(this, pid); if (to) { const next = to; to = null; await projects.update(pid, { path: next }); } return r; });
+    assert.strictEqual((await s.post(`/_sys/studio/export?project=${id}`, { dir: out })).error, null);
+    assert.match(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), /BBB/);
+    to = a;
+    let sent;
+    t.mock.method(publish, 'start', (_id, projectPath) => { sent = projectPath; return { id: 'j' }; });
+    await s.post(`/_sys/studio/publish?project=${id}`, { host: 'srv.example.org', user: 'root', password: 'x' });
+    assert.strictEqual(sent, a);
+});
+
+test('a port saved while the preview starts is kept', async (t) => {
+    const { id } = await s.open(H.makeSite(path.join(root, 'a')));
+    let during = async () => { };
+    t.mock.method(s.server.processManager, 'start', async () => { await during(); return { pid: 1, port: 3456 }; });
+    const start = () => s.post('/_sys/server/start', { id, 'data-t-redirect': '/index.html' });
+    during = () => s.op('update', { name: 'a', port: '4567' }, id);
+    assert.strictEqual((await start()).error, null);
+    assert.deepStrictEqual([(await record(id)).port, (await record(id)).status], [4567, 'running']);
+    during = async () => { };
+    await start();
+    assert.strictEqual((await record(id)).port, 3456, 'otherwise the port in use is saved');
+});
+
+test('remove: the reason instead of the button while a publish or an export runs', async () => {
+    const { id } = await s.open(H.makeSite(path.join(root, 'a')));
+    const { publish, exporter } = s.server.studioData, page = () => s.page(`/remove.html?project=${id}`);
+    const button = `/_sys/studio/projects/remove?project=${id}`;
+    publish.jobs.set(id, { status: 'running' });
+    let html = await page();
+    publish.jobs.delete(id);
+    assert.ok(html.includes('Publishing is in progress. You can remove the project when it ends.') && !html.includes(button) && html.includes('Cancel'));
+    exporter.running.add(id);
+    html = await page();
+    exporter.running.delete(id);
+    assert.ok(html.includes('An export is in progress. You can remove the project when it ends.') && !html.includes(button));
+    html = await page();
+    assert.ok(html.includes(button) && !html.includes('is in progress'));
 });

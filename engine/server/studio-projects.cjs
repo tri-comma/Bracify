@@ -67,12 +67,12 @@ class StudioProjects {
 
     // Changes some fields of a record (undefined deletes one). The record is read again and the changes run one after another:
     // a preview start waits up to 30 seconds, and saving what it read before would undo a new name. A removed record is
-    // updated too, so that a publish that is just ending is never lost.
+    // updated too, so that a publish that is just ending is never lost. fields: an object, or (record as it is now) => object.
     update(id, fields) {
         const run = async () => {
             const record = ((await db.find('projects', { id: String(id) })) || [])[0];
             if (!record) throw new UserError(`Project not found: ${id}`);
-            await db.save('projects', record.id, { ...record, ...fields, id: record.id });
+            await db.save('projects', record.id, { ...record, ...(typeof fields === 'function' ? fields(record) : fields), id: record.id });
         };
         const job = this.writes.then(run, run);
         this.writes = job.catch(() => { });
@@ -129,6 +129,19 @@ class StudioProjects {
 
     async list() {
         return (await this.located()).filter(p => !p.rec.removed).map(p => this.view(p));
+    }
+
+    // For the screens: a list that cannot be read must not look like an empty one, nor a project like one that was removed
+    async forScreen(id) {
+        try {
+            if (id !== undefined) return await this.describe(id);
+            const items = await this.list();
+            return { items, none: !items.length, unreadable: false };
+        } catch (e) {
+            if (e.userSafe) throw e;
+            this.logger(`[Studio] the project list could not be read: ${e.stack || e.message}`);
+            return { items: [], none: false, unreadable: true };
+        }
     }
 
     async describe(id) {

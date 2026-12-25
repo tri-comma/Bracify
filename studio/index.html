@@ -20,7 +20,8 @@
         <p data-t-if="_sys.query.notice=removed" class="message-ok">Removed from the list. The folder and its files were not deleted.</p>
         <p data-t-if="_sys.query.notice=imported" class="message-ok">Projects from an earlier list were added.</p>
 
-        <p data-t-if="!projects" class="hint">No projects yet. Make a new one, or open the folder of a site you already have.</p>
+        <p data-t-if="projects.unreadable" class="message-error">The project list could not be read. See the log (Help &gt; Show log).</p>
+        <p data-t-if="projects.none" class="hint">No projects yet. Make a new one, or open the folder of a site you already have.</p>
 
         <div class="actions" style="margin-bottom: 2rem;">
             <a href="new.html" class="btn-primary">New project</a>
@@ -31,29 +32,29 @@
         </div>
 
         <div class="grid">
-            <div data-t-list="projects" class="card">
-                <h3><a href="project.html?id={projects.id}">{projects.name}</a></h3>
-                <div class="path">{projects.path}</div>
+            <div data-t-list="projects.items" class="card">
+                <h3><a href="project.html?id={projects.items.id}">{projects.items.name}</a></h3>
+                <div class="path">{projects.items.path}</div>
 
                 <p class="status">
-                    <span data-t-if="projects.running"><span class="status-dot running"></span>Running</span>
-                    <span data-t-if="!projects.running !projects.missing"><span class="status-dot"></span>Stopped</span>
-                    <span data-t-if="projects.missing" class="message-warning">Folder not found</span>
+                    <span data-t-if="projects.items.running"><span class="status-dot running"></span>Running</span>
+                    <span data-t-if="!projects.items.running !projects.items.missing"><span class="status-dot"></span>Stopped</span>
+                    <span data-t-if="projects.items.missing" class="message-warning">Folder not found</span>
                 </p>
 
                 <div class="actions">
-                    <a data-t-if="projects.running" href="{projects.url}" target="_blank" class="btn-primary">Open preview</a>
-                    <form data-t-if="!projects.running !projects.missing" method="POST" action="/_sys/server/start">
-                        <input type="hidden" name="id" value="{projects.id}">
+                    <a data-t-if="projects.items.running" href="{projects.items.url}" target="_blank" class="btn-primary">Open preview</a>
+                    <form data-t-if="!projects.items.running !projects.items.missing" method="POST" action="/_sys/server/start">
+                        <input type="hidden" name="id" value="{projects.items.id}">
                         <input type="hidden" name="data-t-redirect" value="/index.html">
                         <button type="submit" class="btn-primary">Start preview</button>
                     </form>
-                    <form data-t-if="projects.running" method="POST" action="/_sys/server/stop">
-                        <input type="hidden" name="id" value="{projects.id}">
+                    <form data-t-if="projects.items.running" method="POST" action="/_sys/server/stop">
+                        <input type="hidden" name="id" value="{projects.items.id}">
                         <input type="hidden" name="data-t-redirect" value="/index.html">
                         <button type="submit" class="btn-secondary">Stop preview</button>
                     </form>
-                    <a href="project.html?id={projects.id}" class="btn-secondary">Manage</a>
+                    <a href="project.html?id={projects.items.id}" class="btn-secondary">Manage</a>
                 </div>
             </div>
         </div>

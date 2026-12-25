@@ -54,7 +54,7 @@ const removeReq = (base, headers = {}) => fetch(`${base}/_sys/studio/projects/re
 const openReq = (base, headers = {}) => fetch(`${base}/_sys/studio/projects/open`, {
     method: 'POST', headers: { ...JSON_H, ...headers }, body: '{}', redirect: 'manual'
 });
-const listed = async (server) => (await server.studioData.fetch('_sys/studio/projects.json')).map(p => p.id);
+const listed = async (server) => (await server.studioData.fetch('_sys/studio/projects.json')).items.map(p => p.id);
 const withProject = (fn) => withServer(async (ctx) => {
     await registerProject(ctx.server, { id: 'p', name: 'p', path: ctx.dir });
     await fn(ctx);

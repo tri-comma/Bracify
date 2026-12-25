@@ -270,3 +270,39 @@ test('a damaged new list: found by the check, kept under another name, and the e
     assert.notStrictEqual(migrate.setAsideDatabase(b.data, now), kept, 'an earlier one is not written over');
     assert.ok(fs.readFileSync(kept).equals(bytes));
 });
+
+test('a damaged project in a good list is left out and noted; the others come over', async () => {
+    const b = box();
+    const file = await writeOld(b.studio, ['a', 'bad', 'list', 'z'].map(id => ({ id, name: id, path: '/' + id })));
+    const handle = await new Promise((resolve, reject) => { const h = new sqlite3.Database(file, e => e ? reject(e) : resolve(h)); });
+    const run = (sql) => new Promise((resolve, reject) => handle.run(sql, e => e ? reject(e) : resolve()));
+    await run("UPDATE data_records SET value = '{\"id\":\"bad\", \"na' WHERE id = 'bad'");
+    await run("UPDATE data_records SET value = '[1]' WHERE id = 'list'");
+    await new Promise(r => handle.close(r));
+    const before = fs.readFileSync(file);
+    assert.deepStrictEqual(await b.start(), { added: 2, late: false, failed: [] });
+    assert.deepStrictEqual(Object.keys(await b.list()).sort(), ['a', 'z']);
+    assert.ok(b.logs.some(l => l.includes(file) && l.includes('2 damaged project(s) left out') && l.includes('bad, list')));
+    const [row] = await db.transaction(adapter => adapter._all("SELECT value FROM config WHERE name = ?", ['studio_import:' + file]));
+    assert.deepStrictEqual([JSON.parse(row.value).state, JSON.parse(row.value).skipped], ['done', ['bad', 'list']]);
+    assert.ok(fs.readFileSync(file).equals(before));
+    assert.strictEqual((await b.start()).added, 0);
+});
+
+test('history: the home folder and a whole disk are not brought over; the ones of an earlier list are', async () => {
+    const b = box(), saved = process.env.HOME, home = path.join(b.root, 'users', 'me');
+    const profile = process.env.USERPROFILE;
+    H.makeSite(home);
+    process.env.HOME = process.env.USERPROFILE = home;
+    try {
+        const users = path.dirname(home), site = H.makeSite(path.join(home, 'site'));
+        await writeOld(b.studio, [{ id: 'h', name: 'H', path: home }]);
+        fs.writeFileSync(b.history, JSON.stringify([path.parse(home).root, home, users, site]));
+        assert.strictEqual((await b.start()).added, 2);
+        assert.deepStrictEqual(Object.values(await b.list()).map(r => r.path).sort(), [home, site].sort());
+        for (const f of [path.parse(home).root, home, users]) assert.ok(b.logs.some(l => l.includes(`${f} was not brought over`)), f);
+    } finally {
+        process.env.HOME = saved;
+        if (profile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = profile;
+    }
+});

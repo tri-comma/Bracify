@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('./db/index.cjs');
@@ -10,7 +11,7 @@ const folders = require('./studio-folders.cjs');
 //
 // config `studio_import:<source>` = { state, at }: 'done' is never read again, 'failed' was reported to the user once and
 // is tried again silently. It is written in the same transaction as the projects of that source, so a source is brought
-// over completely or not at all.
+// over completely or not at all. A single project that is damaged is left out, and `skipped` keeps its id.
 
 const KEY = 'studio_import:';
 const SIDES = ['-journal', '-wal', '-shm'];
@@ -39,7 +40,7 @@ const openCopy = (sqlite3, file) => new Promise((resolve, reject) => {
 });
 const all = (handle, sql, params = []) => new Promise((resolve, reject) => handle.all(sql, params, (e, rows) => e ? reject(e) : resolve(rows)));
 
-// The `projects` records of another data.db. A copy is opened, together with the journal a killed Studio leaves behind:
+// The `projects` records of another data.db: { records, skipped } (skipped: ids of the rows that are not a record). A copy is opened, together with the journal a killed Studio leaves behind:
 // SQLite needs to write to finish with that journal, and the original must stay as it is.
 async function readProjects(sqlite3, file, dataDir) {
     const temp = path.join(dataDir, `import-${crypto.randomBytes(6).toString('hex')}`);
@@ -53,15 +54,22 @@ async function readProjects(sqlite3, file, dataDir) {
         try {
             const check = await all(handle, 'PRAGMA quick_check');
             if (check.length !== 1 || Object.values(check[0])[0] !== 'ok') throw new Error('The file is damaged');
-            if (!(await all(handle, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'data_records'")).length) return [];
+            if (!(await all(handle, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'data_records'")).length) return { records: [], skipped: [] };
             const rows = await all(handle, "SELECT id, value FROM data_records WHERE entity = 'projects' ORDER BY rowid");
-            return rows.map(r => ({ ...JSON.parse(r.value), id: String(r.id) }));
+            const records = [], skipped = [];
+            for (const r of rows) {
+                let value = null;
+                try { value = JSON.parse(r.value); } catch (e) { /* damaged */ }
+                if (value && typeof value === 'object' && !Array.isArray(value)) records.push({ ...value, id: String(r.id) });
+                else skipped.push(String(r.id));
+            }
+            return { records, skipped };
         } finally { await new Promise((resolve) => handle.close(() => resolve())); }
     } finally { dropTemp(temp); }
 }
 
 // Adds the records of one source to the list, in one transaction with its 'done' mark. Returns how many were added.
-async function addSource({ source, incoming, baseDir, studioDir, log }) {
+async function addSource({ source, incoming, skipped, baseDir, studioDir, log }) {
     const locate = async (rec) => {
         const folder = str(rec.path) ? path.resolve(baseDir, rec.path) : '';
         return { rec: { ...rec, path: folder }, path: folder, stat: folder ? await folders.statFolder(folder) : null };
@@ -116,12 +124,12 @@ async function addSource({ source, incoming, baseDir, studioDir, log }) {
                 await add(rec);
             }
         }
-        await setState(adapter, source, 'done');
+        await setState(adapter, source, 'done', skipped.length ? { skipped } : {});
         return added;
     });
 }
 
-const setState = (adapter, source, state) => adapter._run('INSERT OR REPLACE INTO config (name, value) VALUES (?, ?)', [KEY + source, JSON.stringify({ state, at: new Date().toISOString() })]);
+const setState = (adapter, source, state, more = {}) => adapter._run('INSERT OR REPLACE INTO config (name, value) VALUES (?, ?)', [KEY + source, JSON.stringify({ state, at: new Date().toISOString(), ...more })]);
 
 const readStates = async () => {
     const rows = await db.transaction((adapter) => adapter._all("SELECT name, value FROM config WHERE substr(name, 1, ?) = ?", [KEY.length, KEY]));
@@ -157,15 +165,16 @@ async function importEarlierLists({ sqlite3, studioDir, dataDir, historyFile, ba
     const bring = async (source, read) => {
         if (seen.has(source) || states.get(source) === 'done') return;
         seen.add(source);
-        let incoming;
-        try { incoming = await read(); } catch (e) {
+        let records, skipped;
+        try { ({ records, skipped = [] } = await read()); } catch (e) {
             // Not a fault of that file
             if (e.code === 'ENOSPC' || e.code === 'EROFS') throw e;
             log(`could not read ${source}: ${e.message}`);
             if (states.get(source) !== 'failed') failed.push(source);
             return;
         }
-        const n = await addSource({ source, incoming, baseDir, studioDir, log });
+        if (skipped.length) log(`${source}: ${skipped.length} damaged project(s) left out, still in that file: ${skipped.join(', ')}`);
+        const n = await addSource({ source, incoming: records, skipped, baseDir, studioDir, log });
         log(`${source}: ${n} added`);
         added += n;
     };
@@ -176,14 +185,19 @@ async function importEarlierLists({ sqlite3, studioDir, dataDir, historyFile, ba
         if (there) await bring(file, () => readProjects(sqlite3, file, dataDir));
     };
 
+    const home = await folders.lineage(os.homedir());
     await database(studioDir);
     for (const folder of readHistory(historyFile, log)) {
         const source = path.resolve(folder);
         if (states.get(source) === 'done') continue;
         // On a disk that is not connected, perhaps: looked at again at the next start
-        if (!(await folders.statFolder(source))) continue;
-        if (isStudioFolder(source)) await database(source);
-        else await bring(source, async () => [{ id: newId(), name: path.basename(source) || source, path: source, port: '' }]);
+        const here = await folders.look(source);
+        if (!here.stat) continue;
+        if (folders.isDisk(source) || home.some(h => folders.same(h, here))) {
+            log(`${source} was not brought over: it is a whole disk or the home folder, not the folder of one site`);
+            await bring(source, async () => ({ records: [] }));
+        } else if (isStudioFolder(source)) await database(source);
+        else await bring(source, async () => ({ records: [{ id: newId(), name: path.basename(source) || source, path: source, port: '' }] }));
     }
     return { added, late: added > 0 && !first, failed };
 }
