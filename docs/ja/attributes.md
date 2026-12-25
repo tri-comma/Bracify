@@ -226,14 +226,56 @@ HTMLのテキスト中や属性値に `{データソース名.項目名}` と記
   </ul>
   ```
 
-  - データソース名は `X + s` → `X + es` → （`y` で終わる場合）`ies` → `X` そのまま、の順に探し、最初に存在したものを使用します。
-  - `id` は文字列として比較します。該当レコードがない場合は他の未定義値と同様に扱われます。
+  逆向き（ある著者の本の一覧）と、同じデータの中の親子も、同じように書けます。
+
+  ```html
+  <link data-t-source="authors" href="_sys/data/authors.json">
+  <link data-t-source="books" href="_sys/data/books.json">
+  <link data-t-source="categories" href="_sys/data/categories.json">
+
+  <!-- authors: [{ "id": 1, "name": "森" }] -->
+  <!-- books: [{ "id": 1, "title": "灯台", "author_id": 1 }] -->
+  <div data-t-list="authors">
+    <h2>{authors.name} ({authors.books._length} 冊)</h2>
+    <ul>
+      <li data-t-list="authors.books">{authors.books.title}</li>
+    </ul>
+  </div>
+
+  <!-- categories: [{ "id": 1, "name": "本" }, { "id": 2, "name": "小説", "parent_id": 1 }] -->
+  <ul>
+    <li data-t-list="categories">{categories.name} (親: {categories.parent.name}、子: {categories.children._length} 件)</li>
+  </ul>
+  ```
+
+  | 書き方 | 表すもの |
+  | :--- | :--- |
+  | `books.author` | その本の `author_id` と、`id` が同じ著者 |
+  | `authors.books` | その著者の `id` と、`author_id` が同じ本の一覧（無ければ空の一覧で、`_length` は `0`） |
+  | `categories.parent` | その `parent_id` と、`id` が同じ 1 件（同じデータの中） |
+  | `categories.children` | その `id` と、`parent_id` が同じものの一覧（同じデータの中） |
+
+  **名前の決まり**: 名前を合わせて、条件なしで読み込めば動きます（`author_id` なら `<link data-t-source="authors" href="_sys/data/authors.json">`）。
+
+  - `author_id` の `author` から、`authors`（`s`）→ `es` → （`y` で終わる場合）`ies` → `author` そのまま、の順にデータソースの名前を探し、最初に存在したものを使用します。そこに該当レコードがなくても、次の候補は探しません。逆向きは、この逆です。
+  - 外部キーの名前は `author_id` か `authorId` です。`id` とは文字列として比較します。空の値と、複数選択で保存した配列は、逆向きと親子では結び付きません。
   - オブジェクトに実際の `category` プロパティがある場合は、そちらが常に優先されます。
-  - `article.category.parent.name` のように連鎖して辿ることも可能です。
-  - `article.category` 自体も関連レコード全体に解決されるため、`data-t-scope="article.category"` や `data-t-if="article.category"` にも使えます。
+
+  **使うときの注意**
+
+  - **数えるのは読み込んだデータだけです**: `books` のデータソースに条件や `_limit` があれば、`{authors.books._length}` もその中の件数です。`_fields` を書くときは `author_id` も入れます。件数だけを出すときも、読み込んだレコードは[ページのソースに入ります](./security.md)。
+  - 一覧は `{authors.books}` と書いても表示されません。`_length` か `data-t-list` を使ってください。
+  - `authors.books` や `categories.parent` は、行の名前から書きます。`data-t-scope="author"` の中でも `{author.books._length}` です（`{books._length}` は `books` 全体の件数）。
+  - `article.category.section.name` のように連鎖して辿ることも、`data-t-scope="article.category"` や `data-t-if="article.category"` に関連レコード全体を使うこともできます。`{ }`、`data-t-if`、`data-t-list`、`data-t-scope`、属性バインディングのいずれでも、SSR・CSR で同じ動作をします。
   - フォームの自動バインディング（`name` 属性による値の自動入力）は関連を辿りません。外部キーのフィールド（例: `name="category_id"`）を使用してください。
-  - 名前が一致する最初のデータソースが使用され、そこに該当レコードがなくても次の候補は探しません。
-  - `{ }`、`data-t-if`、`data-t-list`、`data-t-scope`、属性バインディング（`href="/cat.html?id={article.category.id}"`）のいずれでも利用でき、SSR・CSR で同じ動作をします。
+  - **何も表示されないとき**: 関連先のデータを、使う場所より前に読み込んでいるか確かめてください。本はあるのに `author_id` の項目を持つ本が 1 件も無いときも、`0` ではなく空になります（`children` も、`parent_id` の項目が 1 件も無ければ同じです）。理由は、サーバーのログ（Studio のアプリの画面にも出ます）、書き出しの警告、ローカルモードではブラウザのコンソールに出ます。
+
+  **別の名前で読み込むとき・外部キーが 2 つあるとき**
+
+  - 合う名前のデータソースが無ければ、`href` のデータ名（`_sys/data/books.json` なら `books`）で探します。このとき使うのは、絞り込んでいないもの（条件が無いか、`_sort`・`_order` だけのもの）だけです。1 件だけを読み込む `book.html` で `{book.author.books._length}` を使うには、`books` も条件なしで読み込みます。下書きなど見せたくないレコードがあるときは、条件を付けたまま `books` という名前で読み込みます（`books.json?status=published`）。
+  - `parent` と `children` は、`id`・`_limit`・`_offset` を付けたデータソースの中は探しません。`children` という名前のデータがあるページでは、`categories.children` はそのデータを指します。
+  - 行の側は、どんな名前や条件でもかまいません（`countryFilter` という名前で著者を読み込んでいれば `{countryFilter.books._length}`）。絞り込んだ本を使うには、そのデータソースの名前で書きます（`{authors.newBooks._length}`）。
+  - 外部キーが `author_id` と `editor_id` の 2 つなら、`<link data-t-source="editors" href="_sys/data/authors.json">` も書きます。`{books.editor.name}` と `{editors.books._length}` は `editor_id` を使います（`editor_id` の項目を持つ本が 1 件も無い間は、`editors.books` は `author_id` を使います）。同じデータを指す `manager_id` なども、`managers` という名前で読み込みます。
 
 - **数値の計算（四則演算）**:
   プレースホルダー `{ }` 内で四則演算（`+`, `-`, `*`, `/`, `%`）と括弧 `()` を使用し、JavaScript を書かずに数値の算出ができます。データ値・数値リテラルを組み合わせて計算でき、結果を後続のパイプ（`|`）にも渡せます。

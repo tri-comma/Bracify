@@ -33,7 +33,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - **エンティティの検出**: プロジェクト内の `*.html`（`node_modules`・`_sys`・`.` で始まるフォルダを除く。`_parts` は含む）を走査し、次からエンティティを収集します。
     - `data-t-source` の `href`（`_sys/data/<entity>.json`）
     - `<form action="..._sys/data/<entity>.json">` と、その中の `input` / `select` / `textarea` の `name`（`data-t-redirect` は除外。`a.b` のようなドット区切りはネストしたフィールド）
-    - 既知のソース名を使った `{<source>.<field>}` プレースホルダー（型は `unknown`）
+    - 既知のソース名を使った `{<source>.<field>}` プレースホルダー（型は `unknown`。`{authors.books._length}` のような[関連](./attributes.md#データの表示ユニバーサルプレースホルダー)は項目にしません）
     - 既存のDBレコード（フォームで定義されていないフィールドは値から `number` / `boolean` / `string` / `object` を推定）
   - **スキーマ情報**: フィールドごとに型（`text` / `number` / `email` / `date` / `checkbox` / `enum`（`select` の選択肢）/ `unknown` など）、`required`、`maxlength`、`minlength`、`min`、`max`、`pattern`、`accept`（`type="file"`）を収集します。ファイルの欄のレコードの値は、ファイル名のリンクとして表示します（Data 画面からはファイルを送れません）。
   - **検証の制限**: フィールド名は `[A-Za-z0-9_.-]` のみ（それ以外は無視）。`checkbox` の `required` は検証しません（未チェックは送信されないため）。`pattern` の検証は 1000 文字までで、それを超える値は拒否します。入れ子の量指定子を含む `pattern`（例: `(a+)+$`）は安全のため強制せず、スキーマの `patternSkipped` が `true` になります。
