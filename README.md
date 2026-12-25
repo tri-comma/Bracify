@@ -29,7 +29,7 @@ Bracifyは「マークアップだけでアプリが作れる」というシン�
 - **HTML Markup Only**: プログラムを書かず、HTMLをマークアップするだけでアプリを作成。
 - **Terminal-free Authoring**: ページの作成・プレビュー・データ管理に黒い画面（ターミナル）は不要です。GUI ツール Bracify Studio で完結します。CLI（静的ビルド用）は任意です。
 - **Hybrid Rendering**: `file://` (CSR) で開発し、本番はそのままサーバー `https://` (SSR) として公開可能。
-- **Minimal Setup**: プロジェクトに設定ファイルやビルド手順は不要です。Studio の起動には Node.js と、最初に一度だけの `npm install` が必要です（下記 Quick Start）。
+- **Minimal Setup**: プロジェクトに設定ファイルやビルド手順は不要です。配布版の Studio に Node.js は不要です（ソースから起動する場合は必要です。下記 Quick Start）。
 - **Portable**: プロジェクトはただのHTML。どこへでも持ち運べ、すぐに動かせます。
 
 ## Quick Start
@@ -38,7 +38,9 @@ Bracifyは「マークアップだけでアプリが作れる」というシン�
 
 ### 1. 準備
 
-Bracify Studio を起動し、新しい作業フォルダを選択します。Studio は現在ソースから起動します（Node.js が必要です）。リポジトリのルートで `npm install` を一度実行し、`npm start` で起動します。詳細は [Studio](./docs/ja/studio.md) を参照してください。
+[Releases](https://github.com/tri-comma/Bracify/releases) から、お使いの PC に合う `Bracify-Studio-…zip` をダウンロードし、展開して起動します（Node.js は不要）。手順は[インストールと起動](./docs/ja/install.md)にあります。「Source code」は Studio ではないので選ばないでください。`Bracify-Studio-` で始まる zip がまだ無いときと Linux では、[ソースから起動](./docs/ja/deployment.md#開発フロー)してください。
+
+Studio が起動したら、新しい作業フォルダを選択します。画面の詳細は [Studio](./docs/ja/studio.md) を参照してください。
 
 ### 2. HTMLの作成
 

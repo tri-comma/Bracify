@@ -4,6 +4,7 @@
 
 `Bracify` は、開発者体験を最大化するために専用のGUIツール（コードネーム: **Bracify Studio**）を提供します。
 このツールは Electron 製の「ランチャー」と、`Bracify` 自身で構築された「管理ダッシュボード（Webアプリ）」のハイブリッド構成で動作します。
+入手と起動の手順は、[インストールと起動](./install.md)にあります。
 
 ## 1. Bracify Launcher (Desktop)
 

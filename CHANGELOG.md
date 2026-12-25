@@ -63,6 +63,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - `404.html` and `500.html` at the top of a project are now error pages (#127). If you already have such a file, it is
   shown for missing pages or internal errors, and opening `/404.html` directly answers 404 instead of 200. Without a
   `404.html`, a missing page shows `Not Found` instead of `Cannot GET /...` (other methods too).
+- Starting Studio from source now needs Node.js 22.12 or later, and Windows 10 or later or macOS 13 or later (#116).
+  Studio now runs on Electron 45. Electron itself is downloaded the first time you run `npm start`, so that start needs
+  an internet connection and takes a while. The Node.js version needed on the server you publish to does not change.
 
 #### Features
 
@@ -124,6 +127,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   engines as empty pages (#127). If data of the page cannot be read (a database that is down, a broken data file), the
   answer is 500, not 404. Static builds do not write out pages whose required data is missing; pages that depend on the
   URL (`?id=...`) cannot answer 404 on a static host.
+- Studio for Windows and Mac can be downloaded as a zip: extract it and start it, without Node.js (#116). The downloads
+  are not signed, so a warning appears the first time. See [Install and Start](./docs/en/install.md). On Linux, start
+  Studio from source as before.
 
 #### Fixes
 
@@ -221,6 +227,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - プロジェクト直下の `404.html` と `500.html` が、エラーページになります（#127）。すでに同じ名前のファイルがあると、見つからない
   ページや内部エラーのときに表示され、`/404.html` を直接開いたときは 200 ではなく 404 になります。`404.html` が無いときの表示は、
   `Cannot GET /...` から `Not Found` に変わります（GET 以外のメソッドも同じ）。
+- ソースから Studio を起動するには、Node.js 22.12 以上が必要になりました（#116）。Windows は 10 以降、macOS は 13 以降が
+  必要です。Studio は Electron 45 で動くようになりました。Electron 本体は最初の `npm start` のときにダウンロードするため、
+  その 1 回はインターネット接続が必要で、時間がかかります。公開先のサーバーに必要な Node.js の版は変わりません。
 
 #### 機能
 
@@ -277,6 +286,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
   なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
   ホスティングでは 404 にできません。
+- Windows と Mac 向けの Studio を zip でダウンロードし、展開するだけで起動できるようになりました。Node.js は要りません
+  （#116）。署名が付いていないため、初めて起動するときに警告が出ます。手順は
+  [インストールと起動](./docs/ja/install.md)にあります。Linux では、これまでどおりソースから起動します。
 
 #### 修正
 

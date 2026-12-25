@@ -4,6 +4,7 @@
 
 `Bracify` provides a dedicated GUI tool (code name: **Bracify Studio**) to maximize the developer experience.
 This tool operates in a hybrid configuration of an Electron-based "Launcher" and an "Admin Dashboard (Web App)" built with `Bracify` itself.
+To get and start Studio, see [Install and Start](./install.md).
 
 ## 1. Bracify Launcher (Desktop)
 

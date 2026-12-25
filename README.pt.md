@@ -29,7 +29,7 @@ O Bracify preza pela simplicidade: "Crie aplicações apenas com marcação".
 - **Apenas Marcação HTML**: Construa aplicações apenas marcando HTML, sem escrever código de programação.
 - **Criação sem terminal**: Criar páginas, visualizá-las e gerenciar dados não exige terminal. O Bracify Studio, a ferramenta GUI, resolve tudo. A CLI (para builds estáticos) é opcional.
 - **Renderização Híbrida**: Desenvolva com `file://` (CSR) e publique como servidor `https://` (SSR) sem alterações.
-- **Configuração Mínima**: Um projeto não precisa de arquivos de configuração nem de etapas de build. Iniciar o Studio exige Node.js e um `npm install` uma única vez (veja o Início Rápido).
+- **Configuração Mínima**: Um projeto não precisa de arquivos de configuração nem de etapas de build. A versão do Studio para download não precisa de Node.js (iniciá-lo a partir do código-fonte precisa; veja o Início Rápido).
 - **Portátil**: O projeto é apenas HTML. Leve para qualquer lugar e rode instantaneamente.
 
 ## Início Rápido
@@ -38,7 +38,9 @@ Vamos começar criando uma página simples. Leva apenas 4 passos.
 
 ### 1. Preparação
 
-Inicie o Bracify Studio e selecione uma nova pasta de trabalho. Por enquanto o Studio é iniciado a partir do código-fonte (requer Node.js): execute `npm install` uma vez na raiz do repositório e depois `npm start`. Veja [Studio](./docs/en/studio.md) para mais detalhes.
+Baixe em [Releases](https://github.com/tri-comma/Bracify/releases) o arquivo `Bracify-Studio-…zip` para o seu computador, extraia-o e inicie o Studio (não é preciso ter Node.js). Os passos estão em [Install and Start](./docs/en/install.md). Não escolha "Source code": não é o Studio. Se ainda não houver um zip cujo nome comece com `Bracify-Studio-`, ou no Linux, [inicie a partir do código-fonte](./docs/en/deployment.md#development-flow).
+
+Com o Studio aberto, selecione uma nova pasta de trabalho. Veja [Studio](./docs/en/studio.md) para mais detalhes sobre as telas.
 
 ### 2. Criar o HTML
 
