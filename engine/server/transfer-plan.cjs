@@ -10,12 +10,20 @@ const { cellText, valueAt, isBlank, isPart } = require('./transfer-fields.cjs');
 const MODES = [['add', 'Add new records'], ['update', 'Update records with the same id'], ['replace', 'Replace all records']];
 const DATE_ORDERS = [['ymd', 'Year/Month/Day'], ['mdy', 'Month/Day/Year'], ['dmy', 'Day/Month/Year']];
 const SHOWN = { errors: 50, changes: 10, added: 3, removed: 20, lines: 10 };
-const PASSWORD_LIKE = /pass(?:word|wd|code|phrase)?|pwd|パスワード|暗証|秘密/i;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const EXPONENT = /^[+-]?\d+(?:\.\d+)?e[+-]?\d+$/i;
 const BROKEN = /^(?:#{3,}|#(?:N\/A|NAME\?|REF!|VALUE!|DIV\/0!|NUM!|NULL!|SPILL!|CALC!))$/;
 const CELL_MAX = 32767; // characters of a cell in Excel
 const NUMBER_MAX = 100; // characters: the check of a number takes a time that grows with the square of its length
+
+// Whether a name looks like that of a password. Full-width letters and half-width kana are the same as the usual ones. An unknown name
+// with "pass" counts as one: a value that is hidden for nothing does less harm than a password that is shown.
+const PASSWORD = /pass(?:word|wd|code|phrase)|pwd|pw(?![a-z])|パスワード|パスコード|パスフレーズ|暗証|秘密/i;
+const ORDINARY = /(?<![a-z])(?:com|encom|by|tres|over|under|sur)pass|pass(?:enger|age|ant|ing|ion|ive|port|over|through|book|e[drs](?![a-z]))/gi;
+const looksLikePassword = (name) => {
+    const text = name.normalize('NFKC');
+    return PASSWORD.test(text.replace(/([a-z0-9])(?=[A-Z])/g, '$1 ')) || PASSWORD.test(text) || /pass/i.test(text.replace(ORDINARY, ' '));
+};
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -102,7 +110,7 @@ function mapColumns(header, chosen, info) {
         if (choice === 'skip') return column;
         if (choice && choice.name !== undefined && targets.includes(choice.name)) return { ...column, name: choice.name };
         if (choice !== 'new' && found.length === 1) return { ...column, name: found[0] };
-        if (column.invalid || (choice !== 'new' && PASSWORD_LIKE.test(h))) return column;
+        if (column.invalid || (choice !== 'new' && looksLikePassword(h))) return column;
         return { ...column, name: h, isNew: !exists };
     });
     return { columns, targets };
@@ -465,10 +473,15 @@ async function planImport(file, info, stored, single, options) {
     if (foundFiles.size) warnings.push(`Files are not imported: ${listed([...foundFiles])}. The stored ones stay. Add new ones with a form of the project.`);
     const fresh = out.columns.filter(c => c.isNew).map(c => c.name);
     if (fresh.length) warnings.push(`New fields: ${listed(fresh)}. Choose "Do not import" if you do not need them.`);
-    const secretLike = isCsv ? fresh.filter(n => PASSWORD_LIKE.test(n)) : Array.from(given).filter(n => PASSWORD_LIKE.test(n) && !info.tops.includes(n));
-    if (secretLike.length) warnings.push(`${listed(secretLike)}: no form of the project has a password field with this name, so the values would be saved, exported and shown like any other text.`);
+    const secretLike = isCsv ? fresh.filter(looksLikePassword) : Array.from(given).filter(n => looksLikePassword(n) && !info.tops.includes(n));
+    // The Data screen hides the values of the names the forms cannot have (extraFields in studio-data.cjs)
+    const isHiddenThere = (name) => !scanner.FIELD_NAME_RE.test(isCsv ? info.columnOf(name).path[0] : name);
+    for (const [names, end] of [
+        [secretLike.filter(n => !isHiddenThere(n)), 'saved, exported and shown like any other text.'],
+        [secretLike.filter(isHiddenThere), 'saved and exported like any other text. The Data screen shows them as "Hidden".']
+    ]) if (names.length) warnings.push(`${listed(names)}: no form of the project has a password field with this name, so the values would be ${end}`);
     // The Data screen has no input for a name the forms cannot have
-    const isShownOnly = (name) => !scanner.FIELD_NAME_RE.test(name) && !name.startsWith('_') && !PASSWORD_LIKE.test(name) && !info.tops.includes(name);
+    const isShownOnly = (name) => !scanner.FIELD_NAME_RE.test(name) && !name.startsWith('_') && !looksLikePassword(name) && !info.tops.includes(name);
     const shownOnly = Array.from(new Set(isCsv ? fresh.map(n => info.columnOf(n).path[0]) : given)).filter(isShownOnly);
     if (shownOnly.length) warnings.push(`The Data screen will show ${listed(shownOnly)} but cannot edit them, because their names have characters other than A-Z, a-z, 0-9, "_", "-" and ".". To edit them there, first make a form for this data in which the input has a name such as tel and the label ${short(shownOnly[0])}, then choose this file again.`);
     warnings.push(...notes.list().slice(0, SHOWN.errors));
@@ -499,4 +512,4 @@ function recordsOf(plan, now) {
     return puts;
 }
 
-module.exports = { MODES, DATE_ORDERS, PASSWORD_LIKE, planImport, recordsOf, short, listed };
+module.exports = { MODES, DATE_ORDERS, looksLikePassword, planImport, recordsOf, short, listed };

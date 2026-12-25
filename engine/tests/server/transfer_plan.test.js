@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const scanner = require('../../server/schema-scanner.cjs');
 const { parseCsv, parseJson, guard, csvLine } = require('../../server/transfer-format.cjs');
 const { describeEntity, cellText, valueAt } = require('../../server/transfer-fields.cjs');
-const { planImport, recordsOf } = require('../../server/transfer-plan.cjs');
+const { planImport, recordsOf, looksLikePassword } = require('../../server/transfer-plan.cjs');
 const { tempDir, removeTempDirs } = require('../helpers/studio.cjs');
 const { FORM } = require('../helpers/transfer.cjs');
 const { readInclude } = require('../../server/public-path.cjs');
@@ -141,7 +141,14 @@ test('columns: names, labels, choices, and what cannot be used', async () => {
     assert.deepStrictEqual(await names('memo,x', [{ name: 'title' }]), ['title', 'x']);
     assert.deepStrictEqual(await names('title,Password'), ['title', null], 'a name like that of a password is not imported at first');
     const chosen = await go('title,Password', { mapping: [undefined, 'new'] });
-    assert.match(chosen.warnings.join('\n'), /Password: no form of the project has a password field with this name/);
+    assert.match(chosen.warnings.join('\n'), /Password: no form of the project has a password field with this name, so the values would be saved, exported and shown like any other text\./);
+    assert.doesNotMatch(chosen.warnings.join('\n'), /Hidden/);
+    const HIDDEN = /^暗証番号: no form of the project has a password field with this name, so the values would be saved and exported like any other text\. The Data screen shows them as "Hidden"\.$/m;
+    const both = (await go('title,Password,暗証番号', { mapping: [undefined, 'new', 'new'] })).warnings.join('\n');
+    assert.match(both, HIDDEN);
+    assert.match(both, /^Password: no form.*shown like any other text\.$/m);
+    assert.match((await e.plan('[{"title":"A","暗証番号":"1"}]')).warnings.join('\n'), HIDDEN);
+    assert.deepStrictEqual(await names('title,ﾊﾟｽﾜｰﾄﾞ,ログインPW,passenger'), ['title', null, null, 'passenger']);
     for (const bad of ['__proto__', 'constructor', 'a.__proto__.b', 'prototype', '_secret', 'a..b', 'x'.repeat(201)]) assert.deepStrictEqual(await names(`title,${bad}`, [undefined, 'new']), ['title', null], bad);
     assert.match((await go('title,title')).errors.join(), /in the file twice/);
     assert.match((await go('title,商品名')).errors.join(), /both go to "title"/);
@@ -151,6 +158,14 @@ test('columns: names, labels, choices, and what cannot be used', async () => {
     assert.match((await e.plan('[{"title":"A","meta":{"constructor":1}}]')).errors.join(), /"constructor", which cannot be used/);
     assert.match((await e.plan('[{"title":"A","n":12345678901234567890}]')).errors.join(), /too many digits/);
     assert.strictEqual({}.x, undefined);
+});
+
+test('which names look like a password', () => {
+    for (const name of ['password', 'Password2', 'userPassword', 'PASSWD', 'passcode', 'passphrase', 'pwd', 'login_pwd', 'pass', 'PASS1', 'user_pass', 'userPass', 'loginpass', 'passhash', 'passHint', 'passport pass',
+        'pw', 'PW', 'pw2', 'user_pw', 'loginpw', 'userPw', 'pwHash', 'ログインPW', '会員pw', 'PW（予備）', 'ＰＷ', 'ログインＰＷ', 'ＰＡＳＳ１', 'ｐａｓｓｗｏｒｄ',
+        'パスワード', 'ﾊﾟｽﾜｰﾄﾞ', '旧ﾊﾟｽﾜｰﾄﾞ', 'パスワード'.normalize('NFD'), 'パスコード', '暗証番号', '秘密の答え']) assert.strictEqual(looksLikePassword(name), true, name);
+    for (const name of ['passenger', 'passengers', 'Passenger1', '乗客passenger', 'passage', 'passport', 'passportNo', 'passive', 'passion', 'passing', 'passed', 'compass', 'Compass', 'encompass', 'bypass', 'overpass', 'underpass', 'surpass', 'trespass',
+        'upward', 'UPWARD', 'shipwreck', 'power', 'PWR', 'name', 'パス', 'バスパス', '電話番号', 'ﾃﾞﾝﾜ', '']) assert.strictEqual(looksLikePassword(name), false, name);
 });
 
 test('passwords and files are never read; the stored ones stay', async () => {

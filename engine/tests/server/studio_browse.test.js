@@ -163,7 +163,7 @@ test('names and values that may be passwords are in no part of the page, and are
     const q = await s.project({ 'a.html': html }, { members: [record, { id: '2', name: 'm', 暗証番号: '' }] });
     const b = await browse(q);
     assert.deepStrictEqual(labels(b), ['id', 'name', '暗証', '鍵', '暗証番号', '連絡先', '{秘密}', '写真', '一覧', 'Created', 'Updated']);
-    assert.deepStrictEqual(extrasOf(b), [['Hidden', 'Hidden', 'Hidden', '{"list":[{"tel":"03"}]}', 'Hidden', '写真.png', '[{},"ok"]'], ['', '', '', '', '', '', '']]);
+    assert.deepStrictEqual(extrasOf(b), [['Hidden', 'Hidden', 'Hidden', '{"暗証番号":"Hidden","list":[{"password":"Hidden","tel":"03"}]}', 'Hidden', '写真.png', '[{"パスワード":"Hidden"},"ok"]'], ['', '', '', '', '', '', '']]);
     assert.strictEqual(b.rows[0].extras[5].fileUrl, `/_sys/studio/files/${'a'.repeat(22)}?project=${q.id}`);
     assert.match(b.extraNotice, /Values of fields whose names look like a password are not shown\.$/);
     assert.ok(!/暗証|鍵|秘密/.test(b.extraNotice));
@@ -174,10 +174,41 @@ test('names and values that may be passwords are in no part of the page, and are
         assert.deepStrictEqual([found.total, found.notice], [0, ''], `SECRET${i}`);
     }
     assert.strictEqual((await browse(q, '&q=03')).total, 1);
-    for (const name of ['暗証', '鍵', '暗証番号', '{秘密}']) {
+    assert.strictEqual((await browse(q, '&q=Hidden')).total, 0);
+    for (const name of ['暗証', '鍵', '暗証番号', '{秘密}', '連絡先', '一覧']) {
         const c = b.columns.find(x => x.label === name);
         assert.deepStrictEqual([c.canSort, (await browse(q, `&sort=${encodeURIComponent(name)}`)).sort], [false, ''], name);
     }
+});
+
+test('a value that is hidden in part: said on the screen, and its order cannot be asked for', async () => {
+    const plain = { 'a.html': FORM('members', '<input name="name">') };
+    const of = (...values) => values.map((v, i) => ({ id: String(i + 1), 連絡先: v, 備考: `b${3 - i}` }));
+    const q = await s.project(plain, { members: of('1', { 暗証番号: '9' }, '5') });
+    const sorted = (p, name) => browse(p, `&sort=${encodeURIComponent(name)}`).then(b => [b.sort, b.rows.map(r => r.id).join('')]);
+    const none = (await browse(q)).rows.map(r => r.id).join('');
+    const b = await browse(q);
+    assert.deepStrictEqual(extrasOf(b).map(r => r[0]), ['1', '{"暗証番号":"Hidden"}', '5']);
+    assert.match(b.extraNotice, /Values of fields whose names look like a password are not shown\.$/);
+    assert.deepStrictEqual([await sorted(q, '連絡先'), await sorted(q, '備考')], [['', none], ['備考', '321']]);
+    // Nothing is hidden: no notice, and the order works
+    const open = await s.project(plain, { members: of({ passenger: '山田' }, { 電話: '1' }, { 暗証番号: '' }) });
+    const o = await browse(open);
+    assert.deepStrictEqual(extrasOf(o).map(r => r[0]), ['{"passenger":"山田"}', '{"電話":"1"}', '{"暗証番号":""}']);
+    assert.doesNotMatch(o.extraNotice, /password/);
+    assert.strictEqual((await sorted(open, '連絡先'))[0], '連絡先');
+    // On a page that does not show the record, too
+    const long = await s.project(plain, { members: Array.from({ length: 60 }, (_, i) => ({ id: String(i), 連絡先: i === 59 ? { 暗証番号: '9' } : 'x' })) });
+    assert.strictEqual((await sorted(long, '連絡先'))[0], '');
+});
+
+test('names of passwords in full-width letters and half-width kana are hidden too', async () => {
+    const names = ['ﾊﾟｽﾜｰﾄﾞ', 'ＰＡＳＳ１', 'ログインPW', 'ログインＰＷ', '会員pass'];
+    const q = await s.project({ 'a.html': FORM('members', '<input name="name">') }, { members: [{ id: '1', name: 'n', ...Object.fromEntries(names.map(n => [n, 'SECRET'])), 乗客passenger: 'ok' }] });
+    const b = await browse(q);
+    assert.deepStrictEqual(extrasOf(b), [[...names.map(() => 'Hidden'), 'ok']]);
+    assert.ok(!(await s.page(`/data/entity.html?project=${q.id}&entity=members`)).includes('SECRET'));
+    assert.strictEqual((await browse(q, '&q=SECRET')).total, 0);
 });
 
 test('the forms cannot be read: no value of such a field is shown', async (t) => {

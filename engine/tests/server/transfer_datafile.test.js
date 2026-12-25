@@ -40,6 +40,16 @@ const screens = async (p, backup) => Object.fromEntries(await Promise.all(Object
 }).map(async ([name, address]) => [name, new JSDOM(await s.page(`/data/${address}project=${p.id}`)).window.document])));
 const buttons = (doc) => Array.from(doc.querySelectorAll('button, a.btn-secondary, summary'), text);
 const errorOf = (r) => r.error;
+const BACK = { 'data-t-redirect': '/data/entity.html' };
+const writes = (p, entity) => {
+    const id = entity === 'many' ? 'm0001' : 'c0001';
+    return [
+        () => s.post(p.url('records', entity), { name: 'n', ...BACK }),
+        () => s.post(`${p.url('records/update', entity)}&id=${id}`, { name: 'n', ...BACK }),
+        () => s.post(`${p.url('records/delete', entity)}&id=${id}`, BACK),
+        ...['file', 'data'].map(use => () => s.post(p.url('records/sync', entity), { use, expect: 'x', ...BACK }))
+    ];
+};
 const state = async (p) => Object.entries(await p.source('datafile')).filter(([, v]) => v).map(([k]) => k).join();
 
 const CLOSED = 'The data of this project cannot be opened right now.', DAMAGED = 'The data file of this project is damaged.';
@@ -72,7 +82,8 @@ for (const [how, kind] of [['whole', 'damaged'], ['page', 'damaged'], ['folder',
         await waiting.run(shown.expect);
         assert.strictEqual((await waiting.screen()).notice, no);
         assert.strictEqual((await p.exportFile('many')).error, `Nothing was exported, ${NO[kind]}`);
-        assert.strictEqual(errorOf(await s.post(p.url('records', 'many'), { name: 'n', 'data-t-redirect': '/data/entity.html' })), no);
+        // From a screen that was opened before: also for a kind that can still be read
+        for (const entity of ['many', 'contacts']) for (const post of writes(p, entity)) assert.strictEqual(errorOf(await post()), no, entity);
         if (how === 'page') assert.strictEqual(JSON.parse((await p.exportFile('contacts', 'json')).bytes).length, 5);
         else assert.strictEqual((await p.exportFile('contacts')).status, 303);
         assert.deepStrictEqual(p.backups(), [name]);
@@ -113,6 +124,7 @@ test('damage that no reading meets: still nothing is written, and no backup is m
     assert.strictEqual(errorOf(await s.post(p.url('backups/restore'), { backup: name, expect, entity: 'contacts' })), no);
     await c.run(shown.expect);
     assert.strictEqual((await c.screen()).notice, no);
+    for (const post of writes(p, 'contacts')) assert.strictEqual(errorOf(await post()), no);
     assert.deepStrictEqual(p.backups(), [name]);
     assert.ok(fs.readFileSync(fileOf(p)).equals(all));
 });
@@ -160,7 +172,7 @@ test('other failures do not say that the file is damaged, and "No entities found
     assert.strictEqual(await state(p), '');
     const page = async () => text((await screens(p, 'x')).index.body);
     assert.match(await page(), /No entities found\./);
-    assert.doesNotMatch(await page(), /Data file|There are no records/);
+    assert.doesNotMatch(await page(), /Data file|has no records/);
     const SQLiteAdapter = require('../../server/db/drivers/sqlite.cjs');
     const real = SQLiteAdapter.prototype.init;
     t.after(() => { SQLiteAdapter.prototype.init = real; });
@@ -188,7 +200,7 @@ test('the steps of the screen, done as they are written: every record comes back
     // 3
     assert.strictEqual(await state(p), 'hasBackup,isEmptied');
     const { index, backups } = await screens(p, name);
-    assert.match(text(index.body), /There are no records\. If you moved a damaged data file away, go to Backups before you start the preview, and restore the newest backup from before the problem\./);
+    assert.match(text(index.body), /The data that has no file of its own in _sys\/data has no records \(for example, what was sent with a form\)\. If you moved a damaged data file away, go to Backups before you start the preview, and restore the newest backup from before the problem\./);
     assert.ok(buttons(backups).includes('Restore...'));
     const r = await p.restore(name, ['contacts', 'many', 'news']);
     assert.strictEqual(r.done, 'restored');

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import vm from 'node:vm';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
@@ -102,15 +103,12 @@ test('text encodings: UTF-8, Shift_JIS and UTF-16, and what is no text', () => {
 });
 
 test('long runs of one character do not take a time that grows with the square of their length', () => {
-    const time = (fn) => { let best = Infinity; for (let i = 0; i < 3; i++) { const t = process.hrtime.bigint(); fn(); best = Math.min(best, Number(process.hrtime.bigint() - t) / 1e6); } return best; };
+    // A limit that a busy computer keeps too: linear work takes less than a second, the square of a million takes minutes. vm stops it there.
+    const within = (fn) => vm.runInNewContext('fn()', { fn }, { timeout: 10000 });
     for (const [head, unit] of [['1', ' '], ['1.', ' '], ['1:', ' '], ['', ' '], ['', '1'], ['', ','], ['', '-'], ['', "'"], ['', '"'], ['1 ', '1 '], ['', '￥']]) {
-        const make = (n) => head + unit.repeat(n / unit.length) + 'x';
-        const small = make(500000), large = make(1000000);
+        const text = head + unit.repeat(1000000 / unit.length) + 'x';
         for (const [what, fn] of [['risky', risky], ['guard', guard], ['csv', (s) => { try { parseCsv('a\n' + s); } catch (e) { if (!e.userSafe) throw e; } }]]) {
-            const b = time(() => fn(large));
-            if (b < 100) continue; // linear beyond doubt: the square of a million would take minutes
-            const a = time(() => fn(small));
-            assert.ok(b < a * 3.5, `${what} ${JSON.stringify(head + unit)}: ${a} -> ${b} ms`);
+            assert.doesNotThrow(() => within(() => { fn(text); }), `${what} ${JSON.stringify(head + unit)}`);
         }
     }
 });

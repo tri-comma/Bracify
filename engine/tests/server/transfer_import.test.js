@@ -206,6 +206,21 @@ test('the choices change in another tab while the screen is worked out: its numb
     assert.deepStrictEqual(await p.raw('items'), before);
 });
 
+test('the text encoding changes in another tab: the earlier screen imports nothing', async () => {
+    const p = await s.project({ 'a.html': FORM('m', '<input name="name">') }, { m: [{ id: '1', name: 'o' }] });
+    const before = await p.raw('m');
+    const c = await p.check('m', 'id,name\n1,電話', { mode: 'update', encoding: 'utf-8' });
+    const shown = await c.screen();
+    assert.strictEqual(shown.changes[0].fields[0].after, '電話');
+    await c.options({ encoding: 'shift_jis' });
+    await c.run(shown.expect);
+    const now = await c.screen();
+    assert.match(now.notice, CHANGED);
+    assert.deepStrictEqual([await p.raw('m'), p.backups()], [before, []]);
+    // Only the encoding differs: it can still be read, with other characters
+    assert.deepStrictEqual([now.problem || '', now.changes[0].fields[0].after !== '電話', now.counts], ['', true, shown.counts]);
+});
+
 test('data with a password field is not written into its data file by an import', async () => {
     const p = await s.project({ 'a.html': FORM('users', '<input name="name"><input type="password" name="pw">'), '_sys/data/users.json': [{ id: '1', name: 'A' }] });
     await p.all('users');

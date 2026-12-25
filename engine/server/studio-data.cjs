@@ -18,7 +18,7 @@ const { secretNames, searchView } = require('./secret-names.cjs');
 const { logUrl } = require('./log-text.cjs');
 const { StudioBackups, failureText, dataFileText, isDamage } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
-const { PASSWORD_LIKE, short, listed } = require('./transfer-plan.cjs');
+const { looksLikePassword, short, listed } = require('./transfer-plan.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
@@ -326,35 +326,42 @@ class StudioData {
     extraFields(records, passwords) {
         const isExtra = (name) => !scanner.FIELD_NAME_RE.test(name) && !name.startsWith('_');
         const secret = passwords && secretNames(passwords);
-        const isHidden = (name) => !secret || secret.touches(name) || PASSWORD_LIKE.test(name);
+        const known = new Map(); // name: whether it looks like a password. The same names are in every record
+        const isSecretName = (name) => { if (!known.has(name)) known.set(name, looksLikePassword(name)); return known.get(name); };
+        const isHidden = (name) => !secret || secret.touches(name) || isSecretName(name);
         const found = new Set();
         for (const r of records) {
             for (const name of Object.keys(r)) if (isExtra(name)) found.add(name);
             if (found.size > EXTRA_MAX) break;
         }
         const names = Array.from(found).slice(0, EXTRA_MAX), shown = names.filter(n => !isHidden(n));
-        // Changed in place: what looks like a password goes, at any depth
-        const inner = (value) => {
+        // Calls each(object, key) for the values inside this one whose names look like a password, at any depth
+        const inner = (value, each) => {
             if (value === null || typeof value !== 'object') return value;
-            for (const key of Object.keys(value)) { if (!Array.isArray(value) && PASSWORD_LIKE.test(key)) delete value[key]; else inner(value[key]); }
+            for (const key of Object.keys(value)) { if (!Array.isArray(value) && isSecretName(key)) each(value, key); else inner(value[key], each); }
             return value;
         };
+        const remove = (object, key) => { delete object[key]; };
+        const mark = (object, key) => { if (displayValue(object[key]) !== '') object[key] = 'Hidden'; };
+        // The fields with such a value in any record: their order would tell something about it
+        const partly = new Set();
+        for (const r of records) for (const name of shown) if (!partly.has(name)) inner(r[name], (object, key) => { if (displayValue(object[key]) !== '') partly.add(name); });
         return {
             names,
-            sortable: shown.filter(n => /^[\p{L}\p{N}_\- ]+$/u.test(n)), // the names that work in a path of SQLite's JSON functions
+            sortable: shown.filter(n => !partly.has(n) && /^[\p{L}\p{N}_\- ]+$/u.test(n)), // the names that work in a path of SQLite's JSON functions
             hide: (record) => {
-                for (const name of Object.keys(record)) if (isExtra(name)) { if (isHidden(name)) delete record[name]; else inner(record[name]); }
+                for (const name of Object.keys(record)) if (isExtra(name)) { if (isHidden(name)) delete record[name]; else inner(record[name], remove); }
                 return record;
             },
             cells: (record, project) => names.map(name => {
                 const raw = record[name];
                 if (isHidden(name)) return { value: displayValue(raw) === '' ? '' : 'Hidden', isNotFileLink: true };
                 const link = fileLink(raw, project);
-                return link ? { value: link.name, fileUrl: link.url, isFileLink: true } : { value: displayValue(inner(structuredClone(raw))), isNotFileLink: true };
+                return link ? { value: link.name, fileUrl: link.url, isFileLink: true } : { value: displayValue(inner(structuredClone(raw), mark)), isNotFileLink: true };
             }),
             notice: (canImport) => [
                 shown.length && `These fields can be seen but not edited here, because their names have characters other than A-Z, a-z, 0-9, "_", "-" and ".": ${listed(shown)}.${canImport ? ' To change them, use "Export CSV", correct the table, and import it with "Update records with the same id".' : ''}`,
-                shown.length < names.length && 'Values of fields whose names look like a password are not shown.',
+                (shown.length < names.length || partly.size > 0) && 'Values of fields whose names look like a password are not shown.',
                 found.size > EXTRA_MAX && `Only the first ${EXTRA_MAX} of these fields are shown.`
             ].filter(Boolean).join(' ')
         };
@@ -521,6 +528,9 @@ class StudioData {
                         }
                         return;
                     }
+
+                    // Nothing is written into a damaged data file: a page that is used twice would take records with it that can still be read (#131)
+                    if (dbm.isBuiltIn(q.entity)) await dbm.quickCheck();
 
                     // The data file (#148): Studio's edits are written to _sys/data/<entity>.json too, in the same transaction, when
                     // the file and the data are in step and the file can be written as it is; never for an entity with a password field
