@@ -151,7 +151,7 @@ run a
 |---|---|---|
 | A-01 | 何も無い箱で `b.open()` | 最初のウィンドウに Projects が出て、「No projects yet」と「New project」「Open project」がある。ウィンドウは 1 つで、開始のボタンやポートを選ぶ画面は無い。`b.calls()` は空 |
 | A-02 | `b.spawn()` で起動し（`b.open()` では Playwright の待ち受けが混ざる）、そのプロセスの待ち受けを `ss -ltnp` か `lsof` で見る。2 回起動して番号を比べる | Studio の待ち受けは `127.0.0.1` の 1 つだけ。3000 番には固定されていない |
-| A-03 | 起動のあと、箱の `home/.bracify/studio` と `app/studio` を見る。1 件加えて終え、`app` を新しい写し（`copy(R, …)`）に入れ替えて起動する | `data.db` と `studio.log`（0600）があり、フォルダは 0700。`app/studio/_sys` に `data.db` はできない。2 回目の起動で、前回の記録が `studio.log.old` に残る。アプリを入れ替えても一覧が残る |
+| A-03 | 起動のあと、箱の `home/.bracify/studio` と `app/studio` を見る。1 件加えて終え、`app` を新しい写し（`copy(R, …)`）に入れ替えて起動する | `data.db` と `studio.log` があり、`studio.log` は 0600、フォルダは 0700（`data.db` はフォルダの権限で守る）。`app/studio/_sys` に `data.db` はできない。2 回目の起動で、前回の記録が `studio.log.old` に残る。アプリを入れ替えても一覧が残る |
 | A-04 | 動いている間に `b.spawn()`。次に、main でウィンドウの `isMinimized` を `true` を返すものに、`restore`・`focus`・`show` を記録するものに替えてもう一度（`xvfb-run` では本当の最小化を試せないため） | 2 つ目は終わる。ウィンドウは 1 つのまま。最小化なら `restore` され、`focus` か `show` で前に出る |
 | A-05 | プレビューを 2 つ動かし、`b.close()` | 確認なしで Studio が終わり、10 秒ほどで `b.gone()` になる。2 つのポートにつながらない |
 | A-06 | プレビューを動かし、`process.kill(b.pid, 'SIGKILL')` | 数秒でプレビューのプロセスも消える（`b.gone()`）。次の起動の一覧では「Stopped」 |
