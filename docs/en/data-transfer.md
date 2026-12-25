@@ -59,7 +59,7 @@ Sentences, addresses, postal codes such as `100-0001`, short numbers such as `42
 - Deleting a row in the table does not delete its record. To delete it, use "Delete" on the Data screen.
 - Values that seem to have lost a leading `0` are shown as a warning. A number that lost digits (such as `4.90123E+12`), `#####` or `#NAME?`, and a long text that seems to have been cut at Excel's limit for a cell (32,767 characters) are errors. For data with long texts, use JSON.
 - When the table has a date field, the check screen shows "Date order". It is "Year/Month/Day" at first. If your Excel saves dates like `12/25/2026`, choose "Month/Day/Year" or "Day/Month/Year" and press "Update the preview". Dates that do not fit the order are errors. A date such as `1/5/2026` can be read both ways, so check in the examples that the month and the day are not swapped.
-- A Shift_JIS file, which a Japanese Excel saves as plain "CSV", can be imported too. If the text on the check screen is garbled, choose another "Text encoding".
+- A Shift_JIS file, which a Japanese Excel saves as plain "CSV", can be imported too. If the text on the check screen is garbled, choose another "Text encoding". The columns are matched again, but those on "Do not import" stay that way.
 - `.xlsx` files cannot be imported. Save the table as CSV.
 
 ## Importing data
@@ -93,7 +93,9 @@ If the data changes while the check screen is open (a form was sent, for example
 A column whose name is that of a field, or the label (`<label>`) of an input in your forms, is matched automatically. Otherwise, choose the field on the check screen.
 
 - A column that matches nothing becomes a new field with that name. A new field cannot have a name that starts with `_`. For columns you do not need, choose "Do not import". A column with a name like "password" is on "Do not import" from the start.
-- **Password fields cannot be imported.** Such a column is not used, and its values are not shown. The stored passwords of records with the same `id` stay, both when updating and with "Replace all records". The password of a record that is removed because it is not in the file goes with the record. Added records have no password: enter it with a form of your project.
+- **Fields with a name such as `電話番号` (not in A-Z letters)**: the imported values are shown in the list on the Data screen, but cannot be edited there. To edit them too, make a form on a page before you import, with an English name and your own label: `<label>電話番号 <input name="tel"></label>`. A column whose name is the label then goes to `tel` by itself. If you have imported already, make the form, export a CSV, copy the values of `電話番号` **only into the empty cells** of `tel`, and import it with "Update records with the same id". Copy a leading `'` along with the value. Leave the cells of `tel` that already have a value as they are (the old field `電話番号` stays too).
+  - Even with such a name, a page can show the value with `{members.電話番号}`. However, for a form with `<input name="電話番号">` the server does not check `required`, `maxlength` and so on.
+- **Password fields cannot be imported.** Such a column is not used, and its values are not shown. The stored passwords of records with the same `id` stay, both when updating and with "Replace all records". The password of a record that is removed because it is not in the file goes with the record. Added records have no password: enter it with a form of your project (the check screen and the result remind you).
 - **File fields cannot be imported either.** The files of records with the same `id` stay as they are.
 
 ### How values are converted
@@ -138,7 +140,7 @@ A backup is also made automatically:
 - just before "Use the file" replaces the data with the content of the file ("Before using the file")
 - just before a restore ("Before a restore")
 
-Of the automatic ones, the newest 20 and those of the last 30 days are kept; older ones are deleted. The ones you made stay until you press "Delete". The list shows the size of each and the total; when they take too much space, remove some with "Delete" (automatic ones too). No backup is made when the free space on the disk is less than twice the size of the data (`_sys/data.db`).
+Of the automatic ones, the newest 20 and those of the last 30 days are kept; older ones are deleted. The ones you made stay until you delete them. The list shows the size of each and the total; when they take too much space, open "Delete..." and press "Delete this backup" (automatic ones too). A deleted backup cannot be brought back. No backup is made when the free space on the disk is less than twice the size of the data (`_sys/data.db`).
 
 Editing or deleting single records, and editing a data file (`_sys/data/*.json`) directly, make no automatic backup. Make one yourself before large changes.
 
@@ -166,18 +168,37 @@ Backups are in the `_sys/backups` folder of the project. This folder is not on t
 
 > **They hold passwords and personal information**: so that everything comes back as it was, a backup has password fields and personal information as they are. Before you hand the project folder to someone, delete `_sys/backups`. The data itself, `_sys/data.db`, holds the same information.
 
-- **They also hold what you deleted**: a backup keeps personal information that you deleted later, and passwords from before they were changed. When someone asks you to delete their information, also press "Delete" on the backups that hold it.
+- **They also hold what you deleted**: a backup keeps personal information that you deleted later, and passwords from before they were changed. When someone asks you to delete their information, also delete the backups that hold it, with "Delete...".
 - The backups are on the same computer. Against a breakdown or loss, copy the whole project folder to another place.
 - To keep the backups out of Git, a `.gitignore` file is made in this folder automatically. When it was changed so that backups could go into Git, no backup is made, imports and restores do not run either, and the reason is shown. Delete `_sys/backups/.gitignore` and try again.
 - A backup marked "Damaged" cannot be restored, because its file is broken or its content is not right.
-- When the data itself, `_sys/data.db`, is broken and cannot be opened, this screen cannot restore it.
+
+### When the data file cannot be opened
+
+When the data itself, `_sys/data.db`, cannot be opened or is damaged, the Data screen says so. The backups are not the cause: **do not delete any backup**.
+
+First stop the preview, close other programs that have the project open, and open the screen again. If that does not help, it depends on the message.
+
+**"The data of this project cannot be opened right now."**: the data is not necessarily damaged. Do not move or delete the files in `_sys`. Restart the computer, and check that the project folder is connected (if it is a shared folder or an external disk) and that you may write to it. If it still cannot be opened, quit Studio, make a copy of the whole project folder, and try to open that copy with "Open project".
+
+**"The data file of this project is damaged."**: with a usable backup, you can go back with these steps. The message disappears once you begin, so write the steps down first.
+
+1. Entities that show a number of records can still be read. Save them with "Export JSON".
+2. Quit Studio. In the `_sys` folder of the project, move `data.db`, and every file whose name starts with `data.db-`, to another folder. Keep them; do not delete them. Do not move the **folder** called `data`.
+3. Open Studio. Before you start the preview, go to "Backups" and press "Restore..." at the newest backup from before the problem. Check every entity, and press "Restore".
+4. Import the files of step 1 with "Update records with the same id" to get back the records added after the backup as well (password fields do not come back this way, because they are not in exported files).
+
+- To undo this, quit Studio, move the new `data.db` and the files whose names start with `data.db-` elsewhere, and then put back all the files you moved in step 2, under their original names.
+- **Without a usable backup**, do not move or delete any file. Export the entities that can be read, and look for a copy of the project folder. If you have one, then after step 2 and before you open Studio, put the `data.db` of the copy, and any files of the copy whose names start with `data.db-`, into `_sys`.
+- You get the data as it was when that backup was made. The connection settings of an [external database](./database.md) are not in it, so set them again if you use one.
 
 ## Finding records (search, sorting and pages)
 
 The screen of an entity shows 50 records at a time.
 
-- **Search**: enter words in "Search" to show only the records that contain them. It works like the [keyword search](./data-api.md#keyword-search-_q-_q_in). Password and file fields are not searched.
+- **Search**: enter words (up to 200 characters) in "Search" to show only the records that contain them. It works like the [keyword search](./data-api.md#keyword-search-_q-_q_in). Password and file fields are not searched.
 - **Sorting**: press the name of a column to sort by that field. Press it again for the reverse order. You cannot sort by a password field.
+- **Fields that cannot be edited**: fields whose name has characters other than A-Z, a-z, 0-9, `_`, `-` and `.` (such as `電話番号`) are in the list, but not in "Edit". Saving with "Edit" keeps their values. To change them, [edit an exported table and put it back](#editing-an-exported-table-and-putting-it-back). When such a name looks like a password (`暗証番号`, for example), "Hidden" is shown instead of the value, and the field is neither searched nor sorted. When a value has such a name inside it, only that part is left out (all of it is in exported files).
 - **When the password fields are not known**: when a page of the project cannot be read, so that it is not known which fields are passwords, nothing is searched, and all records and the reason are shown. An import stops with the reason too.
 - **Pages**: "Previous" and "Next" go to the pages before and after.
 
