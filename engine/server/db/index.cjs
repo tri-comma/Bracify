@@ -172,6 +172,11 @@ class DbManager {
         for (const k of Object.keys(this.adapters)) delete this.adapters[k];
     }
 
+    // A number that changes when another process wrote to the built-in database (#132); null when it cannot be told
+    async dataVersion() {
+        try { return await this.projectDB.dataVersion(); } catch (e) { return null; }
+    }
+
     async list() {
         return this.projectDB.list();
     }
@@ -275,6 +280,7 @@ const openProject = async (projectPath, options = {}) => {
 const init = (projectPath, options) => current.init(projectPath, options);
 const close = () => current.close();
 const list = () => current.list();
+const dataVersion = () => current.dataVersion();
 const find = (entity, filters, options) => current.find(entity, filters, options);
 const count = (entity, filters, options) => current.count(entity, filters, options);
 const save = (entity, id, data) => current.save(entity, id, data);
@@ -286,4 +292,4 @@ const remove = (entity, filters) => current.remove(entity, filters);
 const get = (name) => current.get(name);
 const put = (name, data) => current.put(name, data);
 
-module.exports = { setDriver, hasDriver, init, close, list, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject };
+module.exports = { setDriver, hasDriver, init, close, list, dataVersion, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject };
