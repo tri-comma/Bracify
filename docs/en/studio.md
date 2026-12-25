@@ -107,8 +107,9 @@ Reload the page yourself in these cases:
 
 - **Data sent from a form in the preview**: it appears on the screen after sending, but other tabs do not update.
 - **When there is data received from forms and the like**: editing and saving the data file of the same data (`_sys/data/*.json`) may not change what is shown. Choose in Studio which data to use ([data files](./data-api.md#data-files-_sysdatajson)).
-- **When you move or rename a whole folder**: changes to the files in it may not be noticed.
+- **When you move or rename a whole folder**: changes to the files in it may not be noticed. If the page is still old after you reload it, stop the preview and start it again.
 - **When you open the preview by anything other than `localhost` or an IP address**: for safety, a preview opened by a name such as `http://my-pc:3000/` does not update by itself. To check on a phone, open it by IP address, such as `http://192.168.1.10:3000/`.
+- **When the preview is embedded in another screen**: a preview shown inside a frame (`<iframe>`) of another page, such as a browser built into an editor, does not update by itself. Open it directly in a browser tab.
 - **When the page has a strict CSP (limits on what it may load)**: a page that does not allow scripts and connections of its own site does not update by itself.
 - **Data in an external database**: changing it in Studio does not update the preview.
 - **When you open the files directly from the folder (`file://`)**: pages do not update by themselves in [local development mode](./local-mode.md#updates-when-you-save).
