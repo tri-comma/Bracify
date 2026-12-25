@@ -189,7 +189,7 @@ First stop the preview, close other programs that have the project open, and ope
 4. Import the files of step 1 with "Update records with the same id" to get back the records added after the backup as well (password fields do not come back this way, because they are not in exported files).
 
 - To undo this, quit Studio, move the new `data.db` and the files whose names start with `data.db-` elsewhere, and then put back all the files you moved in step 2, under their original names.
-- **Without a usable backup**, do not move or delete any file. Export the entities that can be read, and look for a copy of the project folder. If you have one, then after step 2 and before you open Studio, put the `data.db` of the copy, and any files of the copy whose names start with `data.db-`, into `_sys`.
+- **Without a usable backup** (those marked "Damaged" or "Before a restore" do not count), do not move or delete any file. Export the entities that can be read, and look for a copy of the project folder. If you have one, then after step 2 and before you open Studio, put the `data.db` of the copy, and any files of the copy whose names start with `data.db-`, into `_sys`.
 - You get the data as it was when that backup was made. The connection settings of an [external database](./database.md) are not in it, so set them again if you use one.
 
 ## Finding records (search, sorting and pages)
