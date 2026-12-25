@@ -100,6 +100,22 @@ function countFields(value) {
     return n;
 }
 
+// The most a send may make lists grow, all of them together, and how deep its fields may be nested (a.b is 2 levels; a list or
+// an object in a value counts too). Beyond SQLite's 1000 levels a record could not be sorted or filtered any more.
+const MAX_LIST_GROWTH = 1000000;
+const MAX_DEPTH = 100;
+
+// Not recursive: the data may be nested as deep as the sender likes
+function isTooDeep(data) {
+    const stack = Object.entries(data).map(([key, value]) => [value, key.split('.').length]);
+    while (stack.length) {
+        const [v, depth] = stack.pop();
+        if (depth > MAX_DEPTH) return true;
+        if (v !== null && typeof v === 'object') for (const child of Object.values(v)) stack.push([child, depth + 1]);
+    }
+    return false;
+}
+
 // Whether an update would replace a stored value with an empty one, in any field, or a list or a group of values with another one
 // (what goes with it cannot be told)
 function emptiesStored(stored, sent) {
@@ -681,7 +697,15 @@ class EngineServer {
                 }
                 if (up && up.fieldOverflow && !publicWrite) return await refuse(413, 'size');
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
-                let unflattenedBody = this.unflatten(req.body);
+                let unflattenedBody;
+                try { unflattenedBody = this.unflatten(req.body); }
+                catch (e) {
+                    if (e.code !== 'numberTooLarge' && e.code !== 'tooDeep') throw e;
+                    if (!publicWrite || e.code === 'tooDeep') return await refuse(400, e.code);
+                    // More than the 100 fields anyone may send
+                    this.getProtectionStats().refuse('size');
+                    return await refuse(413, 'size');
+                }
                 // A JSON send cannot carry a file: the values of the file fields are ignored (#107)
                 if (!up && fileInfo.names.size && !req.is('application/x-www-form-urlencoded')) for (const n of fileInfo.names) schemaScanner.deletePath(unflattenedBody, n);
                 // Spam protection (#124) for writes anyone may send: size, honeypot, time token, send limit, then the record cap
@@ -694,7 +718,7 @@ class EngineServer {
                         return await turnAway('size', 413, 'size');
                     }
                     const trap = req.body['data-t-hp'];
-                    if (trap !== undefined && trap !== null && String(trap) !== '') {
+                    if (trap !== undefined && trap !== null && trap !== '') {
                         // A bot gets the answer of a successful save, so it has no reason to change its behaviour
                         stats.refuse('honeypot');
                         return res.redirect(redirect);
@@ -890,10 +914,27 @@ class EngineServer {
             return out;
         };
 
+        const fail = (code) => Object.assign(new UserError(messages.refusal('en', code)), { code });
+        // For one send: whether `part` may be written into the container (a list takes numbers only: a name would be lost when it is
+        // saved, and `length` would change the list). Throws numberTooLarge when all lists together would grow too much.
+        this.listGuard = () => {
+            let growth = 0;
+            return (container, part) => {
+                if (!Array.isArray(container)) return true;
+                if (!schemaScanner.isIndex(part)) return false;
+                growth += Math.max(0, Number(part) + 1 - container.length);
+                if (growth > MAX_LIST_GROWTH) throw fail('numberTooLarge');
+                return true;
+            };
+        };
+
         // Helper to unflatten dot-notation keys from form-urlencoded body
         // Keys with a __proto__/constructor/prototype segment are dropped (prototype pollution, #32)
+        // Throws a UserError with the code numberTooLarge or tooDeep (keys of messages.refusal) before anything large is made
         this.unflatten = (data) => {
+            if (isTooDeep(data)) throw fail('tooDeep');
             const result = {};
+            const fits = this.listGuard();
             const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
             // The created / updated times are never taken from what is sent, at any depth (#122)
             for (const [key, value] of Object.entries(Bracify.stripRecordMeta(data))) {
@@ -904,12 +945,13 @@ class EngineServer {
                 let current = result;
                 for (let i = 0; i < parts.length; i++) {
                     const part = parts[i];
+                    if (!fits(current, part)) break;
                     if (i === parts.length - 1) {
                         current[part] = value;
                     } else {
                         if (!has(current, part) || !current[part]) {
                             const nextPart = parts[i + 1];
-                            current[part] = !isNaN(nextPart) ? [] : {};
+                            current[part] = schemaScanner.isIndex(nextPart) ? [] : {};
                         }
                         // A scalar parent (meta=str&meta.isbn=x) stays and the child is dropped: the schema check then
                         // reports the non-object parent instead of this throwing a TypeError

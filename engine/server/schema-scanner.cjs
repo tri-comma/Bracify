@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
-const { isRecordMeta } = require('../lib/engine.cjs');
+const { isRecordMeta, toText } = require('../lib/engine.cjs');
 const { isMissing } = require('./public-path.cjs');
 const { isEveryField, holeMatcher } = require('./name-patterns.cjs');
 const { logText } = require('./log-text.cjs');
@@ -244,6 +244,8 @@ const NUMERIC = new Set(['number', 'range']);
 
 // Own properties only: a field named "constructor" must not read the inherited function
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined, obj);
+// A number in a dotted name (members.0.name) is a place in a list; anything else (01, 1e3, an empty part) is a name
+const isIndex = (part) => /^(0|[1-9]\d*)$/.test(part);
 const isBlank = (x) => x === undefined || x === null || x === '';
 // The non-blank values submitted for a field (an array of blanks is "empty")
 const submittedItems = (v) => Array.isArray(v) ? v.filter(x => !isBlank(x)) : (isBlank(v) ? [] : [v]);
@@ -319,7 +321,7 @@ const validateRecordErrors = (schema, data) => {
         const before = errors.length;
         for (const item of items) {
             // Newlines count as one character (like the browser's maxlength on a textarea)
-            checkValue(f, String(item).replace(/\r\n/g, '\n'), errors);
+            checkValue(f, toText(item).replace(/\r\n/g, '\n'), errors);
             if (errors.length > before) break;
         }
     }
@@ -710,7 +712,7 @@ const typeErrorsStructured = (plan, data, opts = {}) => {
             for (let i = 0; i < segs.length - 1; i++) {
                 if (!hasOwn(cur, segs[i])) break;
                 const v = cur[segs[i]];
-                if (v === null || typeof v !== 'object' || (Array.isArray(v) && isNaN(segs[i + 1]))) {
+                if (v === null || typeof v !== 'object' || (Array.isArray(v) && !isIndex(segs[i + 1]))) {
                     add(verr(segs.slice(0, i + 1).join('.'), 'invalid', { legacy: 'must be an object' }));
                     break;
                 }
@@ -746,12 +748,15 @@ const typeErrors = (plan, data, opts = {}) => typeErrorsStructured(plan, data, o
 const setPath = (obj, name, value) => {
     const segs = name.split('.');
     let cur = obj;
+    // A list takes numbers only
+    const fits = (part) => !Array.isArray(cur) || isIndex(part);
     for (let i = 0; i < segs.length - 1; i++) {
-        if (!hasOwn(cur, segs[i])) cur[segs[i]] = isNaN(segs[i + 1]) ? {} : [];
+        if (!fits(segs[i])) return;
+        if (!hasOwn(cur, segs[i])) cur[segs[i]] = isIndex(segs[i + 1]) ? [] : {};
         cur = cur[segs[i]];
         if (cur === null || typeof cur !== 'object') return;
     }
-    cur[segs[segs.length - 1]] = value;
+    if (fits(segs[segs.length - 1])) cur[segs[segs.length - 1]] = value;
 };
 const deletePath = (obj, name) => {
     const segs = name.split('.');
@@ -1252,4 +1257,4 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
     return byEntity;
 }
 
-module.exports = { scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };
+module.exports = { isIndex, scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };

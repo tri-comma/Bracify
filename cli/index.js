@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('@bracify/engine/server/node-version.cjs').check(); // before any other module
 const path = require('path');
 const staticBuild = require('@bracify/engine/server/static-build.cjs');
 

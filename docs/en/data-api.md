@@ -77,6 +77,8 @@ When a record is saved, Bracify adds two fields to it automatically. You do not 
 - **Clearing a value**: submitting an empty text (or similar) field stores an empty string. Submitting an empty number field (`type="number"` / `"range"`) removes that field.
 - **Unchecked fields**: browsers send nothing for an unchecked `checkbox`, or for a `checkbox` group, `<select multiple>` or `radio` with nothing selected. So Bracify adds an `<input type="hidden" name="data-t-fields">` holding the list of the form's field names to every `?_method=PUT` write form (in SSR and CSR alike; it is not added when the form already has one). A field in that list that was not submitted is treated as cleared: a single `checkbox` becomes `false`, anything else is removed. Fields that `data-t-if` did not render and `disabled` fields are not in the list, so their stored values are kept (except inside a row of a list, `members.0.name`: a list is replaced as a whole).
 - **Nested fields**: for dot-notation fields such as `meta.isbn`, only the submitted child fields are rewritten and the other children are kept. Arrays are replaced as a whole (the passwords in them are kept by the rules of [password fields](#password-fields)).
+- **Numbers of a list**: a number such as `0`, `1` or `25` after a dot makes a list (array); anything else (such as `01` or `1e3`) is a name. Do not mix numbers (`members.0.name`) and names that are not numbers (`members.name`) in the same list: the send may be refused, or the data may not be saved as a list. To use a large number such as a date as a name, put a letter in front of it, as in `d20261225`.
+- **Limits of numbers and nesting**: the numbers in the field names of one send can make lists grow by 1,000,000 in total, counting skipped numbers, and fields can be nested 100 levels deep (`a.b` is 2 levels). Anything over is refused with 400 and nothing is saved (fixed; the same for `POST`. In [forms anyone can send](./auth.md#protecting-forms-anyone-can-send-spam-protection), the limit of 100 fields refuses large numbers first).
 - **Password fields**: when a `type="password"` input that was shown empty is sent empty, or not sent, the stored value is kept ([password fields](#password-fields)).
 - **Created and updated times**: `_created_at` is kept and `_updated_at` becomes the time of the update ([created and updated times](#created-and-updated-times)).
 - **Submissions without the list**: with JSON, or any submission without `data-t-fields`, every field that is not submitted is kept. To clear a value with JSON, send an empty string for text, an empty string for a number (the field is removed), `false` for a `checkbox` and `null` for a password field.
@@ -173,6 +175,8 @@ The summary message joins the messages as they are in Japanese, and with a space
 | Time before sending (missing, invalid or older than 24 hours) | ページを読み込み直してから送ってください。 | Please reload the page and send the form again. |
 | Record cap | 受付を停止しています。 | This form is not accepting submissions right now. |
 | Body size | 送信内容が大きすぎます。 | The form is too large. |
+| A number in a field name is too large, or a list is too long | 項目名の番号が大きすぎるか、一覧が長すぎるため、保存しませんでした。 | Nothing was saved, because a number in a field name is too large or a list is too long. |
+| Fields nested more than 100 levels deep | 項目の入れ子が深すぎるため、保存しませんでした。 | Nothing was saved, because the fields are nested too deeply. |
 | Internal server error | 保存できませんでした。時間をおいてもう一度送ってください。 | Could not save. Please try again later. |
 
 ### Confirmation page

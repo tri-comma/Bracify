@@ -212,16 +212,16 @@ test('#105 first publish with a password', async (t) => {
     });
 });
 
-test('#105 Node is not installed when diagnose reports Node 20 or later; it is when older', async (t) => {
-    await t.test('v20.0.0 and v22.x: no install', async () => {
-        for (const NODE of ['v20.0.0', 'v22.4.1']) {
+test('#105 Node is not installed when diagnose reports a version Bracify runs on; it is otherwise', async (t) => {
+    await t.test('20.19 or later, 22.12 or later, 24 or later: no install', async () => {
+        for (const NODE of ['v20.19.0', 'v20.20.0', 'v22.12.0', 'v22.24.0', 'v24.0.0', 'v25.1.0']) {
             const r = await run({ fakeOpts: { diagnose: { NODE } } });
             assert.ifError(r.error);
             assert.ok(!r.fake.actionExecs().some(e => /nodejs\.org/.test(e.cmd)), NODE);
         }
     });
-    await t.test('v18.19.0 and v19.9.0: install', async () => {
-        for (const NODE of ['v18.19.0', 'v19.9.0', 'v8.0.0']) {
+    await t.test('any other version: install', async () => {
+        for (const NODE of ['v18.19.0', 'v19.9.0', 'v8.0.0', 'v20.0.0', 'v20.18.3', 'v21.7.3', 'v22.4.1', 'v22.11.0', 'v23.11.0']) {
             const r = await run({ fakeOpts: { diagnose: { NODE } } });
             assert.ifError(r.error);
             assert.ok(r.fake.actionExecs().some(e => /nodejs\.org/.test(e.cmd)), NODE);
@@ -321,7 +321,7 @@ test('#105 update when the same engine hash exists but the site loop is not runn
 
 test('#105 two publishes in a row on the same server: the second one logs in with the key the first one installed', async () => {
     const keyStore = createKeyStore();
-    const fake = createFakeSsh({ password: PW, diagnose: { NODE: 'v22.0.0' } });
+    const fake = createFakeSsh({ password: PW, diagnose: { NODE: 'v22.12.0' } });
     const project = await makeProject();
     const first = await publisher.publish({ target: baseTarget(), auth: { password: PW }, projectPath: project, projectId: 'p1', log: () => { }, transport: fake.transport, keyStore, enginePath: ENGINE_DIR });
     const n = fake.connects.length;
@@ -442,7 +442,7 @@ test('#105 missing crontab only warns: the publish continues and no crontab edit
 // domain -> Caddy
 // ---------------------------------------------------------------------------------------------
 test('#105 a domain as root installs Caddy, writes the site, binds the app to loopback', async (t) => {
-    const r2 = await run({ fakeOpts: { diagnose: { UID: '0', NODE: 'v22.1.0' } }, target: baseTarget({ user: 'root', domain: 'example.com' }) });
+    const r2 = await run({ fakeOpts: { diagnose: { UID: '0', NODE: 'v22.12.0' } }, target: baseTarget({ user: 'root', domain: 'example.com' }) });
     assert.ifError(r2.error);
     const { fake, result } = r2;
 

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { toText } = require('../lib/engine.cjs');
 
 // In-memory store of the input a visitor made on a form with data-t-confirm (#121), kept until the confirmation page saves it.
 // put(entry) -> id (null when it is over the size cap); get(id) -> the live entry (not removed) or null; drop(id).
@@ -45,7 +46,7 @@ function createConfirmStore(options = {}) {
 // checked, empty when not; every other value is its string.
 function buildFormLabels(values, form, lang, setPath, getPath) {
     const joiner = lang === 'ja' ? '、' : ', ';
-    const text = (v) => (v === null || v === undefined) ? '' : String(v);
+    const text = (v) => (v === null || v === undefined) ? '' : toText(v);
     const plain = (v) => {
         if (Array.isArray(v)) return v.map(x => (x !== null && typeof x === 'object') ? '' : text(x)).join(joiner);
         if (v !== null && typeof v === 'object') {
@@ -60,7 +61,7 @@ function buildFormLabels(values, form, lang, setPath, getPath) {
     for (const [name, choice] of Object.entries(form.choices)) {
         const v = getPath(values, name);
         if (v === undefined || v === null) continue;
-        const lab = (x) => (Object.prototype.hasOwnProperty.call(choice.map, String(x)) ? choice.map[String(x)] : text(x));
+        const lab = (x) => (Object.prototype.hasOwnProperty.call(choice.map, toText(x)) ? choice.map[toText(x)] : text(x));
         let out;
         const field = form.fields && form.fields.get(name);
         if (Array.isArray(v)) out = v.map(lab).join(joiner);

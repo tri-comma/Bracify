@@ -6,6 +6,33 @@ const factory = function () {
     let rootHandle = null;
 
     // --- Utilities ---
+    // The text of a value. An object that cannot be turned into a text (a field named toString, for example) is shown like any
+    // other object.
+    function toText(v) {
+        try { return String(v); } catch (e) { return '[object Object]'; }
+    }
+    // An object or a list as its text, so that comparing it or making a number of it cannot fail
+    const plainOf = (v) => v !== null && typeof v === 'object' ? toText(v) : v;
+    // A value inside a URL query. Half of a surrogate pair, which cannot be encoded, becomes U+FFFD.
+    const encodeValue = (v) => encodeURIComponent(toText(v).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, m => m.length === 2 ? m : '\uFFFD'));
+    // Text that a browser would read as the end of the element around it (</xmp>, or </noscript> inside a <noscript>, whose
+    // content a browser with scripts reads as text) gets a space: "< /xmp>". Everything else is served as it is.
+    const splitEndTags = (text, names) => text.replace(new RegExp('<(?=/(?:' + names.join('|') + '))', 'gi'), '< ');
+    function guardRawText(root) {
+        if (!root.querySelectorAll) return;
+        for (const el of root.querySelectorAll('xmp, iframe, noembed, noframes, plaintext')) {
+            if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
+            const text = el.textContent;
+            const safe = splitEndTags(text, [el.tagName, ...(el.closest('noscript') ? ['noscript'] : [])]);
+            if (safe !== text) el.textContent = safe;
+        }
+        for (const el of root.querySelectorAll('noscript *')) {
+            for (const attr of Array.from(el.attributes)) {
+                const safe = splitEndTags(attr.value, ['noscript']);
+                if (safe !== attr.value) attr.value = safe;
+            }
+        }
+    }
     function isTruthy(val) {
         if (val === undefined || null === val || false === val || 0 === val || "" === val) return false;
         if (Array.isArray(val)) return val.length > 0;
@@ -92,7 +119,7 @@ const factory = function () {
         if (!idx) {
             idx = new Map();
             for (const r of arr) {
-                if (r && typeof r === 'object' && r.id !== undefined && r.id !== null && !idx.has(String(r.id))) idx.set(String(r.id), r);
+                if (r && typeof r === 'object' && r.id !== undefined && r.id !== null && !idx.has(toText(r.id))) idx.set(toText(r.id), r);
             }
             relationIndexes.set(arr, idx);
         }
@@ -115,8 +142,8 @@ const factory = function () {
         for (const n of pluralNames(key)) {
             if (!has(n) || root[n] === undefined || root[n] === null || typeof root[n] !== 'object') continue;
             const src = root[n];
-            const rec = Array.isArray(src) ? relationIndex(src).get(String(fk))
-                : (String(src.id) === String(fk) ? src : undefined);
+            const rec = Array.isArray(src) ? relationIndex(src).get(toText(fk))
+                : (toText(src.id) === toText(fk) ? src : undefined);
             return { value: rec, name: n };
         }
         return NO_RELATION;
@@ -409,7 +436,7 @@ const factory = function () {
             if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 24 || mi > 59 || s > 59) return null;
             return utcTime(y, mo, d, h, mi, s);
         }
-        const date = new Date(text === null ? value : text);
+        const date = new Date(text === null ? plainOf(value) : text);
         if (isNaN(date.getTime())) return null;
         if (timeZone && (text === null || hasZone(text))) return wallTime(date.getTime(), timeZone);
         return utcTime(date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds());
@@ -597,10 +624,10 @@ const factory = function () {
             for (const key in map) str = str.replace(key, map[key]);
             return str;
         },
-        number: (value) => (value === undefined || value === null) ? '' : Number(value).toLocaleString(),
+        number: (value) => (value === undefined || value === null) ? '' : Number(plainOf(value)).toLocaleString(),
         currency: (value, currencyCode) => {
             if (value === undefined || value === null || value === '') return '';
-            const num = Number(value);
+            const num = Number(plainOf(value));
             if (isNaN(num)) return value;
             try {
                 return new Intl.NumberFormat(undefined, { style: 'currency', currency: currencyCode || 'JPY' }).format(num);
@@ -608,11 +635,11 @@ const factory = function () {
                 return num.toLocaleString();
             }
         },
-        uppercase: (value) => (value === undefined || value === null) ? '' : String(value).toUpperCase(),
-        lowercase: (value) => (value === undefined || value === null) ? '' : String(value).toLowerCase(),
+        uppercase: (value) => (value === undefined || value === null) ? '' : toText(value).toUpperCase(),
+        lowercase: (value) => (value === undefined || value === null) ? '' : toText(value).toLowerCase(),
         truncate: (value, lengthArg) => {
             if (value === undefined || value === null) return '';
-            const str = String(value);
+            const str = toText(value);
             const length = parseInt(lengthArg, 10);
             if (!lengthArg || isNaN(length) || length < 0) return str;
             const chars = Array.from(str);
@@ -628,7 +655,7 @@ const factory = function () {
             const result = isTruthy(value) ? trueVal : falseVal;
             return result !== undefined ? result : '';
         },
-        json: (value) => { try { return JSON.stringify(value, null, 2); } catch (e) { return String(value); } }
+        json: (value) => { try { return JSON.stringify(value, null, 2); } catch (e) { return toText(value); } }
     };
     // Pipes that turn a text into HTML (#126). They never change the value: only applyTextBindings() builds the elements,
     // after every other pipe, so an attribute, a condition or a caller of resolveValue() always gets the text itself.
@@ -756,7 +783,7 @@ const factory = function () {
     function toNumber(val) {
         if (val === undefined || val === null) return 0;
         if (typeof val === 'number') return isNaN(val) ? 0 : val;
-        const num = Number(val);
+        const num = Number(plainOf(val));
         return isNaN(num) ? 0 : num;
     }
 
@@ -825,7 +852,7 @@ const factory = function () {
     // Issue #37: data-derived values written into the DOM are escaped so a later hydration/re-bind pass
     // cannot treat them as placeholders; unescapeNodes() (end of initializeBracify) reverses this once.
     function escapeBound(val) {
-        return String(val).replace(/[\\{}]/g, '\\$&');
+        return toText(val).replace(/[\\{}]/g, '\\$&');
     }
     const UNESCAPE_RE = /\\([\\{}])/g;
     // Nodes/attributes already unescaped by the client (their braces are literal data now). A second
@@ -907,8 +934,8 @@ const factory = function () {
             // Return original match if value is undefined (preserves template for SSR/CSR later)
             if (val === undefined) return match;
             // ctx.encodeOutput: the value lands inside a URL query, so it must stay a single parameter value.
-            if (ctx && ctx.encodeOutput) return prefix + encodeURIComponent(String(val));
-            return prefix + (escapeOutput ? escapeBound(val) : val);
+            if (ctx && ctx.encodeOutput) return prefix + encodeValue(val);
+            return prefix + (escapeOutput ? escapeBound(val) : toText(val));
         });
     }
 
@@ -1010,7 +1037,7 @@ const factory = function () {
             b = parseFloat(bStr);
         }
 
-        let aVal = a;
+        let aVal = plainOf(a);
         if (typeof b === 'number' && (typeof a === 'string' || a === null || a === undefined)) {
             // If target is number, try to convert data value
             const parsed = parseFloat(a);
@@ -1018,7 +1045,7 @@ const factory = function () {
         }
 
         switch (operator) {
-            case '=': return String(a) === String(bStr); // Exact string match for equality to be safe
+            case '=': return toText(a) === String(bStr); // Exact string match for equality to be safe
             case ':gt=': return aVal > b;
             case ':lt=': return aVal < b;
             case ':gte=': return aVal >= b;
@@ -1051,7 +1078,8 @@ const factory = function () {
     // The text a condition compares: JSON for lists and objects, null for a missing value
     function textOf(value) {
         if (value === undefined || value === null) return null;
-        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+        if (typeof value !== 'object') return String(value);
+        try { return JSON.stringify(value); } catch (e) { return toText(value); }
     }
 
     // Texts in code point order (SQLite's), which differs from that of `<` for characters such as emoji
@@ -1223,7 +1251,7 @@ const factory = function () {
             if (RECORD_META.includes(sort)) {
                 // Records without the time last in both directions, equal times in the saved order (as the SQLite driver does)
                 const dir = order === 'desc' ? -1 : 1;
-                const keyed = result.map((item, i) => ({ item, i, text: item[sort] === undefined || item[sort] === null ? '' : String(item[sort]) }));
+                const keyed = result.map((item, i) => ({ item, i, text: item[sort] === undefined || item[sort] === null ? '' : toText(item[sort]) }));
                 keyed.sort((a, b) => ((a.text === '') - (b.text === '')) || dir * (a.text < b.text ? -1 : a.text > b.text ? 1 : a.i - b.i));
                 result = keyed.map(k => k.item);
             } else if (sort && !options.feed) {
@@ -1505,6 +1533,7 @@ const factory = function () {
 
     // --- Binding Logic ---
     function updateSelectOptions(el, val) {
+        val = plainOf(val);
         const options = el.querySelectorAll('option');
         options.forEach(opt => {
             if (opt.value == val) opt.setAttribute('selected', '');
@@ -1736,7 +1765,7 @@ const factory = function () {
     }
 
     function applyTextBindings(el, data, ctx) {
-        if (['STYLE', 'SCRIPT'].includes(el.tagName)) return;
+        if (/^(style|script)$/i.test(el.tagName)) return;
         // el.childNodes is not read: once read, jsdom builds that list again for every node inserted
         const nodes = [];
         for (let n = el.firstChild; n; n = n.nextSibling) nodes.push(n);
@@ -2001,27 +2030,28 @@ const factory = function () {
             if (engine && engine.logger) engine.logger(`[Engine] BINDING: name="${name}"`);
             // Property gets the raw value; the attribute gets the escaped form (unescaped by unescapeNodes on the client).
             const escVal = escapeBound(val);
+            const text = plainOf(val);
             const doneAttrs = hydratedAttrs.get(el);
             if (doneAttrs) doneAttrs.delete('value'); // re-escaped below, so the next unescape pass must handle it again
             if (tagName === 'SELECT') {
-                el.value = val;
+                el.value = text;
                 el.setAttribute('value', escVal);
-                updateSelectOptions(el, val);
-                return { select: val };
+                updateSelectOptions(el, text);
+                return { select: text };
             } else if (tagName === 'INPUT') {
                 if (el.type === 'checkbox') {
                     if (isTruthy(val)) { el.checked = true; el.setAttribute('checked', 'checked'); }
                     else { el.checked = false; el.removeAttribute('checked'); }
                 } else if (el.type === 'radio') {
-                    if (el.getAttribute('value') == val) { el.checked = true; el.setAttribute('checked', 'checked'); }
+                    if (el.getAttribute('value') == text) { el.checked = true; el.setAttribute('checked', 'checked'); }
                     else { el.checked = false; el.removeAttribute('checked'); }
                 } else {
-                    el.value = val;
+                    el.value = text;
                     el.setAttribute('value', escVal);
                 }
             } else if (tagName === 'TEXTAREA') {
-                el.value = val;
-                el.innerHTML = escVal;
+                el.value = text;
+                el.textContent = escVal;
             }
         }
     }
@@ -2064,7 +2094,10 @@ const factory = function () {
             if (!element) return;
             await this.processNode(element, data, options);
             // Not in the pass that only puts includes together: what is hidden or disabled is not known there
-            if (options.processBindings !== false) addFieldLists(element);
+            if (options.processBindings !== false) {
+                addFieldLists(element);
+                guardRawText(element);
+            }
         }
         async processNode(element, data, options = {}) {
             if (!element) return;
@@ -2332,7 +2365,7 @@ const factory = function () {
 
     return {
         Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, dotNameAt, isMockData, isPublicPath, literalFolder, mayInclude, mayIncludeUrl, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
-        RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
+        toText, RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
         sourceFilters, matchCondition, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
@@ -2472,7 +2505,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const hydrated = BracifyLib._hydrated;
     function unescapeNodes(node) {
         if (node.nodeType === 3) { // Text node
-            if (node.parentNode && ['SCRIPT', 'STYLE'].includes(node.parentNode.tagName)) return;
+            if (node.parentNode && /^(style|script)$/i.test(node.parentNode.tagName)) return;
             if (hydrated.text.has(node)) return; // already unescaped by an earlier pass: never unescape twice
             if (node.nodeValue.indexOf('\\') !== -1) {
                 const v = node.nodeValue.replace(UNESC, '$1');
