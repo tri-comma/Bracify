@@ -381,7 +381,7 @@ run.prod = run.dev;
 | H-02 | `cd "$R/engine" && node --test tests/*.test.js` | 同じ（`npm test` に入らない、直下のテスト） |
 | H-03 | `git -C "$R" diff $BASEREV -- engine/tests/core/data_relation.test.js` | 差分が無い（正方向の今までのテストを変えずに通っている） |
 | H-04 | `cmp "$R/engine/lib/engine.cjs" "$R/examples/bracify-books/bracify.js"` | 何も出ない（同じ） |
-| H-05 | `docs/ja/attributes.md`「データの自動リレーション」の最初の HTML の例を、例のコメントのデータで動かす | `<h2>` が「森 (1 冊)」、`<li>` が「灯台」。カテゴリーは「本 (親: 、子: 1 件)」「小説 (親: 本、子: 0 件)」 |
+| H-05 | `docs/ja/attributes.md`「データの自動リレーション」の 2 つ目の HTML の例（逆向きと親子）を、例のコメントのデータで動かす | `<h2>` が「森 (1 冊)」、`<li>` が「灯台」。カテゴリーは「本 (親: 、子: 1 件)」「小説 (親: 本、子: 0 件)」 |
 | H-06 | 同じ節の「使うときの注意」「別の名前で読み込むとき・外部キーが 2 つあるとき」の文を 1 つずつ、3 節の行と見比べる | 食い違いが無い。少なくとも、条件つきの件数（M-02・E-11）、`_fields`（E-16）、scope（E-07）、空になる場合（E-15・E-16・P-09）、データ名で探す（E-09・E-12）、`book.html`（E-19・E-20）、`parent`・`children` が使わない条件（P-05）、`children` という名前（E-22）、`countryFilter`（E-08）、`newBooks`（E-10）、`editors`（E-17・E-18） |
 | H-07 | `git -C "$R" diff $BASEREV --stat -- docs/ja docs/en` を見て、変わったファイルの ja と en を並べて読む | 変わったファイルが ja と en で同じ組。見出し・表の行・箇条書き・HTML の例の数が同じで、片方だけの説明が無い |
 | H-08 | `CHANGELOG.md` を読む | 次がすべて、利用者の言葉で書いてある: 空だった書き方に値が出ること、`data-t-if="!authors.books"` の結果が変わりうること、別の名前で読んだデータでも正方向が出ること、`parent`・`children`、項目の無いレコードに関連が出ること、ログの知らせ、Data 画面から関連の名前が消えること |
