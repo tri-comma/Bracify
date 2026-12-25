@@ -118,6 +118,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
   list without an `id` are reordered, added or removed and also edited in one save,
   or when a row that was emptied earlier is filled in again without a password. Emptying a row does not remove it.
 - When the forms of the project cannot be read (a locked file, for example), a static export stops and says why.
+- Starting Studio from source now needs Node.js 22.12 or later, and Windows 10 or later or macOS 13 or later (#116).
+  Studio now runs on Electron 45. Electron itself is downloaded the first time you run `npm start`, so that start needs
+  an internet connection and takes a while. The Node.js version needed on the server you publish to does not change.
 
 #### Features
 
@@ -193,6 +196,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - The Studio preview updates by itself when you save (#132): pages, parts, CSS, JavaScript, images,
   `_sys/data/*.json`, and changes made on Studio's data screens. A CSS change keeps what you have typed, and while you
   are filling in a form you choose when to update. Published sites are not affected.
+- Studio for Windows and Mac can be downloaded as a zip: extract it and start it, without Node.js (#116). The downloads
+  are not signed, so a warning appears the first time. See [Install and Start](./docs/en/install.md). On Linux, start
+  Studio from source as before.
 
 #### Fixes
 
@@ -363,6 +369,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - 保存済みのパスワードが失われる更新は、何も保存せずに、理由を表示して断ります。`id` の無い一覧で、行の並べ替え・追加・削除と、
   内容の変更を 1 回で保存したときや、前に空にした行に、パスワードを入れずに新しい内容を入れたときなどです。欄を空にしても、行は消えません。
 - プロジェクトのフォームを読み取れないとき（ほかのプログラムがファイルを開いているなど）は、静的な書き出しを中止して理由を表示します。
+- ソースから Studio を起動するには、Node.js 22.12 以上が必要になりました（#116）。Windows は 10 以降、macOS は 13 以降が
+  必要です。Studio は Electron 45 で動くようになりました。Electron 本体は最初の `npm start` のときにダウンロードするため、
+  その 1 回はインターネット接続が必要で、時間がかかります。公開先のサーバーに必要な Node.js の版は変わりません。
 
 #### 機能
 
@@ -431,6 +440,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
   データ管理での変更が対象です。CSS だけなら入力中の内容は消えません。フォームに入力中は、更新するかどうかを選べます。公開したサイトには
   影響しません。
+- Windows と Mac 向けの Studio を zip でダウンロードし、展開するだけで起動できるようになりました。Node.js は要りません
+  （#116）。署名が付いていないため、初めて起動するときに警告が出ます。手順は
+  [インストールと起動](./docs/ja/install.md)にあります。Linux では、これまでどおりソースから起動します。
 
 #### 修正
 

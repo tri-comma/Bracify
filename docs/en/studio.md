@@ -4,6 +4,7 @@
 
 `Bracify` comes with an app for all the work of building a site: **Bracify Studio**.
 Studio is a desktop app (built on Electron), and its screens are made with `Bracify` itself. The screens work without JavaScript (plain `<form>` elements and SSR).
+To get and start Studio, see [Install and Start](./install.md).
 
 ## 1. Starting and quitting
 

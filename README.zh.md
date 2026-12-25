@@ -29,7 +29,7 @@ Bracify 追求极致的简洁：“仅通过标记即可构建应用”。
 - **仅使用 HTML 标记**：无需编写程序，仅通过 HTML 标记即可创建应用。
 - **创作无需终端**：创建页面、预览和管理数据都不需要终端，GUI 工具 Bracify Studio 即可完成。CLI（用于静态构建）是可选的。
 - **混合渲染 (Hybrid Rendering)**：使用 `file://` (CSR) 进行开发，生产环境可直接作为服务器 `https://` (SSR) 发布。
-- **极简配置 (Minimal Setup)**：项目不需要配置文件或构建步骤。启动 Studio 需要 Node.js 以及一次性的 `npm install`（见下方快速入门）。
+- **极简配置 (Minimal Setup)**：项目不需要配置文件或构建步骤。下载版 Studio 不需要 Node.js（从源码启动时需要，见下方快速入门）。
 - **便携 (Portable)**：项目即是 HTML。可携带至任何地方并立即运行。
 
 ## 快速入门
@@ -38,7 +38,9 @@ Bracify 追求极致的简洁：“仅通过标记即可构建应用”。
 
 ### 1. 准备
 
-启动 Bracify Studio，点击“New project”创建新项目（会生成一个包含 `index.html` 的文件夹）。目前 Studio 需从源码启动（需要 Node.js）：在仓库根目录执行一次 `npm install`，然后执行 `npm start`。详见 [Studio](./docs/en/studio.md)。
+从 [Releases](https://github.com/tri-comma/Bracify/releases) 下载适合您电脑的 `Bracify-Studio-…zip`，解压后启动（不需要 Node.js）。步骤见 [Install and Start](./docs/en/install.md)。请不要选择“Source code”，它不是 Studio。如果还没有以 `Bracify-Studio-` 开头的 zip，或者使用 Linux，请[从源码启动](./docs/en/deployment.md#development-flow)。
+
+Studio 启动后，点击“New project”创建新项目（会生成一个包含 `index.html` 的文件夹）。界面详情见 [Studio](./docs/en/studio.md)。
 
 ### 2. 创建 HTML
 

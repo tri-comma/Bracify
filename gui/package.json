@@ -5,11 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "postinstall": "electron-rebuild -f -w sqlite3",
-    "copy-engine": "rm -rf engine && cp -R ../engine engine",
-    "package": "npm run package:x64 && npm run package:arm64",
-    "package:x64": "npm run copy-engine && electron-packager . bracify-studio --platform=darwin --arch=x64 --overwrite",
-    "package:arm64": "npm run copy-engine && electron-packager . bracify-studio --platform=darwin --arch=arm64 --overwrite"
+    "postinstall": "electron-rebuild -f -w sqlite3"
   },
   "author": "Bracify Team",
   "license": "MIT",
@@ -22,8 +18,8 @@
     "sqlite3": "^5.1.7"
   },
   "devDependencies": {
-    "electron": "^30.0.0",
-    "electron-packager": "^17.1.2",
-    "electron-rebuild": "^3.2.9"
+    "@electron/packager": "20.3.1",
+    "@electron/rebuild": "4.2.1",
+    "electron": "45.8.2"
   }
 }
