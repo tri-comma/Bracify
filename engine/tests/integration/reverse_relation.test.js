@@ -145,7 +145,7 @@ describe('schema scan: a relation is no field (#57)', () => {
     test('names of relations are left out, other names stay', () => {
         const files = {
             'a.html': page(src('authors') + src('shelf', 'books.json') + src('books') + src('categories') + src('allCategories', 'categories.json'),
-                '{authors.name} {authors.books._length} {authors.shelf._length} {books.author.name} {books.meta.isbn} {categories.parent.name} {categories.children._length} {categories.allCategories}'),
+                '{authors.name} {authors.books._length} {authors.shelf._length} {books.author.name} {books.meta.isbn} {categories.parent.name} {categories.children._length} {categories.allCategories.name}'),
             'b.html': page(src('things'), '{things.children._length} {things.parent.name} {things.owner.name}')
         };
         const records = { books: [{ id: 1, author_id: 1 }], categories: [{ id: 1, parentId: 2 }], things: [{ id: 1, name: 'x' }] };
@@ -156,10 +156,20 @@ describe('schema scan: a relation is no field (#57)', () => {
         assert.deepStrictEqual(fieldsOf(result, 'things'), ['children', 'parent', 'owner', 'name'], 'without a key they are ordinary names');
     });
 
+    test('a name with nothing behind it is a field, also where a source has that name', () => {
+        const head = src('posts') + src('tags') + src('authors');
+        const result = scanOf({
+            'a.html': page(head, '{posts.title} {posts.tags} {posts.author_id} {posts.author} {posts.authors._length}'),
+            'b.html': page(head, '{posts.tags._length} {posts.author.name} {tags.parent_id} {tags.parent.name} {tags.children}')
+        });
+        assert.deepStrictEqual(fieldsOf(result, 'posts'), ['title', 'tags', 'author_id', 'author']);
+        assert.deepStrictEqual(fieldsOf(result, 'tags'), ['parent_id', 'children']);
+    });
+
     test('a name in a form or a record stays', () => {
         const head = src('authors') + src('books');
         const form = '<form method="POST" action="_sys/data/authors.json"><input name="books"></form>';
-        assert.deepStrictEqual(fieldsOf(scanOf({ 'a.html': page(head, '{authors.books}' + form) }), 'authors'), ['books']);
-        assert.deepStrictEqual(fieldsOf(scanOf({ 'a.html': page(head, '{authors.books}') }, { authors: [{ id: 1, books: 'many' }] }), 'authors'), ['books']);
+        assert.deepStrictEqual(fieldsOf(scanOf({ 'a.html': page(head, '{authors.books._length}' + form) }), 'authors'), ['books']);
+        assert.deepStrictEqual(fieldsOf(scanOf({ 'a.html': page(head, '{authors.books._length}') }, { authors: [{ id: 1, books: 'many' }] }), 'authors'), ['books']);
     });
 });

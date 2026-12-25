@@ -124,7 +124,7 @@ const inferType = (v) => {
  */
 const scan = (projectPath, opts = {}) => {
     const recordsByEntity = opts.records || {};
-    // name -> { files:Set, fields:Map, guessed:Set (found only in a placeholder), related:Set (also the name of another source) }
+    // name -> { files:Set, fields:Map, guessed:Set (found only with more behind it: {authors.books._length}), related:Set (also the name of another source) }
     const entities = new Map();
     const ensure = (name) => {
         if (!entities.has(name)) entities.set(name, { files: new Set(), fields: new Map(), guessed: new Set(), related: new Set() });
@@ -197,6 +197,7 @@ const scan = (projectPath, opts = {}) => {
         // Dotted placeholders may be nested fields or relations; only register the first segment
         const name = parts[0];
         if (!ent.fields.has(name)) { addField(ent, baseField(name)); ent.guessed.add(name); }
+        if (parts.length === 1) ent.guessed.delete(name); // {posts.tags}: a relation itself shows nothing, so this is a field
         if (Array.from(fileSources).some(([n, e]) => e !== entity && (n === name || e === name))) ent.related.add(name);
     }
 

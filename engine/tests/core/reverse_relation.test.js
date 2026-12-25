@@ -88,6 +88,8 @@ const CASES = [
     ['6 arithmetic', ALL, each('authors', '{authors.books._length + 1}'), ['2', '3', '1']],
     ['7 one record expands', ALL, each('authors', '{authors.books.title}'), ['灯台', '', '']],
     ['8 the relation itself is no text', ALL, each('authors', '{authors.books}<i data-t-list="authors.books">{authors.books}</i>') + each('categories', '{categories.parent} {categories.children.0}'), ['', '', '', '', '', '']],
+    ['8 a relation at the end of another', ALL, each('authors', '{authors.books.author}<i title="{authors.books.author}"></i>') + each('authors', '{authors.books.author | default: "-"}'), ['', '', '', '-', '-', '-']],
+    ['8 the record of a foreign key, as before', ALL, each('books', '{books.author}'), ['[object Object]', '[object Object]', '[object Object]', '']],
     ['8 in a scope', ALL, each('categories', '<i data-t-scope="categories.parent">{categories.parent} {name}</i>'), ['', '本', '本']],
     ['9 default', ALL, each('authors', "{authors.books | default: 'なし'}") + each('categories', "{categories.parent | default: 'なし'}"), Array(6).fill('なし')],
     ['10 parent', ALL, each('categories', '{categories.parent.name}'), ['', '本', '本']],
@@ -122,6 +124,9 @@ const CASES = [
     ['31 a list of ids is not followed', ['authors', 'books'], each('authors', '{authors.books._length}'), ['0', '1', '0'], { data: booksWith([{ author_id: [1] }, { author_id: [1, 2] }, { author_id: 2 }, {}]) }],
     ['32 the field of the record wins', ['authors', 'books'], each('authors', '{authors.books}|{authors.books._length}'), ['多数|2', '|', '|0'], { data: { authors: [{ id: 1, books: '多数' }, { id: 2, books: null }, { id: 3 }] } }],
     ['33 circular data', ['categories'], each('categories', '{categories.parent.parent.parent.name}'), ['A', 'C', 'B'], { data: { categories: [{ id: 1, name: 'A', parent_id: 1 }, { id: 2, name: 'B', parent_id: 3 }, { id: 3, name: 'C', parent_id: 2 }] } }],
+    ['33 back and forth', ['authors', 'books'], each('authors', '{authors.books.author.books.author.name}') + each('books', '{books.author.books.author.books._length}'), ['森', '', '', '1', '', '', '']],
+    ['33 its own parent, nested lists', ['categories'], each('categories', '<i data-t-list="categories.children">{categories.children.name}<b data-t-list="categories.children.children">({categories.children.children.name})</b></i>'), ['A(A)(B)B', ''], { data: { categories: [{ id: 1, name: 'A', parent_id: 1 }, { id: 2, name: 'B', parent_id: 1 }] } }],
+    ['33 parents of each other, nested lists', ['categories'], each('categories', '<i data-t-list="categories.children">{categories.children.name}<b data-t-list="categories.children.children">({categories.children.children.name})</b></i>'), ['B(A)', 'A(B)'], { data: { categories: [{ id: 1, name: 'A', parent_id: 2 }, { id: 2, name: 'B', parent_id: 1 }] } }],
     ['34 a relation without its source', ['products'], one('{products.brand.name}'), [''], { data: { products: [{ id: 1, name: 'x', brand_id: 1 }] }, notices: [lacks('products.brand', 'brands')] }],
     ['34 only one with a condition', ['products', 'top=brands?_limit=1'], one('{products.brand.name}'), [''], { data: { products: [{ id: 1, brand_id: 2 }], brands: [{ id: 1, name: 'b' }] }, notices: [narrowed('products.brand', 'brands')] }],
     ['an empty foreign key is still one', ['products', 'brand=brands?id=1'], each('products', '{products.brand.name} {products.brand._length}'), ['', ''], { data: { products: [{ id: 1, brand_id: null }, { id: 2, brandId: '' }], brands: [{ id: 1, name: 'b' }] } }],
@@ -132,7 +137,7 @@ const CASES = [
     ['39 names and ids of objects', ['authors', 'books'], each('authors', '{authors.__proto__} {authors.constructor} {authors.books._length}'), ['1', '0'], { data: { authors: [{ id: '__proto__' }, { id: 'toString' }], books: [{ id: 1, author_id: '__proto__' }] } }],
     ['40 a feed, by its source name', ['authors=https://example.com/feed', 'books'], one('{authors.books._length}'), ['1'], { data: { feed: [{ id: 1, title: 't' }] } }],
     ['40 a feed has no data name', ['news=https://example.com/feed', 'books'], one('{news.books._length}'), [''], { data: { feed: [{ id: 1, title: 't' }] }, notices: [noKey('news.books', 'books', 'new_id')] }],
-    ['a scope hides a source with a field of its name', ['author=authors?_limit=1', 'books'], '<div data-t-scope="author">' + one('{books.author.name}') + '</div>', [''], { data: { authors: [{ id: 1, books: { id: 9, author_id: 1 } }] }, notices: [] }],
+    ['a scope hides a source with a field of its name', ['author=authors?_limit=1', 'books', 'shelves'], '<div data-t-scope="author">' + one('{books.shelves._length}') + '</div>', [''], { data: { authors: [{ id: 1, books: { id: 9 } }], shelves: [{ id: 1, book_id: 9 }] } }],
     ['a source of the body counts from its place on', [AUTHOR2], one('{author.books._length}') + link('books') + one('{author.books._length}'), ['', '2'], { notices: [unknown('author.books', 'books')] }],
     ['a source inside a row stays in it', ['authors'], each('authors', `<b data-t-if="authors.id=1">${link('books')}<u>{authors.books._length}</u></b><i data-t-if="authors.id=2">{authors.books._length}</i>`), ['1', '', ''], { notices: [unknown('authors.books', 'books')] }],
     ['fields that only some records have', ['authors'], each('authors', '{authors.tags._length} {authors.nick}'), ['2', '', ''], { data: { authors: [{ id: 1, tags: ['a', 'b'] }, { id: 2 }, { id: 3 }] } }]
@@ -163,8 +168,9 @@ describe('notices to the author', () => {
     const notices = async (sources, body, o = {}) => (await ssr(pageOf(sources, body), { data: { ...DATA, ...o.data }, query: o.query || {} })).notices;
 
     test('a name from the visitor gives none; one the author wrote inside { } does', async () => {
-        const query = { x: 'authors.books._length' };
-        assert.deepStrictEqual(await notices(['authors'], '<b data-t-if="{?x}">a</b><b data-t-if="{?x}=1">a</b>', { query }), []);
+        const query = { x: 'author.zines._length' };
+        assert.deepStrictEqual(await notices([AUTHOR2], '<b data-t-if="author.zines._length">a</b>'), [unknown('author.zines', 'zines')]);
+        assert.deepStrictEqual(await notices([AUTHOR2], '<b data-t-if="{?x}">a</b><b data-t-if="{?x}=1">a</b>', { query }), []);
         assert.deepStrictEqual(await notices([AUTHOR2], '<b data-t-if="{author.books._length}=1">a</b>'), [unknown('author.books', 'books')]);
     });
 
@@ -185,17 +191,19 @@ describe('notices to the author', () => {
 test('the records are read once, however many rows ask for them', async () => {
     const books = 2000;
     const readsWith = async (authors) => {
-        let reads = 0;
+        const reads = { books: 0, authors: 0 };
         const data = {
-            authors: Array.from({ length: authors }, (_, i) => ({ id: i + 1, parent_id: i })),
-            books: Array.from({ length: books }, (_, i) => ({ id: i + 1, get author_id() { reads++; return i % 10 + 1; } }))
+            authors: Array.from({ length: authors }, (_, i) => ({ id: i + 1, get parent_id() { reads.authors++; return i; } })),
+            books: Array.from({ length: books }, (_, i) => ({ id: i + 1, get author_id() { reads.books++; return i % 10 + 1; } }))
         };
-        const { doc } = await ssr(pageOf(['authors', 'books'], each('authors', '{authors.books._length} {authors.parent.id} {authors.children._length}')),
-            { query: {}, fetcher: async (href) => data[entityOf(href)] });
-        assert.strictEqual(results(doc)[1], books / 10 + ' 1 1');
+        const { doc } = await ssr(pageOf(['authors', 'books'], each('authors', '{authors.books._length} {authors.parent.id} {authors.children._length}'
+            + '<i data-t-list="authors.children"> {authors.children.id}<b data-t-list="authors.children.books">.</b></i><u data-t-list="authors.books"></u>')),
+        { query: {}, fetcher: async (href) => data[entityOf(href)] });
+        assert.strictEqual(results(doc)[1], books / 10 + ' 1 1 3' + '.'.repeat(books / 10));
         return reads;
     };
-    const few = await readsWith(20);
-    assert.ok(few <= books * 5, `${few} reads`);
-    assert.strictEqual(await readsWith(200), few);
+    const few = await readsWith(20), many = await readsWith(200);
+    assert.ok(few.books <= books * 8, `${few.books} reads`);
+    assert.strictEqual(many.books, few.books);
+    assert.ok(many.authors <= few.authors * 11, `${few.authors} -> ${many.authors} reads`);
 });

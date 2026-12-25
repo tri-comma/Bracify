@@ -553,7 +553,9 @@ const factory = function () {
                 const related = lookupRelated(data, value, key);
                 if (related !== NO_RELATION) {
                     value = related.value;
-                    kind = data[KINDS] && data[KINDS].get(related.name);
+                    // Still no text once relate() was on the way: {authors.books.author}
+                    const next = data[KINDS] && data[KINDS].get(related.name);
+                    kind = next && { ...next, related: next.related || !!(kind && kind.related) };
                     continue;
                 }
                 if (kind) {
