@@ -28,6 +28,7 @@
 # Bracify
 gui/engine/
 gui/dist/
+/dist/package/
 **/package-lock.json
 !/package-lock.json
 **/_sys/data.db

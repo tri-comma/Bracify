@@ -9,8 +9,10 @@
   "scripts": {
     "setup": "npm install",
     "start": "npm start --workspace=gui",
-    "test": "npm test --workspace=@bracify/engine && npm run test:examples",
+    "test": "npm test --workspace=@bracify/engine && npm run test:examples && npm run test:package",
     "test:examples": "node --test \"examples/tests/*.test.js\"",
+    "test:package": "node --test \"scripts/package/tests/*.test.mjs\"",
+    "package": "node scripts/package/build.mjs && node scripts/package/check.mjs && node scripts/package/smoke.mjs",
     "sync:examples": "node -e \"require('fs').copyFileSync('engine/lib/engine.cjs', 'examples/bracify-books/bracify.js')\""
   }
 }
