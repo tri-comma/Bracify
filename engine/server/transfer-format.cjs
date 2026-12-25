@@ -6,6 +6,7 @@ const UserError = require('./user-error.cjs');
 const LIMITS = { bytes: 10 * 1024 * 1024, records: 50000, columns: 200, cells: 1000000, depth: 50 };
 const count = (n) => n.toLocaleString('en-US');
 const TOO_MANY = {
+    columns: `The file has more than ${LIMITS.columns} columns.`,
     records: `The file has more than ${count(LIMITS.records)} records. Split it into smaller files.`,
     cells: `The file has more than ${count(LIMITS.cells)} cells. Split it into smaller files.`
 };
@@ -90,13 +91,18 @@ function parseCsv(text) {
                 at += cell.length;
             }
             row.push(cell);
-            if (++cells > LIMITS.cells + LIMITS.columns) throw new UserError(TOO_MANY.cells);
+            if (row.length > LIMITS.cells) throw new UserError(TOO_MANY.columns);
             if (text[at] !== sep) break;
             at++;
         }
         if (text[at] === '\r' && text[at + 1] === '\n') at += 2; else at++;
         if (row.every(c => c === '')) continue;
         if (++records > LIMITS.records + 1) throw new UserError(TOO_MANY.records);
+        // The header does not count. Empty cells at the end may belong to no column: they count below, once the columns are known.
+        if (records > 1) {
+            while (row[row.length - 1] === '') row.pop();
+            if ((cells += row.length) > LIMITS.cells) throw new UserError(TOO_MANY.cells);
+        }
         rows.push({ line, cells: row });
     }
     if (!rows.length) throw new UserError('The file is empty.');
@@ -104,10 +110,10 @@ function parseCsv(text) {
     // Columns after the last name with nothing in them: some spreadsheets write them
     let width = header.length;
     while (width > 0 && header[width - 1] === '' && rows.every(r => !r.cells[width - 1])) width--;
-    if (width > LIMITS.columns) throw new UserError(`The file has more than ${LIMITS.columns} columns.`);
+    if (width > LIMITS.columns) throw new UserError(TOO_MANY.columns);
+    if (rows.length * width > LIMITS.cells) throw new UserError(TOO_MANY.cells);
     header.length = width;
     for (const r of rows) {
-        while (r.cells.length > width && r.cells[r.cells.length - 1] === '') r.cells.pop();
         if (r.cells.length > width) throw new UserError(`Row ${r.line} has more cells than the first row. Check that the first row has a name for every column.`);
         while (r.cells.length < width) r.cells.push('');
     }

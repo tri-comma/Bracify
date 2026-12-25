@@ -234,3 +234,11 @@ test('decimal places that cannot be kept are pointed out', async () => {
     for (const n of ['12345678901234.5678', '0.12345678901234567890', "'0.300000000000000001"]) assert.strictEqual(await warned(n), true, n);
     for (const n of ['1.50', '-0.10', '1,200.50', "'0.30000000000000004", "'1.5e-7", '5.', '.5', '0', '0.000', '100', '-12.340']) assert.strictEqual(await warned(n), false, n);
 });
+
+test('"Add new records": a record that is skipped is not checked, but its id is', async () => {
+    const e = await entityOf(INPUTS, [{ id: '1', title: 'A' }]);
+    const p = await e.plan('id,title,price\n1,much longer than ten,x\n2,B,5');
+    assert.deepStrictEqual([p.errors, p.counts.skipped, p.counts.added], [[], 1, 1]);
+    assert.match((await e.plan('id,title\n1,A\n1,B')).errors.join(), /^Row 3: the id "1" is the same as in row 2/);
+    assert.match((await e.plan('id,title,price\n1,A,1\n2,B,x')).errors.join(), /^Row 3: price must be a number/);
+});

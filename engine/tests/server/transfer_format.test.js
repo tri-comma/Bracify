@@ -56,7 +56,14 @@ test('CSV: quotes, line breaks, separators, empty rows and row numbers', () => {
     refused(() => parseCsv(Array.from({ length: LIMITS.columns + 1 }, (_, i) => `c${i}`).join(',')), /more than 200 columns/);
     refused(() => parseCsv('a\n' + '1\n'.repeat(LIMITS.records + 1)), /more than 50,000 records/);
     assert.strictEqual(parseCsv('a\n' + '1\n'.repeat(LIMITS.records)).rows.length, LIMITS.records);
-    refused(() => parseCsv(('1,'.repeat(199) + '1\n').repeat(5003)), /more than 1,000,000 cells/);
+    // Exactly the limit, without the header and the rows with nothing in them, and one row more
+    const wide = (records, last = '1') => 'c,'.repeat(99) + 'c\n' + `\n${','.repeat(99)}\n`.repeat(50) + ('1,'.repeat(99) + last + '\n').repeat(records);
+    for (const last of ['1', '']) {
+        assert.strictEqual(parseCsv(wide(10000, last)).rows.length, 10000);
+        refused(() => parseCsv(wide(10001, last)), /more than 1,000,000 cells/);
+    }
+    assert.strictEqual(parseCsv(wide(10000).replace(/\n/g, ',,,\n')).rows.length, 10000, 'empty columns at the end are no cells');
+    refused(() => parseCsv('a,b\n' + ','.repeat(1000001)), /more than 200 columns/);
 });
 
 test('JSON: the shapes, the limits, and errors without a piece of the file', () => {
@@ -72,6 +79,10 @@ test('JSON: the shapes, the limits, and errors without a piece of the file', () 
     refused(() => parseJson('['.repeat(1000000)), /nested more than 50 deep/);
     refused(() => parseJson(JSON.stringify([Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`f${i}`, 1]))])), /more than 200 fields/);
     refused(() => parseJson('[' + '{},'.repeat(50000) + '{}]'), /more than 50,000 records/);
+    assert.strictEqual(parseJson('[' + '{},'.repeat(49999) + '{}]').rows.length, 50000);
+    const record = JSON.stringify(Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`f${i}`, 1])));
+    assert.strictEqual(parseJson('[' + `${record},`.repeat(9999) + record + ']').rows.length, 10000);
+    refused(() => parseJson('[' + `${record},`.repeat(10000) + '{"a":1}]'), /more than 1,000,000 cells/);
     assert.strictEqual(inspect(JSON.parse('{"a":[{"__proto__":{"x":1}}]}')).unsafe, '__proto__');
     assert.strictEqual(inspect(JSON.parse('{"a":1e999}')).infinite, true);
     assert.deepStrictEqual(inspect(JSON.parse('{"a":[12345678901234567890]}')).large, [[['a', '0'], 12345678901234567000]]);
