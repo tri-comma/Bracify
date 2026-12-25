@@ -112,6 +112,7 @@ The upper bound of `_limit` can be changed with "Max `_limit`" on the project's 
 - Records without a value come first, then numbers, then text (the reverse with `desc`). Upper and lower case letters are different, and upper case comes first (`Apple`, `Cherry`, `banana`). A field saved empty (except a number field) counts as text: it comes after numbers and before other text. An `id` made only of digits is ordered as text too: `1`, `10`, `2`.
 - Without `_sort`, the server orders records by `id` as text, and local mode keeps the order written in the file. Records with the same value are also in the order of `id` on the server and in the order of the file in local mode. With `_limit`, the records shown can differ as well.
 - To get the same order in both, write `_sort` with a field whose value is different in every record (such as `_sort=id`).
+- [Password fields](./data-api.md#password-fields) cannot be used for sorting, except on pages only the administrator can see (the order is that without `_sort`).
 - Write an `id` in the records of your data files. The server gives a new `id` to a record without one each time it imports the file, so the order changes each time too.
 - `_created_at` and `_updated_at` have their own rule ([created and updated times](./data-api.md#created-and-updated-times)): records without the time are always last, and records with the same time are in the order they were saved (the reverse with `desc`).
 - For [external feeds](./attributes.md#external-feeds-rss--atom), upper and lower case letters are not told apart.

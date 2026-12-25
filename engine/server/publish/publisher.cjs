@@ -5,6 +5,7 @@ const net = require('net');
 const path = require('path');
 const crypto = require('crypto');
 const UserError = require('../user-error.cjs');
+const { dotUnit } = require('../public-path.cjs');
 const scripts = require('./scripts.cjs');
 
 // Publishing a project to the user's own Linux server over SSH (Issue #105, part 2).
@@ -62,13 +63,14 @@ const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const entriesOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).sort(byName);
 
 // Project files that go to the server (relative POSIX paths): everything except data.db*, node_modules, entries
-// starting with "." and, inside _sys, anything but settings.json and data/*.json
+// starting with "." (but not the .well-known folder at the top) and, inside _sys, anything but settings.json and data/*.json
 const projectFiles = (root) => {
     const out = [];
     const walk = (dir, rel) => {
         for (const e of entriesOf(dir)) {
-            if (e.name.startsWith('.') || e.name === 'node_modules') continue;
             const r = rel ? `${rel}/${e.name}` : e.name;
+            // Names that start with "." stay here, except the public .well-known folder (a folder is sent when a file in it can be)
+            if (dotUnit((e.isDirectory() ? r + '/x' : r).split('/')) || e.name === 'node_modules') continue;
             if (!rel && e.name === '_sys') { sysFiles(path.join(dir, e.name)); continue; }
             if (e.isDirectory()) walk(path.join(dir, e.name), r);
             else if (e.isFile()) out.push(r);

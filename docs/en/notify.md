@@ -30,7 +30,7 @@ Add `data-t-notify` to the forms whose sends you want to be told about.
 - Email notifications and the webhook are sent only when a create to that entity is saved. Sends refused by an input error or the spam protection, updates (`PUT`) and deletes send nothing. With a [confirmation page](./data-api.md#confirmation-page), they are sent once, when the confirmation page saves.
 - Notifications are sent after saving. A failed notification leaves the save as it is, and the failure is logged on the server (`[Notify]`).
 - `data-t-notify` works per entity: when any form writing to an entity has it, every create to that entity notifies.
-- For an entity with `data-t-notify`, the values of `type="password"` fields are never handed to pages as data (the inbox does not show them either). `type="file"` fields ([file uploads](./files.md)) are handed to pages only while the administrator is logged in (always in development mode), and the inbox shows them as a link with the file name.
+- For an entity with `data-t-notify`, the values of `type="password"` fields are never handed to pages as data, not even to pages only the administrator can see (the inbox does not show them either; [password fields](./data-api.md#password-fields)). `type="file"` fields ([file uploads](./files.md)) are handed to pages, and can be used in conditions and sorting, only while the administrator is logged in (always in development mode), and the inbox shows them as a link with the file name.
 
 ## Inbox
 

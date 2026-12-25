@@ -37,6 +37,15 @@
             </ul>
         </div>
 
+        <div class="card" data-t-if="export.hasLeftOut">
+            <span class="section-label">Not exported</span>
+            <p style="font-size: 0.9rem; color: var(--text-muted);">Files and folders whose name starts with a dot often hold keys or settings, so they are left out.</p>
+            <ul>
+                <li data-t-list="export.leftOut"><code>{export.leftOut.name}</code></li>
+            </ul>
+            <p data-t-if="export.hasHostingFiles" style="font-size: 0.9rem; color: var(--text-muted);">If your host needs <code>.htaccess</code> or <code>.nojekyll</code>, put it into the export folder yourself. An export never deletes it.</p>
+        </div>
+
         <div class="card">
             <form method="POST" action="/_sys/studio/export?project={?project}">
                 <div class="form-group">

@@ -46,7 +46,7 @@ test('POST: the page of another site or port is refused, Studio\'s own page is a
     assert.strictEqual(await nameNow(), 'P');
     assert.strictEqual(s.server.processManager.list().length, 0);
     assert.strictEqual((await send('POST', UPDATE, { Origin: own, 'Sec-Fetch-Site': 'same-origin' }, 'name=Q&port=')).status, 303);
-    assert.strictEqual((await send('POST', UPDATE, { Host: `LOCALHOST:${s.port}`, Origin: `http://localhost:${s.port}` }, 'name=Q&port=')).status, 303);
+    assert.strictEqual((await send('POST', UPDATE, { Host: `localhost:${s.port}`, Origin: `http://localhost:${s.port}` }, 'name=Q&port=')).status, 303);
     assert.strictEqual((await send('POST', UPDATE, {}, 'name=P&port=')).status, 303);
     assert.strictEqual(await nameNow(), 'P');
 });

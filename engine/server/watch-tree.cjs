@@ -1,8 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 
-// Never reported: dot folders / files and node_modules
+// Dot folders / files and node_modules: the browser is not updated for them
 const isSkipped = (rel) => rel.split(/[\\/]/).some(part => part.startsWith('.') || part.toLowerCase() === 'node_modules');
+// Never reported. Other dot files are: their forms count when the password fields are looked up.
+const isUnwatched = (rel) => rel.split(/[\\/]/).some(part => ['.git', 'node_modules'].includes(part.toLowerCase()));
 
 // Watches a folder with everything below it (#132). onChange(relPath) for each change; onChange(null) when the system does
 // not say which file. onError(error) at most once; the server keeps running without the rest of the watch.
@@ -15,7 +17,7 @@ function watchTree(root, onChange, onError) {
         failed = true;
         onError(e);
     };
-    const report = (rel) => { if (!closed && (rel === null || !isSkipped(rel))) onChange(rel); };
+    const report = (rel) => { if (!closed && (rel === null || !isUnwatched(rel))) onChange(rel); };
 
     if (process.platform === 'win32' || process.platform === 'darwin') {
         let watcher = null;
@@ -26,6 +28,7 @@ function watchTree(root, onChange, onError) {
         return { close() { closed = true; if (watcher) watcher.close(); } };
     }
 
+    const dotFolders = []; // watched last: a big one must not use up the system's watches before the pages have theirs
     const watchers = new Map(); // folder (relative, '' for the root) -> FSWatcher
     // Whether the folder was watched
     const drop = (rel) => {
@@ -42,7 +45,7 @@ function watchTree(root, onChange, onError) {
     };
     // announce: a folder that appeared later; its files are reported, as they may be older than its watch
     const add = (rel, announce) => {
-        if (closed || watchers.has(rel) || isSkipped(rel)) return;
+        if (closed || watchers.has(rel) || isUnwatched(rel)) return;
         const abs = path.join(root, rel);
         try {
             const watcher = fs.watch(abs, (type, name) => {
@@ -59,7 +62,8 @@ function watchTree(root, onChange, onError) {
             watchers.set(rel, watcher);
             for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
                 const child = path.join(rel, entry.name);
-                if (entry.isDirectory()) add(child, announce);
+                if (entry.isDirectory() && !announce && entry.name.startsWith('.')) dotFolders.push(child);
+                else if (entry.isDirectory()) add(child, announce);
                 else if (announce) report(child);
             }
         } catch (e) {
@@ -67,6 +71,7 @@ function watchTree(root, onChange, onError) {
         }
     };
     add('', false);
+    while (dotFolders.length && !failed) add(dotFolders.shift(), false);
     return {
         close() {
             closed = true;

@@ -12,6 +12,8 @@ const StudioProjects = require('./studio-projects.cjs');
 const { Feeds } = require('./feeds.cjs');
 const uploads = require('./uploads.cjs');
 const Bracify = require('../lib/engine.cjs');
+const { readInclude } = require('./public-path.cjs');
+const { fieldNamesOf } = require('./ssr-data.cjs');
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
@@ -32,10 +34,11 @@ const PROTECTION_LABELS = [
 // The data file of an entity (#148): sync.json without a file, and why Studio does not write a file (plain words, for the screen)
 const NO_DATA_FILE = { file: false, password: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
 const UNWRITABLE = {
+    formsUnread: 'Edits here are saved to the data only, because a page of the project could not be read, so it is not known whether this entity has a password field. Close other programs that have the files of the project open, then open this screen again.',
     duplicateIds: 'Edits here are saved to the data only, because some records in the file have the same id. Give each record its own id in the file, and edits are saved to the file again.',
     notRecords: 'Edits here are saved to the data only, because the file has items that are not records (text or numbers, for example). Remove them from the file, and edits are saved to the file again.',
     singleObject: 'Edits here are saved to the data only, because the file holds one record and the data now has more than one. "Save to the file" writes them all as a list, and edits are saved to the file again. If there should be only one record (site settings, for example), then open the file and leave only the record you need, without [ ] and without its id. If you already did, press "Use the file".',
-    password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file. To keep the file and the data in step, fix the file and press "Use the file" (passwords that are not in the file are removed from the data too; enter them again with the form on your site).'
+    password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file. Change the data with "Edit" or with a form on a page of the project. Changing the file instead can remove the passwords from the data.'
 };
 // What the screen says after an edit that could not be written to the file (the record itself is saved)
 const fileNotice = (entity, r) => {
@@ -44,7 +47,31 @@ const fileNotice = (entity, r) => {
     if (r.raced) return `Saved to the data only: _sys/data/${entity}.json was changed at the same moment. Choose below which to keep.`;
     return null;
 };
-const hasPassword = (schema) => !!schema && schema.fields.some(f => f.type === 'password');
+// The stored value with the sent one written into it. A list keeps its rows: a sent one goes into the row of the same number (an empty
+// row that is not stored is not added). fields: the names of the fields; the value of a field is replaced as a whole.
+const mergeShown = (stored, sent, fields, base = '') => {
+    if (sent === undefined) return structuredClone(stored);
+    if (fields.has(base) || sent === null || typeof sent !== 'object') return sent;
+    const blank = (v) => v === undefined || v === null || v === '' || v === false || (typeof v === 'object' && Object.values(v).every(blank));
+    // A text where the page has inputs for its parts: they were shown empty, so it stays unless one was filled in
+    if (stored !== undefined && typeof stored !== 'object' && !blank(stored) && blank(sent)) return stored;
+    const list = Array.isArray(sent);
+    const out = stored !== null && typeof stored === 'object' ? structuredClone(stored) : list ? [] : {};
+    for (const key of Object.keys(sent)) {
+        const has = Object.prototype.hasOwnProperty.call(out, key);
+        if (!has && (list || Array.isArray(sent[key])) && blank(sent[key])) continue;
+        out[key] = mergeShown(has ? out[key] : undefined, sent[key], fields, base ? `${base}.${key}` : key);
+    }
+    return out;
+};
+// Why an entity is never written to its data file: 'password' (it has a password field, by the same judgement as the pages),
+// 'formsUnread' (a page could not be read, so that is not known), or '' (it may be written)
+const keptOutOfFile = async (projectPath, entity) => {
+    try {
+        const schema = await scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } });
+        return fieldNamesOf(schema, entity).passwords.length ? 'password' : '';
+    } catch (e) { return 'formsUnread'; }
+};
 
 const getPath = (obj, name) => name.split('.').reduce((o, k) => (o && typeof o === 'object') ? o[k] : undefined, obj);
 
@@ -70,6 +97,16 @@ const decorateField = (f) => ({
     inputType: ({ string: 'text', unknown: 'text', object: 'text', text: 'text', enum: 'text', boolean: 'checkbox' })[f.type] || f.type
 });
 
+// Whether a field holds a list or a group of values, which the inputs of the screen cannot write: it is shown only, and never written.
+// raw: the stored value (undefined on "Create Record", where the kind of the field decides).
+const isFixed = (field, fields, raw) => {
+    if (field.type === 'file') return false; // a file is never written here either, and has its own display
+    if (raw !== null && typeof raw === 'object') return true;
+    return !!field.group || fields.some(f => f.name.startsWith(field.name + '.')) ||
+        (field.type === 'object' && (raw === undefined || raw === null || raw === ''));
+};
+const NO_INPUT = { isFixed: true, isEnum: false, isCheckbox: false, isTextarea: false, isPlain: false };
+
 const displayValue = (v) => {
     if (v === undefined || v === null) return '';
     if (typeof v === 'object') return JSON.stringify(v);
@@ -83,14 +120,14 @@ const fileLink = (raw, project) => {
     return id && typeof raw.name === 'string' ? { url: `/_sys/studio/files/${id}?project=${encodeURIComponent(project || '')}`, name: raw.name } : null;
 };
 
-const toCell = (field, record, project) => {
+const toCell = (field, record, project, fields) => {
     const raw = getPath(record, field.name);
     const link = field.type === 'file' ? fileLink(raw, project) : null;
     // A file is shown as a link with its name (never the raw object); Data cannot send files
     let value = link ? link.name : displayValue(raw);
     // A text with line breaks gets a <textarea> whatever the form of the site has (#126)
     const hasLines = typeof raw === 'string' && /[\r\n]/.test(raw) && ['text', 'string', 'unknown'].includes(field.type);
-    const d = decorateField(hasLines ? { ...field, multiline: true } : field);
+    const d = { ...decorateField(hasLines ? { ...field, multiline: true } : field), ...(isFixed(field, fields, raw) ? NO_INPUT : {}) };
     // An HTML parser drops the first line break of a <textarea>: one more keeps the text's own
     if (d.isTextarea && /^[\r\n]/.test(value)) value = '\n' + value;
     return {
@@ -267,15 +304,16 @@ class StudioData {
                     if (!st) return { ...NO_DATA_FILE };
                     let reason = st.unwritable;
                     // Passwords are never written to the file, "Save to the file" included: the screen does not offer it
-                    const password = !!st.file && hasPassword(await this.schemaFor(dbm, projectPath, q.entity));
+                    const kept = st.file ? await keptOutOfFile(projectPath, q.entity) : '';
+                    const password = !!kept;
                     // Before singleObject too: its text suggests "Save to the file" (#149)
-                    if (password && (!reason || reason === 'singleObject')) reason = 'password';
+                    if (password && (!reason || reason === 'singleObject')) reason = kept;
                     return { ...st, password, unwritable: reason ? UNWRITABLE[reason] : '' };
                 }
                 const schema = await this.schemaFor(dbm, projectPath, q.entity);
                 const fields = schema ? schema.fields : [];
                 if (kind === 'schema') {
-                    return schema ? { ...schema, fields: fields.map(decorateField), fieldCount: fields.length } : null;
+                    return schema ? { ...schema, fields: fields.map(f => ({ ...decorateField(f), ...(isFixed(f, fields) ? NO_INPUT : {}) })), fieldCount: fields.length } : null;
                 }
                 // Dates are those of the target project (#122), not of Studio
                 const { timeZone } = settings.effective(projectPath);
@@ -284,7 +322,7 @@ class StudioData {
                 delete filters.entity;
                 const dateText = (value) => Bracify.resolveValue("{value | date: 'yyyy/mm/dd HH:MM'}", { value, _sys: { __timeZone: timeZone } });
                 const records = await dbm.find(q.entity, filters);
-                const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r, q.project)), createdText: dateText(r._created_at), updatedText: dateText(r._updated_at) }));
+                const rows = records.map(r => ({ ...r, cells: fields.filter(f => f.name !== 'id').map(f => toCell(f, r, q.project, fields)), createdText: dateText(r._created_at), updatedText: dateText(r._updated_at) }));
                 // _total: matches before _limit/_offset (same meta property as the Data API sources)
                 const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
                 const total = typeof records._total === 'number' ? records._total : paged ? await dbm.count(q.entity, filters) : rows.length;
@@ -333,7 +371,7 @@ class StudioData {
 
                     // The data file (#148): Studio's edits are written to _sys/data/<entity>.json too, in the same transaction, when
                     // the file and the data are in step and the file can be written as it is; never for an entity with a password field
-                    const fileOptions = { toFile: !hasPassword(schema) };
+                    const fileOptions = { toFile: !(await keptOutOfFile(projectPath, q.entity)) };
 
                     if (action === 'delete') {
                         if (!q.id) throw new UserError('Record id is required');
@@ -346,17 +384,23 @@ class StudioData {
                         return result;
                     }
 
-                    const data = this.server.unflatten(body);
+                    if (action !== 'create' && !q.id) throw new UserError('Record id is required');
+                    const existing = action === 'create' ? null : (await dbm.find(q.entity, { id: q.id }))[0];
+                    if (action !== 'create' && !existing) throw new UserError(`Record not found: ${q.id}`);
+                    // The fields the screen only shows (lists, groups of values): nothing sent for them is used, and they are not checked
+                    const fixed = new Set(schema.fields.filter(f => isFixed(f, schema.fields, existing ? getPath(existing, f.name) : undefined)).map(f => f.name));
+                    const editable = schema.fields.filter(f => !fixed.has(f.name));
+                    const data = this.server.unflatten(Object.fromEntries(Object.entries(body).filter(([k]) => !fixed.has(k))));
                     delete data.id;
                     // Files cannot be sent from Data (#107): a file field's value is ignored, so an update keeps the stored file
                     const fileNames = schema.fields.filter(f => f.type === 'file').map(f => f.name);
                     for (const n of fileNames) scanner.deletePath(data, n);
                     // Same typing as the Data API (Issue #52): the schema is the single "form" of the entity
-                    const plan = scanner.buildTypePlan([{ fields: new Map(schema.fields.map(f => [f.name, f])) }]);
+                    const plan = scanner.buildTypePlan([{ fields: new Map(editable.map(f => [f.name, f])) }]);
                     const errors = scanner.typeErrors(plan, data);
                     // The update is partial (#123): a schema field missing from the body keeps its stored value, so it is not required
                     // (a file field is never checked: it cannot be sent from here)
-                    const checkSchema = action === 'create' ? { ...schema, fields: schema.fields.filter(f => f.type !== 'file') } : { ...schema, fields: schema.fields.filter(f => scanner.getPath(data, f.name) !== undefined) };
+                    const checkSchema = action === 'create' ? { ...schema, fields: editable.filter(f => f.type !== 'file') } : { ...schema, fields: editable.filter(f => scanner.getPath(data, f.name) !== undefined) };
                     if (!errors.length) errors.push(...scanner.validateRecord(checkSchema, data));
                     if (errors.length) throw new UserError(errors.join('; '));
                     const present = Array.from(plan.keys()).filter(n => scanner.getPath(data, n) !== undefined);
@@ -368,11 +412,9 @@ class StudioData {
                     if (action === 'create') {
                         return dbm.studioSave(q.entity, null, Bracify.stampCreate(data, now), fileOptions);
                     } else {
-                        if (!q.id) throw new UserError('Record id is required');
-                        const existing = (await dbm.find(q.entity, { id: q.id }))[0];
-                        if (!existing) throw new UserError(`Record not found: ${q.id}`);
                         keepLineBreaks(data, existing);
-                        const next = this.server.deepMerge(structuredClone(existing), data);
+                        // Only the fields on the screen are written: the other rows of a list, and the fields it does not show, stay
+                        const next = mergeShown(existing, data, new Set(plan.keys()));
                         delete next.id;
                         // A submitted empty number / multi value clears the field
                         for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);
@@ -473,8 +515,10 @@ class StudioData {
                     const state = await dbm.seedState(q.entity);
                     if (!state || !state.file) throw new UserError(`There is no data file for ${q.entity}.`);
                     // An entity with a password field is never written to its file, whoever asks (the file may go to Git or be published)
-                    if (use === 'data' && hasPassword(await this.schemaFor(dbm, projectPath, q.entity))) {
-                        throw new UserError(`${q.entity} has a password field, so it is never written to _sys/data/${q.entity}.json. To keep the file and the data in step, fix the file and press "Use the file".`);
+                    const kept = use === 'data' ? await keptOutOfFile(projectPath, q.entity) : '';
+                    if (kept === 'formsUnread') throw new UserError(`Nothing was written to _sys/data/${q.entity}.json, because a page of the project could not be read, so it is not known whether ${q.entity} has a password field. Close other programs that have the files of the project open, and try again.`);
+                    if (kept) {
+                        throw new UserError(`${q.entity} has a password field, so it is never written to _sys/data/${q.entity}.json. Change the data with "Edit" or with a form on a page of the project.`);
                     }
                     if (use === 'file') {
                         if (state.invalid) throw new UserError(`_sys/data/${q.entity}.json is not valid JSON. Fix the file first.`);

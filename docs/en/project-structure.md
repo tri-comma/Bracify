@@ -12,7 +12,7 @@ project/
 ├── 404.html            # Optional: shown for pages that are not found
 ├── 500.html            # Optional: shown for internal errors
 ├── style.css           # Static resource
-├── img/                # Any folder not starting with underscore is public
+├── img/                # Anything not starting with "_" or "." is public
 │   └── logo.png
 ├── _parts/             # [Private] Components for include
 │   ├── header.html
@@ -22,6 +22,16 @@ project/
     └── data/           # Data files (the Data API's data, kept in step with data.db)
         └── articles.json
 ```
+
+## Files that are not public
+
+- **Names starting with `_`**: `_parts/`, `_sys/` and the like at the top of the project. The server answers 403.
+- **Names starting with `.`**: files starting with `.`, such as `.env` and `.draft.html`, and everything in folders starting with `.`, such as `.git`. At any depth, the server answers 404, and neither [publishing from Studio](./deployment.md#publishing-from-studio) nor a [static export](./deployment.md#what-is-written-out-and-what-is-not) sends them.
+  - **Exception**: the `.well-known` folder at the top of the project is public (for files that must be in a fixed place, such as `.well-known/security.txt`). Names starting with `.` or `_` inside it are not.
+  - Forms in pages starting with `.` are not used for checking input or for allowing writes.
+- **`mock-data.json` at the top**: an optional file for the [static export](./deployment.md#data). The server answers 404.
+
+Even with a name starting with `.`, it is safest not to keep files that nobody else may see (passwords, keys) in the project folder.
 
 ## Error pages (`404.html` and `500.html`)
 
