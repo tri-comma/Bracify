@@ -103,7 +103,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - After an input error, the password inputs of an update form come back empty, also on admin pages. Enter a new password again.
   When you go back in the browser to an update form that showed a password, what you typed is not kept.
 - An update that would lose a stored password is refused with a message, and nothing is saved: for example, when rows of a
-  list without an `id` are reordered, added or removed and also edited in one save.
+  list without an `id` are reordered, added or removed and also edited in one save,
+  or when a row that was emptied earlier is filled in again without a password. Emptying a row does not remove it.
 - When the forms of the project cannot be read (a locked file, for example), a static export stops and says why.
 
 #### Features
@@ -226,6 +227,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
   outside the form (`form="..."`). Inside a row of a list they do not: a list is replaced as a whole.
 - Security: password inputs are never filled from the URL, and a path in `data-t-include` that comes from a `{ }` value
   cannot load names starting with `.`.
+- After a refused form is corrected and saved, the page no longer keeps showing the earlier error message.
 - Data containing `$` followed by certain characters no longer breaks the page.
 - In development mode on Linux, the second and later saves from some editors were not picked up (#132).
 - Stopping a preview could take a long time while a browser was still connected to it (#132).
@@ -319,7 +321,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - 入力エラーで戻った更新フォームでは、管理画面でもパスワードの欄が空になります。新しいパスワードは入れ直してください。
   パスワードを表示した更新フォームにブラウザの「戻る」で戻ると、入力した内容は残りません。
 - 保存済みのパスワードが失われる更新は、何も保存せずに、理由を表示して断ります。`id` の無い一覧で、行の並べ替え・追加・削除と、
-  内容の変更を 1 回で保存したときなどです。
+  内容の変更を 1 回で保存したときや、前に空にした行に、パスワードを入れずに新しい内容を入れたときなどです。欄を空にしても、行は消えません。
 - プロジェクトのフォームを読み取れないとき（ほかのプログラムがファイルを開いているなど）は、静的な書き出しを中止して理由を表示します。
 
 #### 機能
@@ -434,6 +436,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
   置いた欄（`form="..."`）も同じです。一覧の行の中では残りません（一覧は丸ごと置き換えます）。
 - セキュリティ: パスワードの欄に URL の値を入れなくなります。`data-t-include` のパスのうち、`{ }` の値で決まる「.」で始まる名前も
   読み込まなくなります。
+- 断られたフォームを直して保存できたあとに、前のエラーの文が残って表示されることがあったのを直しました。
 - データに `$` と特定の文字の並びがあると、ページが壊れることがあったのを直しました。
 - Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
 - ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。

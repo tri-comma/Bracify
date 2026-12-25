@@ -16,8 +16,8 @@ Node.js 20 以上、`npm install` 済み、bash、Playwright（Chromium。`forms
 ```bash
 export R=/home/user/bracify-private-values      # 確かめる版
 export MD=$R/docs/test-specs/private-values.md
-export W=$(mktemp -d) BASE; BASE=$W/base; mkdir $BASE    # 変更前の版（0c31a63）
-git -C $R archive 0c31a63 | tar x -C $BASE
+export W=$(mktemp -d) BASE; BASE=$W/base; mkdir $BASE    # 変更前の版（4688cf1）
+git -C $R archive 4688cf1 | tar x -C $BASE
 mkdir $BASE/node_modules && ln -s $R/node_modules/* $BASE/node_modules/ && rm $BASE/node_modules/@bracify    # 外のパッケージだけを共有する（消すのはリンク）
 mkdir $BASE/node_modules/@bracify && ln -s $BASE/{cli,engine,gui} $BASE/node_modules/@bracify/
 [ "$(readlink -f $BASE/node_modules/@bracify/engine)" = "$(readlink -f $BASE/engine)" ] && echo "変更前の版: OK"
@@ -349,8 +349,8 @@ async function sendRows(s, url, list, o) {
 }
 const said = (r) => new URL(r.h.location || '/', 'http://x').searchParams.get('error') || '';
 async function lists(T) {
-  const d = T + '/site', data = [], cases = table('A').filter((c) => c[1] < 'A-20').flatMap((c) => c[3].split('<br>').map((x, i) => ({ id: c[1], key: `${c[1]}-${i}`, ways: c[2].startsWith('管理') ? ['f'] : /^JSON/.test(x) ? ['j'] : /^フォーム/.test(x) ? ['f'] : ['f', 'j'], admin: c[2].startsWith('管理'), from: ticks(c[2])[0], to: ticks(x)[0], want: x.includes('断る') ? '断る' : ticks(x)[1] })));
-  for (const c of cases) for (const w of ['f', 'j']) data.push({ id: c.key + w, title: '旧', m: rowsOf(c.from) }); for (const k of ['ja', 'en', 'step', 'again', 'br', 'gap']) data.push({ id: k, title: '旧', m: rowsOf('A=pa,B=pb') });
+  const d = T + '/site', data = [], cases = table('A').filter((c) => c[1] < 'A-15').flatMap((c) => c[3].split('<br>').map((x, i) => ({ id: c[1], key: `${c[1]}-${i}`, ways: c[2].startsWith('管理') ? ['f'] : /^JSON/.test(x) ? ['j'] : /^フォーム/.test(x) ? ['f'] : ['f', 'j'], admin: c[2].startsWith('管理'), from: ticks(c[2])[0], to: ticks(x)[0], want: x.includes('断る') ? '断る' : ticks(x)[1] })));
+  for (const c of cases) for (const w of ['f', 'j']) data.push({ id: c.key + w, title: '旧', m: rowsOf(c.from) }); for (const k of ['ja', 'en', 'step', 'again', 'br', 'gap', 'empty', 'url']) data.push({ id: k, title: '旧', m: rowsOf('A=pa,B=pb') });
   write(d, '_sys/data/l.json', JSON.stringify(data)); write(d, 'l.html', listPage('l')); write(d, 'l-id.html', listPage('l', { ids: 1 })); write(d, 'l-en.html', listPage('l', { lang: 'en' })); for (const f of ['l', 'l-id']) write(d, f + '-admin.html', fs.readFileSync(`${d}/${f}.html`, 'utf8').replace('<head>', '<head>' + META));
   write(d, 'l-dot.html', listPage('l', { rows: 2 })); write(d, 'l-br.html', listPage('l', { rows: 2 }).replace(/name="m\.(\d)\.(\w+)"/g, 'name="m[$1][$2]"')); write(d, '_sys/data/tg.json', '[{"id":"1","title":"旧","m":[{"name":"A","tags":["b"],"pw":"pa"},{"name":"B","tags":["b"],"pw":"pb"}]}]'); write(d, 'tg.html', listPage('tg', { rows: 2 }).replace(/<input name="m\.(\d)\.name">/g, (x, i) => x + ['a', 'b'].map((v) => `<input type="checkbox" name="m.${i}.tags" value="${v}">`).join('')));
   write(d, '_sys/data/ph.json', '[{"id":"1","title":"旧","m":[]}]'); write(d, 'ph.html', listPage('ph', { at: ' enctype="multipart/form-data"', extra: '<input type="file" name="photo">' })); 
@@ -367,6 +367,8 @@ async function lists(T) {
   const step = async (id, list) => (said(await sendRows(P, '/l.html?id=' + id, rowsOf(list), ck)) ? '断る' : '保存');
   await item('A-23', async () => `${await step('step', 'X,A')} → ${await step('step', 'B,A')} → ${await step('step', 'X,A')}、${show(await rec('step'))}`);
   await item('A-24', async () => `${await step('again', 'X,A')} → ${await step('again', 'X=new,A')}、${show(await rec('again'))}`);
+  await item('A-15', async () => `${await step('empty', 'A,-')} → ${await step('empty', 'A,N')} → ${await step('empty', 'A,N=new')}、${show(await rec('empty'))}`);
+  await item('A-16', async () => { const a = await sendRows(P, '/l.html?id=url', rowsOf('X,A'), ck), to = a.h.location, b = await sendRows(P, to, rowsOf('B,A'), ck); return `${said(a) ? '断る' : '保存'} error ${/error=/.test(to) ? 'あり' : 'なし'} → ${said(b) ? '断る' : '保存'} ${b.h.location}`; });
   await item('A-27', async () => { const r = await sendRows(P, '/big-pw.html?id=1', many.slice(0, 500), ck); return `${r.s} ${(await rec('1', 'big')).title}`; });
   const plain = async (url, e, id, change) => { const f = dom((await get(P, url, ck)).b).querySelector('form'); return `${said(await post(P, `/_sys/data/${e}.json?_method=PUT`, change(sent(f)).map(([k, x]) => [k, k === 'title' ? '新' : x]), { ...ck, Referer: P.url + url })) ? '断る' : '保存'} ${show(await rec(id, e))}`; }, same = (v) => v;
   await item('A-28', async () => `${await plain('/l-br.html?id=br', 'l', 'br', same)} → ${await plain('/l-dot.html?id=br', 'l', 'br', same)}`);
@@ -463,7 +465,7 @@ async function changelog(T) {
 async function keep(T) { const d = site(T + '/site'), p = T + '/p'; for (const f of ['.env', '.git/HEAD', '.htaccess']) write(p, f, 'x'); write(p, 'index.html', html('x')); const S = await boot({ root: studioDir(T + '/studio'), studio: 1 }); await addProject(S, 'p', p); say('本番 ' + (await boot({ root: d })).url, '開発 ' + (await boot({ root: d, dev: 1 })).url, 'Studio ' + S.url, d); await new Promise(() => { }); }
 
 // 確かめる回数。表の行を足したら、ここも直す
-const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, update: 59, limit: 10, notify: 5, error: 9, compat: 2, lists: 94, forms: 100, editor: 21, changelog: 6 };
+const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, update: 59, limit: 10, notify: 5, error: 9, compat: 2, lists: 96, forms: 100, editor: 21, changelog: 6 };
 (async () => {
   if (MODE === 'serve') return serve(JSON.parse(only[0]));
   const T = path.join(W, `${MODE}-${process.pid}`); fs.mkdirSync(T, { recursive: true });
@@ -707,10 +709,12 @@ const COUNT = { files: 140, pages: 406, 'pages K-': 52, route: 166, studio: 4, u
 | A-11 | `A=pa,B` | `X,B` → `X=pa,B`<br>`A,X` → `A=pa,X`<br>`A,X,C` → `A=pa,X,C` | パスワードの無い要素は、断る理由にならない |
 | A-12 | 管理 `A=pa,B=pb` | `B=pb,X=pa` → `B=pb,X=pa`<br>`X=pa,Y=pb,Z=pz` → `X=pa,Y=pb,Z=pz`<br>`X,B=pb` → `X,B=pb` | 値を渡すページ。空にした欄は消える |
 
-A-20 からは、`A=pa,B=pb` の一覧で行う（A-26・A-27・A-29 を除く）。「入れ替えと変更」は `X,A` を送ること。
+ここからは、`A=pa,B=pb` の一覧で行う（A-26・A-27・A-29 を除く）。「入れ替えと変更」は `X,A` を送ること。
 
 | ID | 操作 | 期待結果 | 確かめること |
 |---|---|---|---|
+| A-15 | 2 行目の名前を空にして送る（`A,-`）→ その行に別の名前を入れて送る（`A,N`）→ パスワードも入れて送る（`A,N=new`） | `保存 → 断る → 保存、title 新、A=pa,N=new` | 空にした行のパスワードは、別の人に付かない |
+| A-16 | `/l.html?id=url` で入れ替えと変更を送る → 戻った URL のページから、入れ替えだけを送る | `断る error あり → 保存 /l.html?id=url` | 保存できたら、前のエラーの文は残らない |
 | A-20 | 日本語のページで、入れ替えと変更を送る | `どの行のパスワードを残すか分からないため、保存しませんでした。並べ替え・追加・削除と、内容の変更は、1 つずつ分けて保存してください。変更した行と足した行のパスワードを入れて保存することもできます。` | 断られたときの文 |
 | A-21 | `<html lang="en">` のページで、同じことをする | `Nothing was saved, because it is not clear which row each password belongs to. Reorder, add, remove and edit rows in separate saves, or enter the passwords of the changed and added rows.` | |
 | A-22 | JSON で同じことをし、ステータス・応答の項目・文を見る | `400 error 同じ文` | |
@@ -800,7 +804,7 @@ Chromium で更新フォームを開き、`title` を「旧」から「新」に
 
 ### 5.8 リリース案内の手順（`changelog`）
 
-`CHANGELOG.md` の「する必要があること」の 1〜6 を、書いてあるとおりに行う。1 と 2 の「以前の版」には、変更前の版（0c31a63）の CLI ビルドを使う。
+`CHANGELOG.md` の「する必要があること」の 1〜6 を、書いてあるとおりに行う。1 と 2 の「以前の版」には、変更前の版（4688cf1）の CLI ビルドを使う。
 
 | ID | 操作 | 期待結果 | 確かめること |
 |---|---|---|---|
@@ -862,7 +866,7 @@ Chromium で更新フォームを開き、`title` を「旧」から「新」に
 |---|---|---|
 | T-01 | `cd $R && npm test`（`npm run test:examples` と、その中の docs のリンク検査 `docs_links.test.js` を含む） | すべて成功 |
 | T-02 | `cd $R/engine && node --test tests/*.test.js`（T-01 に含まれないテスト） | すべて成功 |
-| T-03 | `git -C $R diff 0c31a63 -- '*.test.js' '*.test.cjs'` を見る | 期待値の変更は、docs と CHANGELOG に書いた動きだけ |
+| T-03 | `git -C $R diff 4688cf1 -- '*.test.js' '*.test.cjs'` を見る | 期待値の変更は、docs と CHANGELOG に書いた動きだけ |
 | T-04 | `cd $R/engine && node --test tests/server/{secret_names_unit,dot_names,private_values,password_update,password_lists,password_forms,studio_passwords}.test.js tests/integration/private_values_build.test.js` | すべて成功。この表に無い細かい規則（同時の要求でも 10 回を超えないこと、名前と行の比べ方、`data-t-shown` を自分で書いて送った場合、入れ子の一覧、1 行に 2 つ以上のパスワードがある一覧、フォームを読み取れないときの一覧の更新、`autocomplete` の付くフォームなど）は、これらで確かめる |
 | T-05 | `docs/ja` と `docs/en` の変更箇所と、`CHANGELOG.md` の英語・日本語を比べる | 同じ内容 |
 
