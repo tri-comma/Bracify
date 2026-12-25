@@ -19,6 +19,7 @@ project/
 │   └── footer.html
 └── _sys/               # [Private] System data and settings
     ├── data.db         # Database file
+    ├── backups/        # Backups of the data made in Studio
     └── data/           # Data files (the Data API's data, kept in step with data.db)
         └── articles.json
 ```

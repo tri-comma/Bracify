@@ -98,7 +98,7 @@ For safety, files are served like this:
 ## Updating and deleting
 
 - **Update (`PUT`)**: sending a new file replaces the old one, which is deleted. Sending without choosing a file keeps the current file ([partial update](./data-api.md#partial-update-put)).
-- **Delete (`DELETE`)**: deleting a record deletes its files too.
+- **Delete (`DELETE`)**: deleting a record deletes its files too. However, the files of records that go away through an [import or a restore](./data-transfer.md#what-is-not-in-a-backup) in Studio stay, so that the records can be brought back.
 - Files of a send that could not be saved are not kept.
 
 ## Where files are stored, and publishing
