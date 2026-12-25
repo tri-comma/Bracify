@@ -31,7 +31,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
     - A project cannot be created inside a project in the list.
   - **"Open project"**: Opens a window for choosing a folder. The folder is added to the list, and its project screen opens. You never type a path.
     - If the folder is already in the list, it is not added twice; its project screen opens.
-    - A whole disk or your home folder cannot be chosen. Choose the folder of the site.
+    - A whole disk, your home folder and Studio's own folders cannot be chosen. Choose the folder of the site.
   - When a project is created or opened and no site time zone is saved yet, the time zone of this computer is saved in `_sys/settings.json` ([settings](./settings.md#settings-the-user-decides)).
   - **When the folder is missing**: If the folder was moved or deleted, or is on an external disk that is not connected, "Folder not found" is shown. If you moved it, press "Change folder" on the project screen and choose where it is now.
 - **Project screen** (`studio/project.html?id=<id>`):
