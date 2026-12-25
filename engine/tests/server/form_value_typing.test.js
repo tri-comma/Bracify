@@ -632,3 +632,18 @@ test('number: whitespace-only is omitted; 400 digits and unsafe integers are rej
         assert.deepStrictEqual(await ids('n'), ['max', 'w']);
     });
 });
+
+test('select[multiple] next to another control of the same name: the first control decides', async () => {
+    const several = '<select name="tags" multiple><option value="a">a</option><option value="b">b</option></select>';
+    const files = {
+        'text.html': formPage('text', '<input name="title"><input name="tags">' + several),
+        'box.html': formPage('box', '<input name="title"><input type="checkbox" name="tags" value="a">' + several)
+    };
+    await withProject(files, async ({ rawForm, row, ids }) => {
+        assert.strictEqual((await rawForm('text', 'id=1&title=T&tags=a&tags=b')).status, 400, 'two values in a text');
+        assertAccepted(await rawForm('text', 'id=2&title=T&tags=a'));
+        assert.deepStrictEqual([(await row('text', '2')).title, (await row('text', '2')).tags, await ids('text')], ['T', 'a', ['2']]);
+        assertAccepted(await rawForm('box', 'id=1&title=T&tags=a'));
+        assert.deepStrictEqual([(await row('box', '1')).title, (await row('box', '1')).tags], ['T', true]);
+    });
+});

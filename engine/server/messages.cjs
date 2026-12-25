@@ -55,6 +55,7 @@ const REFUSALS = {
         multipartRequired: 'ファイルを送るフォームには enctype="multipart/form-data" が必要です。',
         tooManyFiles: '1 回の送信で送れるファイルは 5 つまでです。',
         confirmExpired: '入力内容の有効期限が切れました。もう一度入力してください。',
+        passwordList: 'どの行のパスワードを残すか分からないため、保存しませんでした。並べ替え・追加・削除と、内容の変更は、1 つずつ分けて保存してください。変更した行と足した行のパスワードを入れて保存することもできます。',
         internal: '保存できませんでした。時間をおいてもう一度送ってください。'
     },
     en: {
@@ -73,6 +74,7 @@ const REFUSALS = {
         multipartRequired: 'A form that sends files needs enctype="multipart/form-data".',
         tooManyFiles: 'A send can include at most 5 files.',
         confirmExpired: 'Your input has expired. Please fill in the form again.',
+        passwordList: 'Nothing was saved, because it is not clear which row each password belongs to. Reorder, add, remove and edit rows in separate saves, or enter the passwords of the changed and added rows.',
         internal: 'Could not save. Please try again later.'
     }
 };

@@ -276,11 +276,11 @@ test('#125 password and file controls outside their form (form="id") are not sea
         for (const e of entities) {
             for (const q of ['secret', 'secret&in=pw', 'secret&in=doc,name']) assert.strictEqual((await search(`/list-${e}.html?q=${q}`)).total, '0', `${e} ${q}`);
             assert.strictEqual((await search(`/list-${e}.html?q=ann`)).total, '1', `${e}: a control of another form does not count`);
-            // Only for the search: nothing else about the form changes
+            // Nothing else about the form changes; but pages do not get the password, nor the file of an entity that notifies
             const [f] = schema.get(e);
             assert.deepStrictEqual([f.secret, Array.from(f.fields.keys()), f.order, { ...f.types }], [[], ['name'], ['name'], { name: 'text' }], e);
             const { hide, files: shown } = hiddenFieldsOf(schema, e);
-            assert.deepStrictEqual([hide, shown], [[], []], e);
+            assert.deepStrictEqual([hide, shown], [e === 'notified' ? ['pw', 'doc'] : ['pw'], []], e);
         }
     });
 });
@@ -294,19 +294,23 @@ test('#125 for those controls only the parts that lead to one are filled', () =>
     assert.deepStrictEqual(asked, ['controls.html']);
 });
 
-test('#125 without the list of the forms a search finds nothing, and other conditions work', async () => {
+test('#125 without the list of the forms nothing is read', async () => {
     assert.strictEqual(hiddenFieldsOf(new Map(), 't').secret, null);
     assert.strictEqual(hiddenFieldsOf(null, 't').secret, null);
-    assert.deepStrictEqual(hiddenFieldsOf(Object.assign(new Map(), { allForms: new Map() }), 't'), { hide: [], files: [], secret: [] });
+    assert.deepStrictEqual(hiddenFieldsOf(Object.assign(new Map(), { allForms: new Map() }), 't'), { hide: [], files: [], secret: [], passwords: [] });
     await withDb({ '_sys/data/t.json': [{ id: '1', t: 'word' }, { id: '2', t: 'word' }] }, async (dbm) => {
-        const get = (q) => fetchSource('_sys/data/t.json?' + q, { db: dbm, hiddenFields: async () => hiddenFieldsOf(new Map(), 't') });
-        for (const q of ['_q=word', '_q=word&_limit=1', '_q=word&_q_in=t&_offset=0']) { const r = await get(q); assert.deepStrictEqual(r, [], q); assert.strictEqual(r._total, 0, q); }
-        assert.strictEqual((await get('t=word')).length, 2);
-        assert.strictEqual((await get('_q={?q}')).length, 2);
+        for (const q of ['_q=word', '_q=word&_limit=1', '_q=word&_q_in=t&_offset=0', 't=word', '_q={?q}', '']) {
+            const failedEntities = new Set();
+            const r = await fetchSource('_sys/data/t.json?' + q, { db: dbm, failedEntities, hiddenFields: async () => hiddenFieldsOf(new Map(), 't') });
+            assert.deepStrictEqual([r.length, r._total], [0, 0], q);
+            assert.deepStrictEqual(Array.from(failedEntities), ['t'], q);
+        }
     });
     await serve(SITE, { dev: true }, async ({ server, search }) => {
+        const scan = server.getWriteSchema;
         server.getWriteSchema = async () => { throw new Error('broken'); };
-        assert.deepStrictEqual(await search('/search.html?q=web'), { rows: [], total: '0' });
+        for (const url of ['/search.html?q=web', '/search.html']) assert.deepStrictEqual((await search(url)).rows, [], url);
+        server.getWriteSchema = scan;
         assert.strictEqual((await search('/search.html')).total, '5');
     });
 });
