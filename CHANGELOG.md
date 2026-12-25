@@ -156,6 +156,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
   the fields. Upper and lower case, full and half width count as the same. It works on the server, in local mode, in static
   builds (fixed words only) and with external feeds. Password and file fields are never searched, nor, without `_q_in`,
   the fields `_fields` leaves out. A `DELETE` with `_q` or `_q_in` is refused.
+- Long texts (#126): `{ contact.message | lines }` shows the line breaks of a text, and `{ article.body | markdown }` shows
+  headings, lists, bold and links written with simple marks. HTML in the text is shown as text and never runs.
 - Local mode and `mock-data.json` support `*` and nested fields (`meta.isbn=...`) in conditions and `_sort` (#125).
 - Your own error pages (#127): `404.html` at the top of the project is shown, with status 404, for pages that do not
   exist. Layouts, parts and data sources work in it, also for URLs in subfolders. `500.html` is shown for internal
@@ -202,6 +204,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
   Studio's entity screen now also says how to go back to one record (not for an entity with a password field).
 - Security: inside `data-t-scope`, the names of fields in data that was sent, or of URL parameters (such as `_sys` or
   `_sys.user.role`), could replace the values of `{_sys...}` and `data-t-if="_sys.user.role"`. They no longer can (#122).
+- Editing a long text in Studio's data manager no longer removes its line breaks: `<textarea>` fields and values with line
+  breaks get a multi-line box (#126).
 - An update that changes nothing is not saved, so it neither rewrites the data file nor marks the data as changed (#122).
 - In local mode, sorting by a field that some records do not have no longer mixes up the whole list (#125).
 - Requests that match nothing and do not get the `404.html` now all answer `Not Found`, whatever the method or the kind
@@ -359,6 +363,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
   英字の大文字と小文字、全角と半角は同じとみなします。サーバー、ローカルモード、静的な書き出し（決まった言葉だけ）、外部のフィードで
   使えます。パスワードとファイルの項目は調べません。`_q_in` を書かなければ、`_fields` で読み込まない項目も調べません。`_q` か `_q_in` の付いた
   `DELETE` は拒否します。
+- 長い文章の表示（#126）: `{ contact.message | lines }` で文章の改行をそのまま、`{ article.body | markdown }` で簡単な記号で書いた
+  見出し・箇条書き・太字・リンクを表示できます。文章の中の HTML は文字として表示し、実行しません。
 - ローカルモードと `mock-data.json` で、条件の `*` と、入れ子の項目（`meta.isbn=...`。`_sort` も）が使えるようになりました（#125）。
 - 独自のエラーページ（#127）: プロジェクトの直下に `404.html` を置くと、見つからないページで、その内容を 404 で表示します。レイアウト・
   部品・データソースを使え、サブフォルダの URL でも崩れません。`500.html` は内部エラーのときに、データを読まずに表示します。
@@ -402,6 +408,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
   分かれたデータの Studio の画面にも、1 件に戻す方法を表示します（パスワードの項目があるエンティティを除く）。
 - セキュリティ: `data-t-scope` の中で、送られたデータの項目や URL のパラメータの名前（`_sys`・`_sys.user.role` など）によって、`{_sys...}` や
   `data-t-if="_sys.user.role"` の値が置き換わることがあったのを直しました（#122）。
+- Studio のデータ管理で長い文章を編集しても、改行が消えなくなりました。`<textarea>` の項目と、値に改行のある項目は、複数行の欄で
+  編集します（#126）。
 - 内容の変わらない更新は保存しなくなりました。データのファイルを書き直すことも、「変更あり」になることもありません（#122）。
 - ローカルモードで、値の無いレコードがある項目で並べ替えると、一覧全体の順が崩れることがあったのを直しました（#125）。
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。

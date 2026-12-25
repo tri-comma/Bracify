@@ -139,7 +139,7 @@ JSON などのデータに名前を付け、`{名前.項目}` でテキストや
 
 ### パイプ（加工フィルタ）
 
-`|` で日付・数値・通貨などの整形や、切り詰め・既定値を適用できます。`date` `number` `currency` `uppercase` `lowercase` `truncate` `default` `ternary` `json` を標準で備えます。
+`|` で日付・数値・通貨などの整形や、切り詰め・既定値を適用できます。`date` `number` `currency` `uppercase` `lowercase` `truncate` `default` `ternary` `json` `lines` `markdown` を標準で備えます。
 
 ```html
 <p>{ article.updated_at | date: 'yyyy/mm/dd HH:MM' }</p>

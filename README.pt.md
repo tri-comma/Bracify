@@ -139,7 +139,7 @@ Insira partes compartilhadas, como um cabeçalho, ou despeje o conteúdo da pág
 
 ### Pipes (filtros)
 
-Formate com `|`: datas, números, moeda, truncamento e valores padrão. `date`, `number`, `currency`, `uppercase`, `lowercase`, `truncate`, `default`, `ternary` e `json` já vêm incluídos.
+Formate com `|`: datas, números, moeda, truncamento e valores padrão. `date`, `number`, `currency`, `uppercase`, `lowercase`, `truncate`, `default`, `ternary`, `json`, `lines` e `markdown` já vêm incluídos.
 
 ```html
 <p>{ article.updated_at | date: 'yyyy/mm/dd HH:MM' }</p>

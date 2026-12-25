@@ -38,7 +38,7 @@ You can use processing filters (formal name: pipes) `|` when displaying data.
 - Everything after the first `:` following a filter name is treated as its arguments. Multiple arguments are separated by `,`.
 - Arguments can be wrapped in `'...'` or `"..."`. Inside quotes, `:` `,` and `|` are not treated as separators. Numeric arguments don't need quotes (e.g. `truncate: 20`).
 - **Arguments cannot contain `}`** (it would be interpreted as the end of the placeholder).
-- Multiple filters can be chained with `|`. The output of the previous filter becomes the input of the next one (applied left to right).
+- Multiple filters can be chained with `|`. The output of the previous filter becomes the input of the next one (applied left to right). Only [`lines` and `markdown`](#what-lines-and-markdown-have-in-common) always work last, wherever they are written.
 - Pipes can also be applied to the result of an arithmetic expression: `{ item.price * 1.1 | currency }`
 
 ### A Note on Timing
@@ -128,3 +128,58 @@ Switches the displayed string based on a boolean condition.
 Outputs data as a formatted JSON string. Useful for debugging or using data directly in JavaScript.
 
 - **Syntax**: `{ item_name | json }`
+
+### `lines`
+
+Shows the line breaks of a text as line breaks on the page. Use it for text that should look the way it was typed, such as a contact message or a comment.
+
+- **Syntax**: `{ item_name | lines }`
+
+```html
+<p>{ contact.message | lines }</p>
+```
+
+↓ **Result** (for a text of two lines)
+
+```html
+<p>Please send me the brochure.<br>Thank you.</p>
+```
+
+- One line break becomes one `<br>`. Blank lines are kept as they were typed. Blank lines at the start and the end of the text are removed.
+- It works inside any tag that can hold text, such as `<p>`, `<div>`, `<td>` and `<span>`.
+- For text written by visitors, prefer `lines` to `markdown`: they cannot make links or headings, and the text looks the way it was typed.
+
+### `markdown`
+
+Shows a text as the body of a page, with headings, lists, links and so on. The notation is the following small part of Markdown only.
+
+- **Syntax**: `{ item_name | markdown }`
+
+```html
+<h1>{ article.title }</h1>
+<div>{ article.body | markdown }</div>
+```
+
+| Text typed | Shown as |
+| :--- | :--- |
+| Lines written one after another | One paragraph (`<p>`). A line break inside it stays a line break (`<br>`) |
+| A blank line | Separates paragraphs (several in a row are the same as one) |
+| `# Heading`, `## Smaller heading` (a space after the marks) | A heading, one level down: `#` is `<h2>`, `##` is `<h3>`, and so on (to `<h6>`). `<h1>` is for the title of the page, so a text never makes one |
+| `- Apple` or `* Apple` (a space after the mark) | A list. One line is one item. Indented lines do not make a nested list |
+| `**important**` | Bold (`<strong>`), closed on the same line |
+| `[About us](about.html)` | A link, written on one line |
+
+- **Every other mark is shown as typed** (numbers such as `1.`, `*one star*`, `>`, `` ` ``, tables, `---`, the full-width `＃` and so on). HTML tags are shown as text too.
+- **A link can go to** a URL that starts with `https://`, `http://`, `mailto:` or `tel:`, or to a place in the site (`about.html`, `/contact.html`, `#access` and so on). Anything with a space, starting with `//`, or of another kind such as `javascript:` does not become a link and is shown as typed. `http://` and `https://` links get `rel="nofollow ugc noopener"` (a sign that the writer is not vouched for, so search engines do not take the link as a recommendation).
+- **Images are not shown**. `![text](URL)` stays text (a `!` right before `[` keeps it from becoming a link too), because an image from another site inside a text would tell that site about the people who view the page. Show images with a [file field](./files.md) and `<img>`.
+- Write it directly inside a tag that can hold paragraphs, such as `<div>`, `<article>`, `<section>`, `<li>` or `<td>`. Inside `<p>`, headings, `<span>`, `<button>` and so on, only bold, links and line breaks work, and the marks of headings and lists stay as text.
+
+### What `lines` and `markdown` have in common
+
+- **HTML in the text never runs**. Whoever wrote the text, only the tags listed above come out. `{ }` in the text is not replaced with data either; it is shown as text.
+- **In attributes and places that cannot hold tags, they do nothing**. In an attribute such as `title="{ x | markdown }"`, in `<title>`, `<textarea>`, `<option>`, `<select>` and SVG text, and in `data-t-if` and the like, the original text is used as it is (marks and line breaks included). For `<meta name="description">`, keep a separate field with a short text without marks.
+- **Inside `<noscript>`, `<iframe>` and the like**, they show nothing, in attributes too.
+- **Inside `<a>` and `<button>`**, a link becomes its text only (a link cannot hold another link).
+- **With other filters**, the text is turned into HTML last, wherever the filter is written. `{ x | markdown | truncate: 100 }` and `{ x | truncate: 100 | markdown }` give the same result (`truncate` counts the marks as characters too). With `uppercase` or `lowercase`, the URLs of links change too and may stop working. With both `lines` and `markdown`, `markdown` is used.
+- **Kinds of values**: an empty or missing item shows nothing. A number is treated as text. A list (array) or an object shows nothing.
+- **Very long texts**: to keep pages from getting heavy, a text that would take the number of tags (line breaks, paragraphs, list items, bold, links and so on) over 2,000 for one text, or over 20,000 in total for one page, is not converted and is shown as the original text. The total for the page is counted from the top, so with many long texts the later ones stay as they are.

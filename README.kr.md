@@ -139,7 +139,7 @@ JSON 등의 데이터에 이름을 붙이고 `{이름.항목}`으로 텍스트�
 
 ### 파이프(필터)
 
-`|`로 날짜, 숫자, 통화 형식 지정이나 문자열 자르기, 기본값 지정을 할 수 있습니다. `date`, `number`, `currency`, `uppercase`, `lowercase`, `truncate`, `default`, `ternary`, `json`이 기본 제공됩니다.
+`|`로 날짜, 숫자, 통화 형식 지정이나 문자열 자르기, 기본값 지정을 할 수 있습니다. `date`, `number`, `currency`, `uppercase`, `lowercase`, `truncate`, `default`, `ternary`, `json`, `lines`, `markdown`이 기본 제공됩니다.
 
 ```html
 <p>{ article.updated_at | date: 'yyyy/mm/dd HH:MM' }</p>

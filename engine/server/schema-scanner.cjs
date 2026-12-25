@@ -70,7 +70,8 @@ const numAttr = (el, attr) => {
 const fieldFromControl = (el) => {
     const tag = el.tagName.toLowerCase();
     const f = baseField(el.getAttribute('name'));
-    if (tag === 'textarea') f.type = 'text';
+    // multiline (#126): a one-line control would drop the line breaks of the text when it is saved
+    if (tag === 'textarea') { f.type = 'text'; f.multiline = true; }
     else if (tag === 'select') {
         f.type = 'enum';
         f.options = Array.from(el.querySelectorAll('option'))
@@ -95,11 +96,17 @@ const fieldFromControl = (el) => {
 const mergeField = (a, b) => {
     if (a.type === 'unknown' && b.type !== 'unknown') { a.type = b.type; if (b.options) a.options = b.options; }
     if (b.required) a.required = true;
+    if (b.multiline) a.multiline = true;
     for (const k of ['maxlength', 'minlength', 'min', 'max', 'pattern', 'options', 'accept']) {
         if (a[k] === null || a[k] === undefined) a[k] = b[k];
     }
     return a;
 };
+
+// Whether a field is edited in a <textarea>. The types with a control of their own never are.
+const OWN_CONTROL = ['enum', 'radio', 'checkbox', 'boolean', 'file', 'password', 'number', 'range', 'color', 'date', 'datetime-local', 'time', 'month', 'week'];
+const isMultiline = (f) => (f.multiline === true && !OWN_CONTROL.includes(f.type))
+    || (f.type === 'text' && f.maxlength !== null && f.maxlength > 200);
 
 const inferType = (v) => {
     if (typeof v === 'number') return 'number';
@@ -786,7 +793,7 @@ const inputFor = (f, withId) => {
     if (f.type === 'checkbox' || f.type === 'boolean') return `<input type="checkbox" ${idAttr}${attrs.filter(a => a.startsWith('name=')).join(' ')}>`;
     const typeMap = { string: 'text', unknown: 'text', object: 'text' };
     const type = typeMap[f.type] || f.type;
-    if (f.type === 'text' && f.maxlength !== null && f.maxlength > 200) return `<textarea ${idAttr}${attrs.join(' ')}></textarea>`;
+    if (isMultiline(f)) return `<textarea ${idAttr}${attrs.join(' ')}></textarea>`;
     return `<input type="${esc(type)}" ${idAttr}${attrs.join(' ')}>`;
 };
 
@@ -1217,4 +1224,4 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
     return byEntity;
 }
 
-module.exports = { scanProjectWriteSchema, scanFailure, inboxFile, scan, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };
+module.exports = { scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };
