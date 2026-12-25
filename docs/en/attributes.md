@@ -348,9 +348,11 @@ In all standard attributes (`href`, `src`, `class`, `value`, `style`, etc.), you
 Bracify's placeholders `{ }` can be used in HTML attributes and text nodes. However, to prevent interference with JavaScript or CSS code (syntax using curly braces), **expansion is disabled** in the following locations:
 
 - **Where expansion does NOT occur**:
-  - Inside `<script>` tags.
-  - Inside `<style>` tags.
+  - Inside `<script>` tags (also in `<svg>` and `<math>`).
+  - Inside `<style>` tags (also in `<svg>` and `<math>`).
   - Inside event handler attributes (all attributes starting with `on`, such as `onclick`, `onmouseover`, `onsubmit`).
+
+Inside `<xmp>`, `<iframe>`, `<noembed>` and `<noframes>`, and in attributes inside `<noscript>`, `{ }` works, but a part of the value that is the same as the end tag of that element (such as `</xmp>` or `</noscript>`) is shown with a space after `<`, as `< /xmp>`, so that the element does not end there. Nothing else in the value changes. To show code exactly as it is, use `<pre>`.
 
 #### Recommended Pattern: Using data in event handlers
 
