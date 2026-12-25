@@ -12,7 +12,7 @@
 
 ## 2. 前提と手順
 
-Linux x64、Node.js 22.12 以上、`xvfb-run`・`zip`・`unzip`・`python3`（PyYAML）・`openssl`・`curl`・`setpriv`、日本語フォント、空き容量 10GB、root、ネット接続。bash の 1 つの端末で行う。書き込みはすべて `$W` の中。`$R`・本物のホーム・本物のキャッシュは消さない。4870・9230・9333 番のポートを使う。
+Linux x64、Node.js 22.12 以上、`xvfb-run`・`zip`・`unzip`・`python3`（PyYAML）・`openssl`・`curl`・`setpriv`、日本語フォント、空き容量 10GB、root、ネット接続。`/dev/null` は、だれでも書き込めること（`stat -c %a /dev/null` が 666。A-07 で使う）。bash の 1 つの端末で行う。書き込みはすべて `$W` の中。`$R`・本物のホーム・本物のキャッシュは消さない。4870・9230・9333 番のポートを使う。
 
 ```bash
 export R=/home/user/Bracify WANT=<PR の先頭のコミット>
@@ -59,7 +59,7 @@ cd / && rm -rf "${W:?}"
 
 | ID | 手順 | 期待結果 | 仕様 |
 |---|---|---|---|
-| Z-01 | 2 節のビルドの記録を見る | `npm ci` と `npm run package` が成功する（`xvfb-run` を外から付けない）。build → check → smoke の順で、smoke は 6 項目すべてが出る。`HOME` が `/root` なら、短いので探さないと表示される。`git -C $C status --short` は空 | 6, 14 |
+| Z-01 | 2 節のビルドの記録を見る | `npm ci` と `npm run package` が成功する（`xvfb-run` を外から付けない）。build → check → smoke の順で、smoke は 6 項目すべてが出る。`HOME` が `/root` なら、短いので探さないと表示される。`git -C $C status --short` は、ビルド前の複製（`git -C $W/base status --short`）と同じ（`npm ci` が `cli/index.js` に実行権限を付けるので、空にはならない） | 6, 14 |
 | Z-02 | `ls "$W/展開 先"`、`ls -A "$T"`、`ls "$N"` | 一番上は `Bracify-Studio-<版>/` だけ。中に実行ファイルとライセンスの 4 ファイル。`resources` に `app`・`studio`・`node_modules` があり、`app.asar` と `engine` は無い。`stat -c %a "$T"` は 755（ほかの利用者も起動できる） | 2.2 |
 | Z-03 | `mkdir $W/head; git -C $C archive HEAD gui engine studio \| tar x -C $W/head` と、`app`・`studio`・`node_modules/@bracify/engine` を `diff -r` で比べる | 差は、テストのフォルダとファイル・`.` で始まるもの・`app/node_modules` と、`app/package.json`（`scripts`・`devDependencies` などが無い。`name` は `@bracify/gui` のまま）だけ | 2.4, 14 |
 | Z-04 | `find "$T"` で、`@bracify/engine` のフォルダ ／ `*.node` ／ `.env*` `.git*` `.npmrc` `.DS_Store` `*.db` `*.sqlite*` `*.log` `*.pem` `*.key` `*.ppk` `session.key` `tests` を探す。`(cd "$N/node_modules/sqlite3" && find . -type f)` | 1 つ ／ `node_sqlite3.node` の 1 つ ／ 0 件。`sqlite3` は `lib/`・`LICENSE`・`package.json`・`build/Release/node_sqlite3.node` だけ | 2.4, 2.5 |
