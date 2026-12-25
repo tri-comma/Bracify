@@ -133,6 +133,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - The project list is stored in `.bracify/studio/data.db` in your home folder, so it stays when you install a new version
   (#129). The earlier list and the Launcher's history are brought over on the first start, and anything that could not be
   read is tried again on the next start. The original files are not changed.
+- The Studio preview updates by itself when you save (#132): pages, parts, CSS, JavaScript, images,
+  `_sys/data/*.json`, and changes made on Studio's data screens. A CSS change keeps what you have typed, and while you
+  are filling in a form you choose when to update. Published sites are not affected.
 
 #### Fixes
 
@@ -182,6 +185,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Studio did not start when "Start Server" was pressed in the Launcher (#129).
 - Previews end with Studio, even when Studio ends unexpectedly (#129).
 - Stronger checks keep Studio's operations from being called from outside its own screens (#129).
+- In development mode on Linux, the second and later saves from some editors were not picked up (#132).
+- Stopping a preview could take a long time while a browser was still connected to it (#132).
 
 ### 日本語
 
@@ -297,6 +302,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   フォルダは、移動したときなどに「Change folder」で選び直せます。
 - プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存するので、新しい版を入れても残ります（#129）。以前の一覧と
   Launcher の履歴は、最初の起動で自動で取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
+- Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
+  データ管理での変更が対象です。CSS だけなら入力中の内容は消えません。フォームに入力中は、更新するかどうかを選べます。公開したサイトには
+  影響しません。
 
 #### 修正
 
@@ -343,6 +351,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Launcher で「Start Server」を押しても Studio が起動しなかった不具合を直しました（#129）。
 - Studio が異常終了しても、プレビューが残らないようにしました（#129）。
 - Studio の操作を、Studio の画面以外から呼び出せないようにする確認を強めました（#129）。
+- Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
+- ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。
 
 ## [0.2.0] - 2026-10-30
 

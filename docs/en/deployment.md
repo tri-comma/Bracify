@@ -122,7 +122,7 @@ node engine/start.cjs <project-path> [port] [--dev]
 ```
 
 - **Production mode (default)**: files are not watched. Restart the server after changing HTML or parts. Changes to the settings file (`_sys/settings.json`, see [Settings](./settings.md)) apply from the next request without a restart. Write protection and page protection are enforced ([Admin login and write protection](./auth.md)).
-- **Development mode (`--dev`)**: changes to HTML and parts are picked up from the next request. Studio adds `--dev` automatically to the preview servers it starts. Write protection and page protection are not enforced; a warning is logged for each write that production mode would refuse.
+- **Development mode (`--dev`)**: changes to HTML and parts are picked up from the next request. Open pages also [update by themselves](./studio.md#3-automatic-preview-updates) (pages in production mode do not include this). Studio adds `--dev` automatically to the preview servers it starts. When you start the server yourself, only pages opened by `localhost` or an IP address update by themselves. Write protection and page protection are not enforced; a warning is logged for each write that production mode would refuse.
 - **Where to publish**: publish the site at the top of a domain. Publishing in a subfolder such as `https://example.com/shop/` is not supported (a site exported as a static site can be published there).
 - **Port**: the port argument, then the `PORT` environment variable, then 3000.
 
@@ -143,7 +143,7 @@ There is no downloadable installer yet. You start Studio from the repository.
 1. Install Node.js, get the repository, and run `npm install` at the root (this sets up Electron for Studio and the native SQLite module).
 2. Run `npm start` at the root to launch Studio. The list of your projects appears.
 3. Create a project with "New project", or open an existing folder with "Open project", then press "Start preview" ([Bracify Studio](./studio.md)).
-4. Edit `index.html`, `_parts/header.html`, etc. When you save, the server detects the change and reflects it.
+4. Edit `index.html`, `_parts/header.html`, etc. When you save, open pages [update by themselves](./studio.md#3-automatic-preview-updates).
 5. To publish, publish to your own server from Studio, export a static site, or run server mode on a host that runs Node.js, as described under "Deployment" above.
 
 The only terminal work needed to use Studio is the launch in steps 1 and 2. Building the site after that needs neither a terminal nor configuration files. When Studio starts a project's server, it uses Studio's own runtime (Electron), so running a project does not require a separate Node.js. The CLI (static build) is optional and needs Node.js.

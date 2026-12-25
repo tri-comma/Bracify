@@ -46,7 +46,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
     - A running preview is stopped. While a publish or an export is in progress, the project cannot be removed until it ends.
     - If you open the same folder again with "Open project", its name, port, publish target and export folder come back. For this, these records stay in Studio's data.
 - **How previews work (reference)**:
-  - The preview of each project runs as an independent child process (`engine/start.cjs <path> <port> --dev`, in development mode, so HTML changes apply automatically).
+  - The preview of each project runs as an independent child process (`engine/start.cjs <path> <port> --dev`, in development mode, so [the preview updates by itself](#3-automatic-preview-updates) when you save).
   - `POST /_sys/server/start` and `POST /_sys/server/stop` (field: `id`) start and stop it, then redirect (303) to `data-t-redirect`, else the Referer, else `/`. On failure, `?error=message` is appended.
   - Free ports are searched upward from "Port" (3000 when empty), and the port actually used is saved in "Port". A port that another app uses is never chosen.
   - When Studio ends, even unexpectedly, the previews end too.
@@ -101,3 +101,38 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - SSR data source: `_sys/studio/export.json?project=<id>`. Returns the export folder (`{export.dir}`), the list of what does not work on a static host (`export.warnings`; each item has `page` (the page path) and `kind` (`form`, `query`, `admin` or `today`)), and the record of the last export (`{export.last.at}`, `{export.last.files}`).
   - The export folder and the list of files written last time (with a hash of each file's content) are stored in Studio's own `projects` record (`exportDir`, `exportFiles`).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
+
+## 3. Automatic preview updates
+
+Keep a preview started from Studio open in your browser, and it shows your changes as soon as you save. You do not need to reload the page (F5), and there is nothing to set up.
+
+The preview updates when you change:
+
+- Pages (HTML) and parts (`_parts/`)
+- CSS, JavaScript and images
+- Data files (`_sys/data/*.json`)
+- Data in Studio's data screens (create, update, delete)
+
+How it works:
+
+- **When only CSS changes**: the look changes without loading the page again, so what you have typed stays. Pages that read CSS of the site with `@import`, and pages that show a page of the site in an `<iframe>`, are loaded again.
+- **While you are filling in a form**: the page is not loaded again by itself, so your input is not lost. "Files have changed." appears at the bottom right; press "Update" when you are ready. Updating clears what you have typed. The same happens on a screen that shows input errors.
+- **When you save several times in a row**: the page updates once.
+- **Several tabs**: each open tab updates. A tab in the background updates when you go back to it.
+- **When you stop the preview and start it again**: open pages update once when they reconnect.
+
+None of this is included in published sites or exported files.
+
+### When it does not update by itself
+
+Reload the page yourself in these cases:
+
+- **Data sent from a form in the preview**: it appears on the screen after sending, but other tabs do not update.
+- **When there is data received from forms and the like**: editing and saving the data file of the same data (`_sys/data/*.json`) may not change what is shown. Choose in Studio which data to use ([data files](./data-api.md#data-files-_sysdatajson)).
+- **When you move or rename a whole folder**: changes to the files in it may not be noticed. If the page is still old after you reload it, stop the preview and start it again.
+- **When the preview is embedded in another screen**: a preview shown inside a frame (`<iframe>`) of another page, such as a browser built into an editor, does not update by itself. Open it directly in a browser tab.
+- **When the page has a strict CSP (limits on what it may load)**: a page that does not allow scripts and connections of its own site does not update by itself.
+- **Data in an external database**: changing it in Studio does not update the preview.
+- **When you open the files directly from the folder (`file://`)**: pages do not update by themselves in [local development mode](./local-mode.md#updates-when-you-save).
+
+Loading the page again resets things you had open on it, such as menus and dialogs.

@@ -537,6 +537,11 @@ class SQLiteAdapter extends BaseAdapter {
         });
     }
 
+    // Changes when another connection (the Studio server) wrote to the database, never by this one's own writes (#132)
+    async dataVersion() {
+        return (await this._get('PRAGMA data_version')).data_version;
+    }
+
     async list() {
         return new Promise((resolve, reject) => {
             if (!this.db) return resolve([]);

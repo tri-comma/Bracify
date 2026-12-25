@@ -36,8 +36,8 @@ console.log(`  Project: ${projectPath}`);
 console.log(`  Port:    ${port}`);
 console.log(`  Mode:    ${dev ? 'development (watching files)' : 'production'}`);
 
-// Production (default) does not watch files; --dev does
-const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, dataDir, host, trustProxy });
+// Production (default) does not watch files; --dev does, and updates the open pages (#132)
+const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, liveReload: dev, dataDir, host, trustProxy });
 
 const shutdown = () => {
     server.stop().catch(() => { }).then(() => process.exit(0));
