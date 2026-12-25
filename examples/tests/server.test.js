@@ -91,7 +91,8 @@ describe('Bracify Books: server mode (SSR + SQLite over HTTP)', () => {
             assert.match(text(doc.querySelector('footer')), /© 2026 Bracify Examples/);
             assert.strictEqual(doc.querySelectorAll('[data-t-include]').length, 0, 'data-t-include attributes are consumed');
             assert.ok(doc.querySelector('script[src="bracify.js"]'));
-            assert.strictEqual(doc.querySelectorAll('script[src]').length, 1, 'exactly one engine script tag');
+            assert.strictEqual(doc.querySelectorAll('script[src]:not([data-bracify-live])').length, 1, 'exactly one engine script tag');
+            assert.strictEqual(doc.querySelectorAll('script[data-bracify-live]').length, 1, 'exactly one live reload tag (--dev, #132)');
             assert.match(r.text, /window\.__BRACIFY_DATA__/);
             assert.match(r.text, /window\._sys/);
         });

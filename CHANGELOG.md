@@ -122,6 +122,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   engines as empty pages (#127). If data of the page cannot be read (a database that is down, a broken data file), the
   answer is 500, not 404. Static builds do not write out pages whose required data is missing; pages that depend on the
   URL (`?id=...`) cannot answer 404 on a static host.
+- The Studio preview updates by itself when you save (#132): pages, parts, CSS, JavaScript, images,
+  `_sys/data/*.json`, and changes made on Studio's data screens. A CSS change keeps what you have typed, and while you
+  are filling in a form you choose when to update. Published sites are not affected.
 
 #### Fixes
 
@@ -166,6 +169,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   of file (#127).
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
+- In development mode on Linux, the second and later saves from some editors were not picked up (#132).
 
 ### 日本語
 
@@ -271,6 +275,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
   なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
   ホスティングでは 404 にできません。
+- Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
+  データ管理での変更が対象です。CSS だけなら入力中の内容は消えません。フォームに入力中は、更新するかどうかを選べます。公開したサイトには
+  影響しません。
 
 #### 修正
 
@@ -312,6 +319,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
+- Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
 
 ## [0.2.0] - 2026-10-30
 
