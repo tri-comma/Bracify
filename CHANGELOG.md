@@ -121,6 +121,17 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Features
 
+- **Export and import of data** (#131): on the "Data" screen of Studio, export data as CSV or JSON, change it in Excel or another
+  program, and import it. Before anything changes you see how many records are added and changed, and an import does either everything
+  or nothing. Password fields are neither exported nor imported
+  ([Exporting, importing and backing up data](docs/en/data-transfer.md)).
+- **Backups of the data** (#131): "Backups" on the "Data" screen makes backups of the data and restores them from a list. One is
+  made automatically before an import and a restore. Uploaded files are not in it. Backups hold passwords and personal data as they
+  are, so remove `_sys/backups` before you give the project folder to somebody.
+- **Search, order and pages for records** (#131): the list of records on the "Data" screen can be searched and sorted. **It now
+  shows 50 records at a time.**
+- **A backup before "Use the file"** (#131): "Use the file" makes a backup before it replaces the data. When that is not possible
+  (the disk is full, for example), nothing is replaced and the reason is shown.
 - Admin login: password on the Studio settings screen (stored as a hash), `POST /_sys/auth/login` / `logout`,
   `data-t-access="public"`, `<meta name="bracify-access" content="admin">` and `{_sys.user.role}` (#106).
 - Spam protection for forms anyone can send, with no external service: a per-client rate limit, a honeypot, a minimum
@@ -366,6 +377,15 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 機能
 
+- **データの書き出しと取り込み** (#131): Studio の「Data」の画面で、データを CSV か JSON に書き出し、Excel などで直して取り込めます。
+  取り込む前に、何件増えて何件変わるかを確かめられます。取り込みは、全部できるか、何も変わらないかのどちらかです。パスワードの項目は
+  書き出しも取り込みもしません（[データの書き出し・取り込み・バックアップ](docs/ja/data-transfer.md)）。
+- **データのバックアップと復元** (#131): 「Data」の「Backups」で、データのバックアップを作り、一覧から戻せます。取り込みと復元の前には
+  自動で作ります。アップロードしたファイルは含みません。バックアップにはパスワードと個人情報がそのまま入るので、プロジェクトのフォルダを
+  人に渡すときは、先に `_sys/backups` を消してください。
+- **レコードの検索・並び替え・ページ送り** (#131): 「Data」の画面のレコードの一覧に、検索と並び替えが付きました。**一覧は 50 件ずつの表示に変わります**。
+- **「Use the file」の前の自動バックアップ** (#131): 「Use the file」は、データを置き換える前にバックアップを作ります。ディスクの空きが足りないなどで
+  作れないときは、置き換えずに理由を表示します。
 - 管理者ログイン: Studio の設定画面でのパスワード設定（ハッシュで保存）、`POST /_sys/auth/login` / `logout`、
   `data-t-access="public"`、`<meta name="bracify-access" content="admin">`、`{_sys.user.role}`（#106）。
 - 外部サービスを使わない、誰でも送れるフォームのスパム対策: 送信元ごとの回数の制限、ハニーポット、送信までの時間、
