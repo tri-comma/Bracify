@@ -4,7 +4,7 @@
 
 Bracify includes several built-in protection features to support safe frontend development.
 
-- **Auto-Escaping**: Data expansion via `{placeholder}` is automatically HTML-escaped (treated as plain text), preventing XSS (Cross-Site Scripting).
+- **Auto-Escaping**: Data expansion via `{placeholder}` is automatically HTML-escaped (treated as plain text), preventing XSS (Cross-Site Scripting). The [`lines` and `markdown` pipes](./pipes.md#what-lines-and-markdown-have-in-common), which turn a text into HTML, also show any HTML in it as text and only make a fixed set of tags. Links are limited to certain kinds of URLs, and images are never made.
 - **Secure Data Injection**: When injecting data into HTML during SSR or build processes, it is automatically escaped to prevent script tag interference (such as `</script>` breakouts).
 - **URL Sanitization**: When embedding data into `href` or `src` attributes, any dangerous protocols such as `javascript:` are automatically detected and disabled to prevent unexpected script execution.
 - **Underscore Guard (SSR-Only)**:

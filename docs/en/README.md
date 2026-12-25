@@ -9,7 +9,7 @@ This is the Bracify reference. The Japanese version is the master copy: [docs/ja
 - [Bracify Studio](./studio.md): The Launcher and the Admin Dashboard
 - [Project Structure](./project-structure.md): Directory layout, error pages (`404.html` and `500.html`), SSR / CSR / SPA routing, loading the client-side engine
 - [Custom Attributes](./attributes.md): `data-t-include` / `data-t-source` / `data-t-required` / placeholders / `data-t-list` / `data-t-if` / `data-t-redirect` / forms
-- [Processing Filters (Pipes)](./pipes.md): Pipe syntax and the built-in filters (`date` / `number` / `currency`, ...)
+- [Processing Filters (Pipes)](./pipes.md): Pipe syntax and the built-in filters (`date` / `number` / `currency` / `lines` / `markdown`, ...)
 - [Data API](./data-api.md): Saving data (POST / PUT / DELETE), server-side validation, stored value types, filtering data
 - [System Variables](./system-variables.md): `_sys`, the `{?xxx}` shorthand, system properties such as `_length`, sorting and pagination
 - [Local Development Mode](./local-mode.md): True Zero Server Mode over `file://` and its limitations

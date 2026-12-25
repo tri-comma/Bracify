@@ -139,7 +139,7 @@ Insert shared parts such as a header, or pour page content into a common layout.
 
 ### Pipes (filters)
 
-Format with `|`: dates, numbers, currency, truncation, defaults. `date`, `number`, `currency`, `uppercase`, `lowercase`, `truncate`, `default`, `ternary` and `json` are built in.
+Format with `|`: dates, numbers, currency, truncation, defaults. `date`, `number`, `currency`, `uppercase`, `lowercase`, `truncate`, `default`, `ternary`, `json`, `lines` and `markdown` are built in.
 
 ```html
 <p>{ article.updated_at | date: 'yyyy/mm/dd HH:MM' }</p>

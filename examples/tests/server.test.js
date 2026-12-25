@@ -354,6 +354,8 @@ describe('Bracify Books: server mode (SSR + SQLite over HTTP)', () => {
             assert.strictEqual(t('p-ternary-true'), 'featured');
             assert.strictEqual(t('p-ternary-false'), 'regular');
             assert.strictEqual(t('p-chain'), 'A RETIRED...');
+            assert.strictEqual(doc.getElementById('p-lines').innerHTML, 'This copy is **signed**.<br>Ask about it on the [about page](about.html).');
+            assert.strictEqual(doc.getElementById('p-markdown').innerHTML, '<p>This copy is <strong>signed</strong>.<br>Ask about it on the <a href="about.html">about page</a>.</p>');
             assert.deepStrictEqual(JSON.parse(unescape(doc.getElementById('p-json').textContent)), ['novel', 'sea', 'memory']);
             assert.strictEqual(t('a-mul'), '1500 x 1.1 = 1650');
             assert.strictEqual(t('a-paren'), '(1500 + 100) x 3 = 4800');

@@ -139,7 +139,7 @@ Bracify 追求极致的简洁：“仅通过标记即可构建应用”。
 
 ### 管道 (Pipes，过滤器)
 
-用 `|` 格式化日期、数字、货币，或截断、设置默认值。内置 `date`、`number`、`currency`、`uppercase`、`lowercase`、`truncate`、`default`、`ternary` 和 `json`。
+用 `|` 格式化日期、数字、货币，或截断、设置默认值。内置 `date`、`number`、`currency`、`uppercase`、`lowercase`、`truncate`、`default`、`ternary`、`json`、`lines` 和 `markdown`。
 
 ```html
 <p>{ article.updated_at | date: 'yyyy/mm/dd HH:MM' }</p>
