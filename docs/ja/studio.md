@@ -38,6 +38,7 @@ Admin Dashboard を起動するための薄いラッパーアプリケーショ�
   - **スキーマ情報**: フィールドごとに型（`text` / `number` / `email` / `date` / `checkbox` / `enum`（`select` の選択肢）/ `unknown` など）、`required`、`maxlength`、`minlength`、`min`、`max`、`pattern`、`accept`（`type="file"`）を収集します。ファイルの欄のレコードの値は、ファイル名のリンクとして表示します（Data 画面からはファイルを送れません）。
   - **検証の制限**: フィールド名は `[A-Za-z0-9_.-]` のみ（それ以外は無視）。`checkbox` の `required` は検証しません（未チェックは送信されないため）。`pattern` の検証は 1000 文字までで、それを超える値は拒否します。入れ子の量指定子を含む `pattern`（例: `(a+)+$`）は安全のため強制せず、スキーマの `patternSkipped` が `true` になります。
   - **CRUD**: 対象プロジェクトのデータ（`<project>/_sys/data.db` および、そのプロジェクトのルーティング設定）を直接操作します。Studio 自身のDBには影響しません。
+    - フォームで `<textarea>` になっている項目と、値に改行が入っている項目は、複数行の欄で編集します（1 行の欄では、保存したときに改行が消えるためです）。改行の種類（CRLF・LF）だけの違いは、変更とみなしません。雛形の編集ページでも、`<textarea>` の項目は `<textarea>` にします。文章は打ったとおりの文字で表示するので、[`lines`・`markdown`](./pipes.md#lines) で表示した姿はプレビューのページで確かめてください。
     - レコードの一覧の右端に、作成日時（Created）と更新日時（Updated）を、対象プロジェクトのタイムゾーンで表示します。自動で付く値なので、登録・編集のフォームやスキーマには出ません（[作成日時と更新日時](./data-api.md#作成日時と更新日時)）。
     - `POST /_sys/studio/records?project=<id>&entity=<name>`（登録）、`POST /_sys/studio/records/update?project=<id>&entity=<name>&id=<id>`（更新）、`POST /_sys/studio/records/delete?project=<id>&entity=<name>&id=<id>`（削除）
     - 登録・更新時は検出したスキーマに基づきサーバー側で検証（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / 型）し、失敗時は `?error=メッセージ` を付けて 303 リダイレクトで戻ります。成功時は `data-t-redirect`、なければ Referer へ戻ります。更新は Data API の `PUT` と同じく部分更新で、送信されなかった項目（スキーマに無い項目を含む）は保存済みの値が残ります。ただし、スキーマにある `checkbox` が送信されなかった場合は、チェックを外したものとして `false` になります。
