@@ -9,7 +9,7 @@ Bracify のリファレンスです。日本語版が原本で、英語版は [d
 - [Bracify Studio](./studio.md): Studio の起動と終了、プロジェクトの一覧、データ管理・設定・公開・書き出しの画面
 - [プロジェクト構成とレンダリング仕様](./project-structure.md): ディレクトリ構成、エラーページ（`404.html`・`500.html`）、SSR / CSR / SPA ルーティング、クライアント側エンジンの読み込み
 - [カスタム属性リファレンス](./attributes.md): `data-t-include` / `data-t-source` / `data-t-required` / プレースホルダー / `data-t-list` / `data-t-if` / `data-t-redirect` / フォーム
-- [加工フィルタ（パイプ）](./pipes.md): パイプ構文と標準フィルタ（`date` / `number` / `currency` など）
+- [加工フィルタ（パイプ）](./pipes.md): パイプ構文と標準フィルタ（`date` / `number` / `currency` / `lines` / `markdown` など）
 - [Data API](./data-api.md): データ保存（POST / PUT / DELETE）、サーバー側バリデーション、保存される値の型、データ取得の条件指定
 - [システム予約変数](./system-variables.md): `_sys`、`{?xxx}` 短縮記法、`_length` などのシステムプロパティ、ソート・ページネーション
 - [ローカル開発モード](./local-mode.md): `file://` で動く True Zero Server Mode と、その制限

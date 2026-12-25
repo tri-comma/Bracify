@@ -448,6 +448,10 @@ const factory = function () {
         },
         json: (value) => { try { return JSON.stringify(value, null, 2); } catch (e) { return String(value); } }
     };
+    // Pipes that turn a text into HTML (#126). They never change the value: only applyTextBindings() builds the elements,
+    // after every other pipe, so an attribute, a condition or a caller of resolveValue() always gets the text itself.
+    const HTML_PIPES = ['lines', 'markdown'];
+    const HTML_PIPE_NAME = /lines|markdown/; // a quick test before looking closer
 
     // --- Pipe expression parsing ("filter1: 'a', 'b' | filter2: arg") ---
     // Splits on `delimiter` at the top level only, leaving quoted sections ('...'/"...") intact.
@@ -655,6 +659,49 @@ const factory = function () {
         return !!((ctx && ctx.inScope && !ctx.scopeMissing) || isTopLevelLoaded(lookupKey, data));
     }
 
+    // Security: Block nested placeholders {...{...}...}
+    function hasNestedPlaceholder(str) {
+        return /\{[^{}]*\{/.test(str.replace(/\\[\\{}]/g, ''));
+    }
+
+    // The value of one placeholder: { val, html }. val is undefined when the template's text must stay; html is the HTML pipe
+    // of the expression (#126), if any, and val is then always a string (empty with ctx.dropHtmlPipes).
+    function evaluatePlaceholder(key, pipeExpr, data, ctx) {
+        let lookupKey = key.trim();
+        if (lookupKey.startsWith('?')) lookupKey = '_sys.query.' + lookupKey.substring(1);
+        // Arithmetic expressions (e.g. "{price * 1.1}") are evaluated safely,
+        // otherwise the placeholder body is treated as a plain data path.
+        let val = isArithmeticExpression(lookupKey) ? evaluateExpression(lookupKey, data) : getNestedValue(data, lookupKey);
+        let html;
+
+        if (pipeExpr) {
+            if (val === undefined && !isLoadedContext(lookupKey, data, ctx)) return { val };
+            for (const { name, args } of parsePipes(pipeExpr)) {
+                if (HTML_PIPES.includes(name)) {
+                    if (html !== 'markdown') html = name; // markdown includes what lines does
+                    continue;
+                }
+                if (!Object.prototype.hasOwnProperty.call(pipes, name)) continue; // unknown pipe: pass through
+                if ((val === undefined || val === null) && name !== 'default' && name !== 'ternary') {
+                    val = '';
+                    continue;
+                }
+                val = name === 'date' ? pipes.date(val, args[0], timeZoneOf(data)) : pipes[name](val, ...args);
+            }
+            if (html) val = (ctx && ctx.dropHtmlPipes) || val === undefined || val === null || typeof val === 'object' ? '' : String(val);
+        }
+        // If the final value is still an array (and no pipe was used), treat it as undefined
+        // to avoid rendering "item1,item2" in the UI.
+        if (Array.isArray(val) && !pipeExpr) return { val: undefined };
+
+        // Empty string if value is null
+        if (val === null) val = '';
+        // Rendered output only (ctx.renderOutput): a missing field of loaded data becomes empty,
+        // like the piped form. Other callers rely on the literal to detect "unresolved".
+        if (val === undefined && !pipeExpr && ctx && ctx.renderOutput && isLoadedContext(lookupKey, data, ctx)) val = '';
+        return { val, html };
+    }
+
     // escapeOutput: escape substituted data values (not the template's own text) for DOM output.
     function resolveValue(expression, data, ctx, escapeOutput) {
         if (expression === null || expression === undefined) return '';
@@ -664,43 +711,12 @@ const factory = function () {
             return getNestedValue(data, exprStr);
         }
 
-        // Security: Block nested placeholders {...{...}...}
-        if (/\{[^{}]*\{/.test(exprStr.replace(/\\[\\{}]/g, ''))) {
-            return exprStr;
-        }
+        if (hasNestedPlaceholder(exprStr)) return exprStr;
 
         return exprStr.replace(/(^|[^\\])((?:\\\\)*)\{\s*([^{}|]+?)\s*(?:\|\s*([^}]+?)\s*)?\}/g, (match, prefix0, bs, key, pipeExpr) => {
             // An even run of backslashes before '{' is escaped backslashes, not an escaped brace.
             const prefix = prefix0 + bs;
-            let lookupKey = key.trim();
-            if (lookupKey.startsWith('?')) lookupKey = '_sys.query.' + lookupKey.substring(1);
-            // Arithmetic expressions (e.g. "{price * 1.1}") are evaluated safely,
-            // otherwise the placeholder body is treated as a plain data path.
-            let val = isArithmeticExpression(lookupKey) ? evaluateExpression(lookupKey, data) : getNestedValue(data, lookupKey);
-
-            if (pipeExpr) {
-                if (val === undefined && !isLoadedContext(lookupKey, data, ctx)) {
-                    return match;
-                }
-                for (const { name, args } of parsePipes(pipeExpr)) {
-                    if (!Object.prototype.hasOwnProperty.call(pipes, name)) continue; // unknown pipe: pass through
-                    if ((val === undefined || val === null) && name !== 'default' && name !== 'ternary') {
-                        val = '';
-                        continue;
-                    }
-                    val = name === 'date' ? pipes.date(val, args[0], timeZoneOf(data)) : pipes[name](val, ...args);
-                }
-            }
-            // If the final value is still an array (and no pipe was used), treat it as undefined
-            // to avoid rendering "item1,item2" in the UI.
-            const wasArray = Array.isArray(val) && !pipeExpr;
-            if (wasArray) val = undefined;
-
-            // Return empty string if value is null
-            if (val === null) return prefix + '';
-            // Rendered output only (ctx.renderOutput): a missing field of loaded data becomes empty,
-            // like the piped form. Other callers rely on the literal to detect "unresolved".
-            if (val === undefined && !wasArray && !pipeExpr && ctx && ctx.renderOutput && isLoadedContext(lookupKey, data, ctx)) return prefix + '';
+            const { val } = evaluatePlaceholder(key, pipeExpr, data, ctx);
             // Return original match if value is undefined (preserves template for SSR/CSR later)
             if (val === undefined) return match;
             // ctx.encodeOutput: the value lands inside a URL query, so it must stay a single parameter value.
@@ -1293,13 +1309,218 @@ const factory = function () {
         });
     }
 
+    // --- HTML pipes: lines / markdown (#126, docs/ja/pipes.md) ---
+    // Elements made from one text, and in one render. A text over either limit is shown as it was written.
+    const MAX_HTML_PER_TEXT = 2000;
+    const MAX_HTML_PER_RENDER = 20000;
+    const HTML_NS = 'http://www.w3.org/1999/xhtml';
+    // Parents that may hold paragraphs, headings and lists. In any other one only inline elements are made, so that parsing
+    // the served HTML again gives the same DOM.
+    const BLOCK_PARENTS = ['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'BODY', 'LI', 'DD', 'TD', 'TH',
+        'BLOCKQUOTE', 'FIGURE', 'FIGCAPTION', 'DETAILS', 'DIALOG', 'FORM', 'FIELDSET'];
+    // Parents that cannot hold the elements at all: the text stays as it was written
+    const TEXT_PARENTS = ['TITLE', 'TEXTAREA', 'OPTION', 'OPTGROUP', 'SCRIPT', 'STYLE', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR',
+        'COLGROUP', 'HTML', 'HEAD'];
+    // Elements whose content a browser reads as raw text: the HTML pipes show nothing inside them
+    const RAW_CONTENT = 'noscript, iframe, xmp, noembed, noframes, plaintext';
+
+    // What the HTML pipes may make in this parent. form: 'none' | 'text' | 'inline' | 'block'
+    function placeOf(parent) {
+        if (parent.closest(RAW_CONTENT)) return { form: 'none' };
+        if (parent.namespaceURI !== HTML_NS || TEXT_PARENTS.includes(parent.tagName) || parent.closest('select, datalist')) return { form: 'text' };
+        let box = parent;
+        while (box.tagName === 'A' && box.parentElement) box = box.parentElement;
+        return { form: BLOCK_PARENTS.includes(box.tagName) ? 'block' : 'inline', links: !parent.closest('a, button') };
+    }
+
+    // Splits a text into the template's own strings and its placeholders ({ match, key, pipeExpr }). Used only for text nodes
+    // with an HTML pipe: unlike the expression of resolveValue() it also finds a placeholder right after another one.
+    // The backslashes are counted before the body is read, and nothing backtracks, so the time stays linear.
+    const PLACEHOLDER_KEY = /[^{}|]*/y;
+    function scanPlaceholders(text) {
+        const parts = [];
+        let last = 0;
+        let close = -2; // the next '}' (-1: there is none left)
+        for (let i = text.indexOf('{'); i !== -1;) {
+            let slashes = 0;
+            while (i - slashes > last && text[i - 1 - slashes] === '\\') slashes++;
+            let end = -1, key, pipeExpr;
+            if (slashes % 2 === 0) {
+                PLACEHOLDER_KEY.lastIndex = i + 1;
+                key = PLACEHOLDER_KEY.exec(text)[0];
+                const k = i + 1 + key.length;
+                if (key && text[k] === '}') end = k;
+                else if (key && text[k] === '|') {
+                    if (close !== -1 && close < k) close = text.indexOf('}', k);
+                    if (close > k + 1) { end = close; pipeExpr = text.slice(k + 1, end).trim() || ' '; }
+                }
+            }
+            if (end === -1) { i = text.indexOf('{', i + 1); continue; }
+            if (i > last) parts.push(text.slice(last, i));
+            parts.push({ match: text.slice(i, end + 1), key, pipeExpr });
+            last = end + 1;
+            i = text.indexOf('{', last);
+        }
+        if (last < text.length) parts.push(text.slice(last));
+        return parts;
+    }
+
+    // Whether [text](url) may become a link: http(s), mailto, tel, or a place inside the site
+    function isLinkUrl(url) {
+        if (!url || /[\u0000-\u0020\u007f-\u009f\s\\<>"[\]]/.test(url) || url.startsWith('//') || sanitizeUrl(url) !== url) return false;
+        const m = /^([a-z][a-z0-9+.-]*):/i.exec(url);
+        if (!m) return true;
+        const scheme = m[1].toLowerCase();
+        if (scheme === 'http' || scheme === 'https') return /^https?:\/\/[^/?#]/i.test(url);
+        return scheme === 'mailto' || scheme === 'tel';
+    }
+
+    // Nodes to build: a string (ready for the DOM, see escapeBound) or { tag, children, href }. Neighbouring strings are joined.
+    function addNode(nodes, node) {
+        if (node === '') return;
+        if (typeof node === 'string' && typeof nodes[nodes.length - 1] === 'string') nodes[nodes.length - 1] += node;
+        else nodes.push(node);
+    }
+
+    // The nodes of a text, and how many elements they are; null when it would make too many.
+    // Every scan goes from left to right once (no expression that backtracks): the text may come from anyone.
+    const TOO_MANY = {};
+    function parseHtmlText(text, kind, place) {
+        let count = 0;
+        const element = (tag, children, href) => {
+            if (++count > MAX_HTML_PER_TEXT) throw TOO_MANY;
+            return { tag, children, href };
+        };
+        const isBlank = (str) => str === undefined || str.trim() === '';
+        // Control characters are removed: an HTML parser drops or changes some of them
+        const lines = text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').split('\n');
+        let from = 0, to = lines.length;
+        while (from < to && isBlank(lines[from])) from++;
+        while (to > from && isBlank(lines[to - 1])) to--;
+
+        // Bold and links of one line. links: true, false (only the text of a link) or null (inside the text of a link)
+        const inline = (str, bold, links) => {
+            const nodes = [];
+            let start = 0, i = 0;
+            const add = (children, next) => {
+                addNode(nodes, escapeBound(str.slice(start, i)));
+                for (const node of children) addNode(nodes, node);
+                start = i = next;
+            };
+            while (i < str.length) {
+                if (str[i] === '*' && str[i + 1] === '*') {
+                    const end = bold ? str.indexOf('**', i + 2) : -1;
+                    if (end > i + 2 && !isBlank(str[i + 2]) && !isBlank(str[end - 1])) add([element('strong', inline(str.slice(i + 2, end), false, links))], end + 2);
+                    else i += 2;
+                } else if (str[i] === '!' && str[i + 1] === '[') {
+                    i += 2; // an image is never made, nor a link of it
+                } else if (str[i] === '[' && links !== null) {
+                    let mid = i + 1;
+                    while (mid < str.length && str[mid] !== '[' && str[mid] !== ']') mid++;
+                    const label = str.slice(i + 1, mid);
+                    if (str[mid] !== ']' || str[mid + 1] !== '(' || isBlank(label)) { i++; continue; }
+                    let end = mid + 2;
+                    for (let depth = 0; end < str.length && !/[\s[\]<>"\\]/.test(str[end]); end++) {
+                        if (str[end] === '(') depth++;
+                        else if (str[end] === ')' && depth-- === 0) break;
+                    }
+                    const url = str.slice(mid + 2, end);
+                    if (str[end] !== ')' || !isLinkUrl(url)) { i++; continue; }
+                    const children = inline(label, bold, null);
+                    add(links ? [element('a', children, url)] : children, end + 1);
+                } else i++;
+            }
+            add([], i);
+            return nodes;
+        };
+        const markdown = kind === 'markdown';
+        // Lines with a <br> between them
+        const flow = (rows) => {
+            const nodes = [];
+            rows.forEach((row, i) => {
+                if (i) nodes.push(element('br', []));
+                if (markdown) for (const node of inline(row, true, place.links)) addNode(nodes, node);
+                else addNode(nodes, escapeBound(row));
+            });
+            return nodes;
+        };
+        const blocks = (rows) => {
+            const nodes = [];
+            let paragraph = [], list = null;
+            const endParagraph = () => { if (paragraph.length) nodes.push(element('p', flow(paragraph))); paragraph = []; };
+            for (const row of rows) {
+                const line = row.trim();
+                const heading = /^#{1,6}(?=\s)/.exec(line);
+                const isItem = /^[-*]\s/.test(line);
+                if (!isItem) list = null;
+                if (heading || isItem || line === '') endParagraph();
+                if (heading) {
+                    const level = heading[0].length;
+                    nodes.push(element('h' + Math.min(level + 1, 6), inline(line.slice(level).trim(), true, place.links)));
+                } else if (isItem) {
+                    if (!list) nodes.push(list = element('ul', []));
+                    list.children.push(element('li', inline(line.slice(1).trim(), true, place.links)));
+                } else if (line !== '') paragraph.push(row);
+            }
+            endParagraph();
+            return nodes;
+        };
+        try {
+            const rows = lines.slice(from, to);
+            return { nodes: markdown && place.form === 'block' ? blocks(rows) : flow(rows), count };
+        } catch (e) {
+            if (e === TOO_MANY) return null;
+            throw e;
+        }
+    }
+
+    // Only createElement / createTextNode / setAttribute: the text is never read as HTML
+    function appendNodes(doc, parent, nodes) {
+        for (const node of nodes) {
+            if (typeof node === 'string') { parent.appendChild(doc.createTextNode(node)); continue; }
+            const el = doc.createElement(node.tag);
+            if (node.href !== undefined) {
+                el.setAttribute('href', escapeBound(node.href));
+                if (/^https?:/i.test(node.href)) el.setAttribute('rel', 'nofollow ugc noopener');
+            }
+            appendNodes(doc, el, node.children);
+            parent.appendChild(el);
+        }
+        return parent;
+    }
+
+    // Binds a text node with HTML pipes. Returns false (nothing done) when it has none after all.
+    function applyHtmlPipes(el, node, data, ctx) {
+        const content = node.nodeValue;
+        const parts = scanPlaceholders(content);
+        if (!parts.some(part => part.pipeExpr && parsePipes(part.pipeExpr).some(p => HTML_PIPES.includes(p.name)))) return false;
+        if (hasNestedPlaceholder(content)) return true;
+        const place = placeOf(el);
+        const isText = place.form === 'none' || place.form === 'text';
+        const nodes = [];
+        for (const part of parts) {
+            if (typeof part === 'string') { addNode(nodes, part); continue; }
+            const { val, html } = evaluatePlaceholder(part.key, part.pipeExpr, data, { ...ctx, renderOutput: true, dropHtmlPipes: place.form === 'none' });
+            if (val === undefined) { addNode(nodes, part.match); continue; }
+            const made = html && !isText ? parseHtmlText(val, html, place) : null;
+            if (made && ctx.htmlBudget.count + made.count <= MAX_HTML_PER_RENDER) {
+                ctx.htmlBudget.count += made.count;
+                for (const n of made.nodes) addNode(nodes, n);
+            } else addNode(nodes, escapeBound(val));
+        }
+        if (isText) node.nodeValue = nodes.join('');
+        else el.replaceChild(appendNodes(el.ownerDocument, el.ownerDocument.createDocumentFragment(), nodes), node);
+        return true;
+    }
+
     function applyAttributeBindings(el, data, ctx) {
         const doneAttrs = hydratedAttrs.get(el);
         for (const attr of Array.from(el.attributes)) {
             if (attr.name.startsWith('on')) continue;
             if (doneAttrs && doneAttrs.has(attr.name)) continue;
             if (attr.value && attr.value.indexOf('{') !== -1) {
-                let val = resolveValue(attr.value, data, { ...ctx, renderOutput: true }, true);
+                const dropHtmlPipes = HTML_PIPE_NAME.test(attr.value) && !!el.parentElement && !!el.parentElement.closest(RAW_CONTENT);
+                let val = resolveValue(attr.value, data, { ...ctx, renderOutput: true, dropHtmlPipes }, true);
                 if (val !== undefined) {
                     val = sanitizeAttributeValue(el, attr.name, val);
                     if (val === null) { el.removeAttribute(attr.name); continue; }
@@ -1313,11 +1534,15 @@ const factory = function () {
 
     function applyTextBindings(el, data, ctx) {
         if (['STYLE', 'SCRIPT'].includes(el.tagName)) return;
-        for (const node of Array.from(el.childNodes)) {
+        // el.childNodes is not read: once read, jsdom builds that list again for every node inserted
+        const nodes = [];
+        for (let n = el.firstChild; n; n = n.nextSibling) nodes.push(n);
+        for (const node of nodes) {
             if (node.nodeType === 3) {
                 if (hydratedText.has(node)) continue;
                 const content = node.nodeValue;
                 if (content && content.indexOf('{') !== -1) {
+                    if (HTML_PIPE_NAME.test(content) && applyHtmlPipes(el, node, data, ctx)) continue;
                     const val = resolveValue(content, data, { ...ctx, renderOutput: true }, true);
                     if (val !== undefined) node.nodeValue = val;
                 }
@@ -1492,6 +1717,8 @@ const factory = function () {
         async processElement(element, data, options = {}) {
             if (!element) return;
             let localConfig = { processIncludes: options.processIncludes !== false, processBindings: options.processBindings !== false, stripAttributes: options.stripAttributes === true, ...options };
+            // Elements made by the HTML pipes (#126): counted per render like includeBudget below, list rows included
+            if (localConfig.processBindings && !localConfig.htmlBudget) localConfig.htmlBudget = { count: 0 };
             if (localConfig.processBindings && element.hasAttribute('data-t-source')) {
                 await this.processSource(element, data, localConfig.sources);
             }
@@ -1571,13 +1798,17 @@ const factory = function () {
                 }
                 if (localConfig.stripAttributes) element.removeAttribute('data-t-scope');
             }
+            // Listed before the text is bound: the elements the HTML pipes make are not processed in the same pass (and, as in
+            // applyTextBindings, element.children is not read)
+            const children = [];
+            for (let c = element.firstElementChild; c; c = c.nextElementSibling) children.push(c);
             let selectBound = null;
             if (localConfig.processBindings) {
                 applyAttributeBindings(element, data, localConfig);
                 applyTextBindings(element, data, localConfig);
                 selectBound = applyAutoBindings(element, data, this, localConfig);
             }
-            for (const child of Array.from(element.children || [])) await this.processElement(child, data, localConfig);
+            for (const child of children) await this.processElement(child, data, localConfig);
             // A <select>'s options (e.g. generated by data-t-list) only exist after its children are processed, so
             // re-apply the auto-bound value now. Idempotent: updateSelectOptions resets every option's selected state.
             // Without a matching option the value is left alone, so CSR shows the first option like the SSR output does.
