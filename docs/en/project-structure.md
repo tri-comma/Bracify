@@ -76,7 +76,7 @@ Bracify allows you to seamlessly switch between "SSR Mode" (acting as a web serv
 The server dynamically builds HTML in response to requests.
 
 - **On-memory Build**: Resolves `data-t-include` and caches the combined HTML template in **memory** upon startup or file save.
-- **File Watching**: When `index.html` or files under `_parts/` are updated, the server detects OS-level events and automatically rebuilds the memory cache.
+- **File Watching**: When `index.html` or files under `_parts/` are updated, the server detects OS-level events and automatically rebuilds the memory cache (in development mode). Open pages also [update by themselves](./studio.md#3-automatic-preview-updates).
 - **High Performance**: Responses are served from the pre-combined templates in memory, minimizing disk I/O.
 
 ### 2. CSR Mode (Client-Side)

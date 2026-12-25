@@ -35,6 +35,8 @@ const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<
 const { hasAccessMeta } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
+const { watchTree } = require('./watch-tree.cjs');
+const { LiveReload, kindOf } = require('./live-reload.cjs');
 
 // A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
 function localPath(value) {
@@ -182,11 +184,19 @@ class EngineServer {
 
         // On-memory template cache (resolved SSI)
         this.templateCache = new Map();
+        this.templateGen = 0; // counts the times the cache was dropped
         // Write-form schema per entity for Data API validation (Issue #53); dropped together with the template cache
         this.writeSchemaCache = null;
         // Client engine bytes + ETag served at /bracify.js, reloaded when the file's mtime changes (Issue #55)
         this.engineCache = null;
         this.watcher = null;
+        // The preview updates itself when something is saved (#132). Only start.cjs --dev passes liveReload; null everywhere else.
+        this.live = options.liveReload === true && this.dev && this.watch && !this.manageProjects ? new LiveReload({
+            hasProject: () => !!this.currentProjectPath,
+            isListening: () => !!this.server && this.server.listening,
+            dataVersion: () => db.dataVersion(),
+            logger: this.logger
+        }) : null;
 
         this.setup();
     }
@@ -297,6 +307,8 @@ class EngineServer {
             next();
         });
 
+        // Before the logger (its requests would fill the log) and the underscore guard
+        if (this.live) this.live.register(this.app);
 
         // Logger middleware
         this.app.use((req, res, next) => {
@@ -1099,6 +1111,7 @@ class EngineServer {
             return { html: cached, composed: cached };
         }
         // Load and resolve SSI for the first time
+        const gen = this.templateGen;
         const html = fs.readFileSync(filePath, 'utf-8');
         this.logger(`[Bracify] SSR Cache Miss: ${reqPath}`);
         // Resolve the includes / layouts once (no data, no bindings) and cache the result (avoid binding current
@@ -1107,7 +1120,8 @@ class EngineServer {
         try {
             const renderer = await this.getRenderer();
             const composed = await renderer.processHTML(html, { _sys: { query: {}, params: {} } }, async (...include) => this.resolveInclude(...include), async () => null, null, { processBindings: false });
-            this.templateCache.set(filePath, composed);
+            // Not when a file was saved meanwhile (#132): the old content would stay
+            if (gen === this.templateGen) this.templateCache.set(filePath, composed);
             return { html, composed };
         } catch (e) {
             this.logger(`[Bracify] Cache Warning Error: ${e.message}`);
@@ -1144,6 +1158,7 @@ class EngineServer {
             if (!this.manageProjects) hasProtectedForm = this.injectProtectionFields(document);
             if (finish) finish(document);
             this.injectShownNames(document, passwordsOf, protectedPage);
+            if (this.live) this.live.addTag(document, req, data._sys);
             this.addState(document, state);
         };
         // The forms of the project: null when they could not be read (or on the Studio server)
@@ -1258,6 +1273,7 @@ class EngineServer {
     sendError(res, status, body) {
         res.set('Cache-Control', 'no-store');
         res.vary('Cookie');
+        if (this.live && !body.startsWith('<') && this.isPageRequest(res.req)) body = this.live.textPage(res.req, body);
         res.status(status).send(body);
     }
 
@@ -1955,6 +1971,7 @@ class EngineServer {
     async setCurrentProjectPath(projectPath) {
         this.currentProjectPath = projectPath;
         this.logger(`[Bracify] Setting project: ${projectPath}`);
+        if (this.live) this.live.close(); // until the project below is ready
 
         // Stop previous watcher
         if (this.watcher) {
@@ -1964,6 +1981,7 @@ class EngineServer {
 
         // Clear cache
         this.templateCache.clear();
+        this.templateGen++;
         clearTimeout(this.writeSchemaTimer);
         this.writeSchemaCache = null;
 
@@ -1974,23 +1992,26 @@ class EngineServer {
             // Temp files of a send that never finished (a crash) are removed after an hour (#107)
             if (!this.manageProjects) await uploads.sweepTmp(this.uploadsDir());
 
-            // Start watcher for hot-reload of cache (Windows-friendly recursive watch); off in production mode
-            if (this.watch) try {
-                this.watcher = fs.watch(projectPath, { recursive: true }, (eventType, filename) => {
-                    if (filename && (/\.html$/i.test(filename) || filename.includes('_parts'))) {
-                        // this.logger(`[Bracify] File changed: ${filename}. Clearing cache.`);
-                        this.templateCache.clear();
-                        this.invalidateWriteSchema();
-                    }
-                });
-            } catch (e) {
-                this.logger(`[Bracify] Watch error: ${e.message}`);
+            // Start watcher for hot-reload of cache; off in production mode
+            if (this.watch) {
+                this.watcher = watchTree(projectPath, (file) => this.fileChanged(file), (e) => this.logger(`[Bracify] Watch error: ${e.message}`));
             }
+            if (this.live) await this.live.reset(projectPath);
             this.warmWriteSchema();
             this.warnNoAdminPassword();
         } else {
             await db.close();
         }
+    }
+
+    // A file of the project changed (relative path; null: the system does not say which one)
+    fileChanged(file) {
+        if (file === null || /\.html$/i.test(file) || file.includes('_parts') || kindOf(file) === 'page') {
+            this.templateCache.clear();
+            this.templateGen++;
+            this.invalidateWriteSchema();
+        }
+        if (this.live) this.live.fileChanged(file);
     }
 
     start() {
@@ -2008,6 +2029,13 @@ class EngineServer {
             };
             this.server = (this.host ? this.app.listen(this.port, this.host, onListening) : this.app.listen(this.port, onListening))
                 .on('error', (e) => reject(e));
+            // Connections that never sent a request (browsers open some in advance): server.close() would wait for them (#132)
+            const unused = this.unusedSockets = new Set();
+            this.server.on('connection', (socket) => {
+                unused.add(socket);
+                socket.once('close', () => unused.delete(socket));
+            });
+            this.server.on('request', (req) => unused.delete(req.socket));
         });
     }
 
@@ -2020,6 +2048,7 @@ class EngineServer {
                 this.watcher = null;
             }
 
+            if (this.live) this.live.close();
             if (!this.server) return resolve();
             this.server.close(async (err) => {
                 if (err) return reject(err);
@@ -2028,6 +2057,7 @@ class EngineServer {
                 this.logger('[Bracify] Server stopped');
                 resolve();
             });
+            for (const socket of this.unusedSockets) socket.destroy(); // requests being answered are not cut off
         });
     }
 }
