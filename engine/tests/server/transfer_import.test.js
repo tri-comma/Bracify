@@ -284,6 +284,24 @@ test('a slow reader of an export: no listener stays behind', async () => {
     assert.deepStrictEqual([res.ended, res.listenerCount('close'), res.listenerCount('drain')], [true, 0, 0]);
 });
 
+test('what the screen shows for each column is what is imported: sending it as it is changes nothing', async () => {
+    const p = await s.project({ 'a.html': FORM('items', '<label>Kind<input name="meta.k"></label><label>Note<input name="note"></label><label>Tag<input name="list.0.tag"></label><input type="password" name="pw">') },
+        { items: [{ id: '1', meta: { k: 'q' }, note: 'n', 'a.b': 'dot' }, { id: '2', meta: null, note: 'n' }] });
+    const c = await p.check('items', 'id,Kind,Note,Tag,meta.k,a.b,password,pw,other,_x\n1,NEWKIND,m,t,NEWK,d,s,s,o,u', { mode: 'update' });
+    let shown = await c.screen();
+    for (let round = 0; round < 2; round++) {
+        const skipped = shown.columns.filter(x => x.isLocked || x.chosen.value === 'skip').map(x => x.header);
+        const names = shown.columns.filter(x => !x.isLocked && x.chosen.value !== 'skip' && x.header !== 'id').map(x => (x.chosen.value === 'new' ? x.header : x.chosen.label));
+        assert.deepStrictEqual([shown.hasErrors, skipped], [false, ['password', 'pw', '_x']]);
+        const changed = shown.changes[0].fields.map(f => f.name);
+        for (const name of changed) assert.ok(names.includes(name), `${name} is imported, and no column shows it`);
+        await c.options({ targets: shown.targetsKey, ...Object.fromEntries(shown.columns.filter(x => x.canChoose).map(x => [x.field, x.chosen.value])) });
+        const again = await c.screen();
+        assert.deepStrictEqual([again.columns, again.changes, again.counts], [shown.columns, shown.changes, shown.counts]);
+        shown = again;
+    }
+});
+
 test('pressing "Import" twice imports once', async () => {
     const p = await s.project(PAGE, ITEMS);
     const c = await p.check('items', 'title\nnew');

@@ -16,7 +16,7 @@ const { readInclude } = require('./public-path.cjs');
 const { fieldNamesOf } = require('./ssr-data.cjs');
 const { secretNames, searchView } = require('./secret-names.cjs');
 const { logUrl } = require('./log-text.cjs');
-const { StudioBackups } = require('./studio-backups.cjs');
+const { StudioBackups, failureText } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
 
 // Studio Data Manager server side (Issue #9).
@@ -610,7 +610,7 @@ class StudioData {
                 this.server.redirectBack(req, res, notice === false ? 'The data changed after this screen was shown, so nothing was changed. Check the numbers again and choose.' : null);
             } catch (e) {
                 this.logger(`[Studio] sync error: ${e.refused ? 'the backup could not be made' : e.message}`);
-                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+                this.server.redirectBack(req, res, failureText(e, 'Internal Server Error'));
             }
         });
         // Inbox page (#108): <entity>/inbox.html, never overwritten. Reads the project's HTML only (no database is opened, so

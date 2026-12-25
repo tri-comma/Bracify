@@ -14,7 +14,7 @@ const { readInclude } = require('./public-path.cjs');
 const format = require('./transfer-format.cjs');
 const { describeEntity, allMayBePasswords, cellText, valueAt } = require('./transfer-fields.cjs');
 const { MODES, DATE_ORDERS, planImport, recordsOf, short } = require('./transfer-plan.cjs');
-const { isBusy, noSpace, BUSY, STALE } = require('./studio-backups.cjs');
+const { failureText, isBusy, BUSY, STALE } = require('./studio-backups.cjs');
 
 const fsp = fs.promises;
 const TMP_PREFIX = 'bracify-import-';
@@ -322,7 +322,7 @@ class StudioTransfer {
                     Object.assign(item, { state: 'done', result, bytes: null, mapping: null, targets: null });
                 } catch (e) {
                     this.studio.logger(`[Studio] import/run: ${e.userSafe ? 'refused' : 'failed'}`);
-                    item.notice = e.userSafe ? e.message : isBusy(e) ? BUSY : noSpace(e) ? 'There is not enough free space on the disk. Nothing was changed.' : 'The import did not work, and nothing was changed. Try again.';
+                    item.notice = failureText(e, 'The import did not work, and nothing was changed. Try again.');
                     item.state = 'waiting';
                 }
                 this.touch(mark, item);

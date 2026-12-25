@@ -18,11 +18,14 @@ const VERSION = '1';
 const KEEP = { newest: 20, days: 30 };
 const BUSY = 'The data is being used by another program, so nothing was changed. Try again.';
 const STALE = 'The data changed after this screen was shown, so nothing was changed. Check the numbers again.';
+const UNSURE = 'Something went wrong, and it is not known whether the data was changed. Look at the records before you try again. The data as it was before is under Backups.';
 const NO_BACKUP = 'Nothing was changed, because the backup could not be made';
 
 const sizeText = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const isBusy = (e) => !!e && ['SQLITE_BUSY', 'SQLITE_LOCKED'].includes(e.code);
 const noSpace = (e) => !!e && ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes(e.code);
+// What the screen says about a failure. other: when nothing was changed, for a reason that is not known
+const failureText = (e, other) => (e.userSafe ? e.message : e.unsure ? UNSURE : isBusy(e) ? BUSY : noSpace(e) ? 'There is not enough free space on the disk. Nothing was changed.' : other);
 const rowProblem = (row) => Object.assign(new Error('A record that cannot be read'), { row });
 
 // Whether a backup is sound; throws when it is not. db: an adapter that has it attached as `schema`, or opened it as 'main'.
@@ -225,21 +228,22 @@ class StudioBackups {
 
     // fn({ dbm, projectPath, backup }) as one operation of the project; `backup` makes the automatic backup before the data changes, and
     // the old ones go when fn is done. The backup is not needed when nothing was changed: fn resolves false, or fails and that is sure.
+    // Any other failure after the backup has `unsure`: the change may be there.
     async guarded(projectId, { kind, entities }, fn) {
         const projectPath = await this.studio.resolveProjectPath(projectId);
+        let name = null;
         return this.serial(projectPath, () => this.studio.withProjectDb(projectId, async (dbm) => {
             const now = this.studio.server.now();
-            let name = null;
             const backup = async (more = {}) => { name = await this.create(dbm, projectPath, { kind, entities, now, ...more }); };
             const result = await fn({ dbm, projectPath, now, backup }).catch(async (e) => {
-                if (name && (e.unchanged || e.userSafe)) await this.drop(projectPath, name);
+                if (name && (e.unchanged || e.userSafe)) { await this.drop(projectPath, name); name = null; }
                 else if (name) await this.prune(projectPath, [name], now);
                 throw e;
             });
-            if (name && result === false) await this.drop(projectPath, name);
+            if (name && result === false) { await this.drop(projectPath, name); name = null; }
             else if (name) await this.prune(projectPath, [name, result && result.used], now);
             return result;
-        }));
+        }).catch(e => { throw name ? Object.assign(e, { unsure: true }) : e; }));
     }
 
     // --- Restoring ---
@@ -327,7 +331,7 @@ class StudioBackups {
                 // The message may hold a piece of the data
                 this.studio.logger(`[Studio] ${what}: ${e.userSafe ? 'refused' : 'failed'}`);
                 const back = page === 'restore' ? `&backup=${encodeURIComponent(String(body.backup || ''))}` : '';
-                to(page, `${back}&error=${encodeURIComponent(e.userSafe ? e.message : isBusy(e) ? BUSY : noSpace(e) ? 'There is not enough free space on the disk. Nothing was changed.' : 'This did not work, and nothing was changed. Try again.')}`);
+                to(page, `${back}&error=${encodeURIComponent(failureText(e, 'This did not work, and nothing was changed. Try again.'))}`);
             }
         });
         const text = (v) => (typeof v === 'string' ? v : '');
@@ -348,4 +352,4 @@ class StudioBackups {
     }
 }
 
-module.exports = { StudioBackups, isBusy, noSpace, BUSY, STALE };
+module.exports = { StudioBackups, failureText, isBusy, BUSY, STALE };

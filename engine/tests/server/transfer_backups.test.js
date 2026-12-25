@@ -271,6 +271,47 @@ test('a failure that may have changed the data keeps its backup', async (t) => {
     await c.run(expect);
     back();
     assert.strictEqual(p.backups().length, 1);
+    assert.match((await c.screen()).notice, /it is not known whether the data was changed/);
+});
+
+test('an error after the change was committed: the backup stays, and the screen does not say that nothing was changed', async (t) => {
+    const p = await s.project({ 'a.html': FORM('items', '<input name="title">'), '_sys/data/items.json': [{ id: '1', title: 'A' }] });
+    const ids = async () => (await p.all('items')).map(r => r.id);
+    await ids();
+    // The first COMMIT of a method is done, and an error comes back all the same
+    const commitThenFail = (method) => {
+        let on = null, n = 0;
+        const back1 = swap(t, SQLiteAdapter.prototype, method, async function (real, ...args) { on = this; try { return await real.apply(this, args); } finally { on = null; } });
+        const back2 = swap(t, SQLiteAdapter.prototype, '_run', async function (real, q, ...rest) {
+            const r = await real.call(this, q, ...rest);
+            if (on === this && q === 'COMMIT' && ++n === 1) throw Object.assign(new Error('disk I/O error'), { code: 'SQLITE_FULL' });
+            return r;
+        });
+        return () => { back1(); back2(); assert.strictEqual(n, 1, method); };
+    };
+    const unsure = (message) => { assert.match(message, /it is not known whether the data was changed\. Look at the records .* is under Backups\./); assert.doesNotMatch(message, /nothing was changed/i); };
+
+    const c = await p.check('items', 'id,title\n2,B', { mode: 'replace' });
+    const { expect } = await c.screen();
+    let back = commitThenFail('importRecords');
+    await c.run(expect);
+    back();
+    unsure((await c.screen()).notice);
+    assert.deepStrictEqual([await ids(), p.backups().filter(n => n.includes('-import-')).length], [['2'], 1]);
+
+    back = commitThenFail('restoreFrom');
+    const r = await p.restore(p.backups()[0], ['items']);
+    back();
+    unsure(r.error);
+    assert.deepStrictEqual([await ids(), p.backups().filter(n => n.includes('-restore-')).length], [['1'], 1]);
+
+    await p.put('items', [{ id: '3', title: 'C' }]);
+    const { dataHash } = await p.source('sync', '&entity=items');
+    back = commitThenFail('importSeedFile');
+    const f = await s.post(p.url('records/sync', 'items'), { use: 'file', expect: dataHash, 'data-t-redirect': `/data/entity.html?project=${p.id}&entity=items` });
+    back();
+    unsure(f.error);
+    assert.deepStrictEqual([await ids(), p.backups().filter(n => n.includes('-file-')).length], [['1'], 1]);
 });
 
 test('the .gitignore of the folder: one that does not keep the backups out of Git stops them, and stays as it is', async () => {

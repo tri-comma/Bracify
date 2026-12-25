@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const scanner = require('./schema-scanner.cjs');
 const uploads = require('./uploads.cjs');
 const { RECORD_META, sameContent } = require('../lib/engine.cjs');
-const { UNSAFE_NAMES, unguard, inspect } = require('./transfer-format.cjs');
+const { unguard, inspect } = require('./transfer-format.cjs');
 const { cellText, valueAt, isBlank, isPart } = require('./transfer-fields.cjs');
 
 const MODES = [['add', 'Add new records'], ['update', 'Update records with the same id'], ['replace', 'Replace all records']];
@@ -85,16 +85,17 @@ function mapColumns(header, chosen, info) {
         const column = { index: i, header: h, name: null, locked: false, invalid: false, isNew: false };
         const label = Array.from(info.labels.get(h.replace(/\s+/g, ' ').trim().toLowerCase()) || []);
         // A column that may be a password or a file is never read. The name of another field is that field, whatever the labels are.
-        const exists = info.tops.includes(h) && !UNSAFE_NAMES.has(h);
-        if (barred(h) || (!exists && !targets.includes(h) && label.some(barred))) return { ...column, locked: true };
-        column.invalid = !exists && !targets.includes(h) && badName(h);
-        const found = exists || targets.includes(h) ? [h] : byName.get(plain(h)) || label.filter(n => targets.includes(n) || !badName(n));
+        const exists = targets.includes(h);
+        if (barred(h) || (!exists && label.some(barred))) return { ...column, locked: true };
+        column.invalid = !exists && badName(h);
+        // Only what can be chosen on the screen: it must show where a column goes
+        const found = exists ? [h] : byName.get(plain(h)) || label.filter(n => targets.includes(n));
         const choice = chosen[i];
         if (choice === 'skip') return column;
         if (choice && choice.name !== undefined && targets.includes(choice.name)) return { ...column, name: choice.name };
         if (choice !== 'new' && found.length === 1) return { ...column, name: found[0] };
         if (column.invalid || (choice !== 'new' && PASSWORD_LIKE.test(h))) return column;
-        return { ...column, name: h, isNew: !targets.includes(h) && !exists };
+        return { ...column, name: h, isNew: !exists };
     });
     return { columns, targets };
 }
