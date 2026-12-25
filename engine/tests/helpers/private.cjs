@@ -10,6 +10,7 @@ const sqlite3 = require('sqlite3');
 const EngineServer = require('../../server/index.cjs');
 const db = require('../../server/db/index.cjs');
 const auth = require('../../server/auth.cjs');
+const { csr } = require('../core/helpers.cjs');
 
 const ADMIN = '<meta name="bracify-access" content="admin">';
 const PASSWORD = 'admin-password-1';
@@ -34,6 +35,28 @@ const stateOf = (html) => JSON.parse(dom(html).getElementById('__bracify_state__
 function fieldsOf(form) {
     const outside = form.id ? Array.from(form.ownerDocument.querySelectorAll(`[form="${form.id}"]`)) : [];
     return [...form.querySelectorAll('input, select, textarea'), ...outside].filter(el => el.name).map(el => [el.name, el.value]);
+}
+
+// The same, as a browser decides it: nothing that is disabled, not checked or not chosen. change: other values (undefined: not sent)
+function sentFields(form, change = {}) {
+    const doc = form.ownerDocument;
+    const fields = [];
+    for (const el of doc.querySelectorAll('input[name], select[name], textarea[name]')) {
+        const own = el.hasAttribute('form') ? el.getAttribute('form') === form.id : form.contains(el);
+        if (!own || !el.name || el.matches(':disabled') || ['file', 'submit', 'image', 'button'].includes(el.type)) continue;
+        if (['checkbox', 'radio'].includes(el.type) && !el.checked) continue;
+        const values = el.tagName === 'SELECT' ? Array.from(el.selectedOptions).filter(o => !o.disabled).map(o => o.value) : [el.value];
+        for (const v of values) fields.push([el.name, v]);
+    }
+    const names = new Set(fields.map(([n]) => n));
+    return [...fields.filter(([n]) => !(n in change)), ...Object.entries(change).filter(([n, v]) => v !== undefined && (names.has(n) || !form.querySelector(`[name="${n}"]:disabled`)))];
+}
+
+// The first form of a page, after the script of the page ran in the browser (js) or as the server sent it: fn(form)
+async function withForm(html, url, js, fn) {
+    if (!js) return fn(dom(html).querySelector('form'));
+    const c = await csr(html, { url });
+    try { return fn(c.document.querySelector('form')); } finally { c.cleanup(); }
 }
 
 // Runs fn with a project server. opts: the options of EngineServer; admin: sets an administrator password
@@ -69,4 +92,4 @@ async function withSite(files, { admin = false, ...opts }, fn) {
     }
 }
 
-module.exports = { ADMIN, page, source, dom, rm, write, project, stateOf, fieldsOf, withSite };
+module.exports = { ADMIN, page, source, dom, rm, write, project, stateOf, fieldsOf, sentFields, withForm, withSite };

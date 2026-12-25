@@ -1390,6 +1390,132 @@ const factory = function () {
         return { val: last };
     }
 
+    const isPasswordInput = (el) => el.tagName === 'INPUT' && String(el.getAttribute('type') || '').toLowerCase() === 'password';
+
+    // Leaves a control without a value. Returns what applyAutoBindings does.
+    function emptyControl(el) {
+        const type = String(el.getAttribute('type') || '').toLowerCase();
+        if (el.tagName === 'SELECT') {
+            el.removeAttribute('value');
+            updateSelectOptions(el, null);
+            el.value = '';
+            return { select: null };
+        }
+        if (el.tagName === 'TEXTAREA') { el.innerHTML = ''; el.value = ''; }
+        else if (type === 'checkbox' || type === 'radio') { el.checked = false; el.removeAttribute('checked'); }
+        else if (!['submit', 'button', 'reset', 'image'].includes(type)) { el.value = ''; el.setAttribute('value', ''); }
+    }
+
+    // Whether a control is in a row of a list with passwords (m.1.name) that was not sent, while another row of the list was. Every
+    // level of a list in a list is looked at. values: those of the refused send; isSecret(control, name): a password field by its name
+    const removedRows = new WeakMap(); // values -> { sent: the start of every name in them, lists: list -> whether it holds a password }
+    function inRemovedRow(el, name, values, isSecret) {
+        // In a row that is still being made the numbers are "{ }": any number will do to know what the list holds
+        const dotted = (n) => n.replace(/\{[^{}]*\}/g, '0').replace(/\[([^\]]*)\]/g, '.$1');
+        const segs = dotted(name).split('.');
+        let known = removedRows.get(values);
+        if (!known) {
+            known = { sent: new Set(), lists: new Map() };
+            for (const n of Object.keys(values)) dotted(n).split('.').reduce((start, seg) => { known.sent.add(start + seg + '.'); return start + seg + '.'; }, '');
+            removedRows.set(values, known);
+        }
+        const holdsPassword = (list) => {
+            const anyRow = (n) => n.replace(/\.\d+(?=\.)/g, '.0');
+            const key = anyRow(list);
+            if (!known.lists.has(key)) {
+                known.lists.set(key, Array.from(el.ownerDocument.querySelectorAll('[name]')).some(c => {
+                    const n = dotted(c.getAttribute('name'));
+                    return anyRow(n).startsWith(key) && (isPasswordInput(c) || isSecret(c, n));
+                }));
+            }
+            return known.lists.get(key);
+        };
+        return segs.some((seg, i) => {
+            if (!i || i === segs.length - 1 || !/^\d+$/.test(seg)) return false;
+            const list = segs.slice(0, i).join('.') + '.';
+            return known.sent.has(list) && !known.sent.has(list + seg + '.') && holdsPassword(list);
+        });
+    }
+
+    // The controls of an update form shown again after a refused send that do not get the stored value: it would stand at the number
+    // its row had before, and the rows may have been moved or removed. Returns null for any other control, else { bound }.
+    //  - in a removed row of a list with passwords: empty and disabled, so the row stays removed
+    //  - a password: empty (sent empty, the stored one stays). flash.blank: those whose type is not password, for the browser
+    function applyRefusedUpdate(el, name, values, flash, notFromUrl) {
+        const isSecret = (c, n) => !!(notFromUrl && notFromUrl(c, n));
+        if (inRemovedRow(el, name, values, isSecret)) {
+            el.setAttribute('disabled', '');
+            return { bound: emptyControl(el) };
+        }
+        if (isSecret(el, name)) (flash.blank = flash.blank || []).push(name);
+        const blank = isPasswordInput(el) || (Array.isArray(flash.blank) && flash.blank.includes(name));
+        return blank ? { bound: emptyControl(el) } : null;
+    }
+
+    // A control that copies a password the page does not get into another field (value="{user.password}") would save an empty text
+    // there: it is not sent, so what is stored in that field stays. before: its value before the page data was put in, which may have
+    // given it another one.
+    const copyOptions = new WeakSet(); // the <option>s like that
+    const valueText = (el) => el.tagName === 'TEXTAREA' ? el.textContent : el.getAttribute('value');
+    function disableCopy(el, before) {
+        if (el.tagName === 'OPTION') copyOptions.add(el); // judged with the whole <select>
+        else if (el.tagName === 'BUTTON' || /^(submit|image)$/i.test(el.getAttribute('type') || '')) el.removeAttribute('name'); // the form can still be sent
+        else if (valueText(el) === before) el.setAttribute('disabled', '');
+    }
+    // The whole <select> when the chosen option is a copy, else only the options that are
+    function disableCopyOptions(select) {
+        const copies = Array.from(select.querySelectorAll('option')).filter(o => copyOptions.has(o));
+        if (!copies.length) return;
+        const picked = Array.from(select.querySelectorAll('option[selected]'));
+        if (!picked.length && !select.hasAttribute('multiple')) picked.push(select.querySelector('option:not([disabled])'));
+        const whole = !picked.length || picked.some(o => copyOptions.has(o));
+        for (const el of whole ? [select] : copies) el.setAttribute('disabled', '');
+    }
+
+    // A disabled <fieldset> turns off the controls in it, but not those in its own <legend>
+    function inDisabledFieldset(el) {
+        for (let f = el.closest('fieldset[disabled]'); f; f = f.parentElement && f.parentElement.closest('fieldset[disabled]')) {
+            const legend = Array.from(f.children).find(e => e.tagName === 'LEGEND');
+            if (!legend || !legend.contains(el)) return true;
+        }
+        return false;
+    }
+
+    // <form method="POST" action="..._sys/data/<entity>.json?_method=PUT"> -> hidden data-t-fields listing the names the form can
+    // submit, so the server can tell "left unchecked / emptied" from "not on this form" (PUT is a partial update, #123).
+    // Runs once the whole page is rendered: a control outside its form (form="id") may come after it, and only then it is known what
+    // data-t-if removed and what is disabled. Skipped when the field exists (an author-written one wins, no duplicates).
+    const FIELD_LIST_SKIP = new Set(['id', 'data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', 'data-t-hp', 'data-t-ts', '_method']);
+    function addFieldLists(root) {
+        const doc = root.ownerDocument;
+        if (!doc || !root.querySelectorAll) return;
+        const forms = [...(root.tagName === 'FORM' ? [root] : []), ...Array.from(root.querySelectorAll('form'))].filter(form =>
+            String(form.getAttribute('method') || '').toLowerCase() === 'post' &&
+            /_sys\/data\/[^/?#]+\.json\?(?:[^#]*&)?_method=[Pp][Uu][Tt](?:[&#]|$)/.test(form.getAttribute('action') || '') &&
+            !Array.from(form.querySelectorAll('input')).some(i => i.getAttribute('name') === 'data-t-fields'));
+        if (!forms.length) return;
+        const names = new Map(forms.map(form => [form, new Set()]));
+        for (const c of Array.from(doc.querySelectorAll('input[name], select[name], textarea[name]'))) {
+            // Inside a form only when it has no `form` attribute pointing elsewhere
+            const owner = c.getAttribute('form');
+            const listed = names.get(owner !== null ? doc.getElementById(owner) : c.closest('form'));
+            const n = c.getAttribute('name');
+            if (!listed || !n || FIELD_LIST_SKIP.has(n) || isRecordMeta(n) || c.hasAttribute('disabled') || inDisabledFieldset(c)) continue;
+            // Only names the server accepts (the marker is comma-separated; the server drops anything else)
+            if (!/^[A-Za-z0-9_.-]+$/.test(n) || n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) continue;
+            if (c.tagName === 'INPUT' && ['submit', 'button', 'reset', 'image', 'file'].includes((c.getAttribute('type') || '').toLowerCase())) continue;
+            listed.add(n);
+        }
+        for (const [form, listed] of names) {
+            if (!listed.size) continue;
+            const hidden = doc.createElement('input');
+            hidden.setAttribute('type', 'hidden');
+            hidden.setAttribute('name', 'data-t-fields');
+            hidden.setAttribute('value', Array.from(listed).join(','));
+            form.appendChild(hidden);
+        }
+    }
+
     function applyAutoBindings(el, data, engine, config) {
         const tagName = el.tagName;
         const name = el.getAttribute('name');
@@ -1419,6 +1545,10 @@ const factory = function () {
         if (flashApplied.has(el)) return;
         const flashValues = flashValuesFor(el, data);
         if (flashValues) flashApplied.add(el);
+        if (flashValues && data._sys.__flash.kind === 'PUT') {
+            const refused = applyRefusedUpdate(el, name, flashValues, data._sys.__flash, config && config.notFromUrl);
+            if (refused) return refused.bound;
+        }
         const hit = flashValues ? applyFlash(el, name, flashValues) : null;
         if (hit && hit.done) return;
         if (hit) { val = hit.val; flashed = true; }
@@ -1432,7 +1562,7 @@ const factory = function () {
         const builtBound = el.hasAttribute('data-t-bound');
         // A password never comes from the URL: a link could set it unnoticed. notFromUrl (SSR): the same for the password fields
         // of the form's entity whatever the type of the control is.
-        const notFromUrl = () => (tagName === 'INPUT' && String(el.getAttribute('type') || '').toLowerCase() === 'password') || !!(config && config.notFromUrl && config.notFromUrl(el, name));
+        const notFromUrl = () => isPasswordInput(el) || !!(config && config.notFromUrl && config.notFromUrl(el, name));
         if (val === undefined && !flashed && !hydratingSsr && !builtBound && data._sys && data._sys.query) {
             if (Object.prototype.hasOwnProperty.call(data._sys.query, name) && !notFromUrl()) { val = data._sys.query[name]; fromQuery = true; }
             if (engine && engine.logger) engine.logger(`[Engine] Query Fallback: name="${name}"`);
@@ -1495,6 +1625,12 @@ const factory = function () {
         }
         log(msg) { if (this.logger) this.logger(msg); }
         async processElement(element, data, options = {}) {
+            if (!element) return;
+            await this.processNode(element, data, options);
+            // Not in the pass that only puts includes together: what is hidden or disabled is not known there
+            if (options.processBindings !== false) addFieldLists(element);
+        }
+        async processNode(element, data, options = {}) {
             if (!element) return;
             let localConfig = { processIncludes: options.processIncludes !== false, processBindings: options.processBindings !== false, stripAttributes: options.stripAttributes === true, ...options };
             if (localConfig.processBindings && element.hasAttribute('data-t-source')) {
@@ -1566,6 +1702,7 @@ const factory = function () {
                 } else {
                     localConfig.scopeMissing = false;
                     if (Array.isArray(val) && val.length === 1) val = val[0];
+                    localConfig.scopeValue = val;
                     this.log(`[Engine] Scope: ${scopeKey} -> Object(${Object.keys(val || {}).join(',')})`);
                     data = { ...data, [scopeKey]: val };
                     // The keys may come from a visitor (a saved field, a URL parameter): none may stand for _sys or for a
@@ -1578,11 +1715,15 @@ const factory = function () {
             }
             let selectBound = null;
             if (localConfig.processBindings) {
+                // withheld (SSR): whether the control copies a password that the page does not get (asked before the "{ }" is replaced)
+                const copies = !!(localConfig.withheld && localConfig.withheld(element, data, localConfig));
                 applyAttributeBindings(element, data, localConfig);
                 applyTextBindings(element, data, localConfig);
+                const before = copies ? valueText(element) : null;
                 selectBound = applyAutoBindings(element, data, this, localConfig);
+                if (copies) disableCopy(element, before);
             }
-            for (const child of Array.from(element.children || [])) await this.processElement(child, data, localConfig);
+            for (const child of Array.from(element.children || [])) await this.processNode(child, data, localConfig);
             // A <select>'s options (e.g. generated by data-t-list) only exist after its children are processed, so
             // re-apply the auto-bound value now. Idempotent: updateSelectOptions resets every option's selected state.
             // Without a matching option the value is left alone, so CSR shows the first option like the SSR output does.
@@ -1590,6 +1731,7 @@ const factory = function () {
                 updateSelectOptions(element, selectBound.select);
                 if (element.querySelector('option[selected]')) element.value = selectBound.select;
             }
+            if (element.tagName === 'SELECT' && localConfig.withheld) disableCopyOptions(element);
             // <form data-t-redirect="X"> -> hidden field, so the browser actually submits it (the server validates it).
             // Runs after the children are processed and is skipped when the field already exists, so re-hydration never duplicates it.
             if (element.tagName === 'FORM' && element.hasAttribute('data-t-redirect') && element.ownerDocument) {
@@ -1611,42 +1753,6 @@ const factory = function () {
                     hiddenConfirm.setAttribute('name', 'data-t-confirm');
                     hiddenConfirm.setAttribute('value', element.getAttribute('data-t-confirm'));
                     element.appendChild(hiddenConfirm);
-                }
-            }
-            // <form method="POST" action="..._sys/data/<entity>.json?_method=PUT"> -> hidden data-t-fields listing the names the form
-            // can submit, so the server can tell "left unchecked / emptied" from "not on this form" (PUT is a partial update, #123).
-            // Runs after data-t-if / data-t-list are resolved; skipped when the field exists (an author-written one wins, no duplicates).
-            if (element.tagName === 'FORM' && element.ownerDocument && String(element.getAttribute('method') || '').toLowerCase() === 'post') {
-                const action = element.getAttribute('action') || '';
-                if (/_sys\/data\/[^/?#]+\.json\?(?:[^#]*&)?_method=[Pp][Uu][Tt](?:[&#]|$)/.test(action)) {
-                    const exists = Array.from(element.querySelectorAll('input')).some(i => i.getAttribute('name') === 'data-t-fields');
-                    if (!exists) {
-                        const names = [];
-                        const seen = new Set();
-                        const skip = new Set(['id', 'data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', 'data-t-hp', 'data-t-ts', '_method']);
-                        const consider = (c) => {
-                            const n = c.getAttribute('name');
-                            if (!n || skip.has(n) || isRecordMeta(n) || seen.has(n) || c.hasAttribute('disabled')) return;
-                            // Only names the server accepts (the marker is comma-separated; the server drops anything else)
-                            if (!/^[A-Za-z0-9_.-]+$/.test(n) || n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) return;
-                            if (c.tagName === 'INPUT' && ['submit', 'button', 'reset', 'image', 'file'].includes((c.getAttribute('type') || '').toLowerCase())) return;
-                            seen.add(n); names.push(n);
-                        };
-                        const fid = element.getAttribute('id');
-                        const all = Array.from(element.ownerDocument.querySelectorAll('input[name], select[name], textarea[name]'));
-                        for (const c of all) {
-                            // Inside the form only when it has no `form` attribute pointing elsewhere
-                            const owner = c.getAttribute('form');
-                            if (owner !== null ? (fid && owner === fid) : element.contains(c)) consider(c);
-                        }
-                        if (names.length) {
-                            const hidden = element.ownerDocument.createElement('input');
-                            hidden.setAttribute('type', 'hidden');
-                            hidden.setAttribute('name', 'data-t-fields');
-                            hidden.setAttribute('value', names.join(','));
-                            element.appendChild(hidden);
-                        }
-                    }
                 }
             }
         }
@@ -1700,7 +1806,7 @@ const factory = function () {
                 if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
                     itemData = { ...item, _index: i };
                 }
-                await this.processElement(clone, { ...data, [name]: itemData }, itemOptions);
+                await this.processNode(clone, { ...data, [name]: itemData }, itemOptions);
             }
             return true;
         }

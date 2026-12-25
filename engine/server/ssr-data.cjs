@@ -9,6 +9,10 @@ const { isFeedHref } = require('./feeds.cjs');
 const { secretNames, searchView } = require('./secret-names.cjs');
 const { logText } = require('./log-text.cjs');
 
+// On a record: the password fields that were taken out of it (secretNames). A symbol, so the copies made for a list keep it and
+// the page state does not have it.
+const WITHHELD = Symbol('withheld passwords');
+
 const VALID_HREF = /^(\/|\\)?_sys(\/|\\)data(\/|\\)([a-zA-Z0-9_-]+)\.json(\?.*)?$/;
 
 // The names of the password and file inputs in the forms of an entity: { passwords, files, all }, or null when the forms are not
@@ -181,9 +185,10 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         if (failedEntities && read && db.routeFailed && db.routeFailed(entity)) failedEntities.add(entity);
         // A field the page does not get is taken out here (it would travel in the page state, even when the page does not show it)
         if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
-            const files = secretNames(hidden.files);
+            const files = secretNames(hidden.files), withheld = secretNames(hidden.passwords || []);
             // A file field's value is handed over only as the file this server stored (never any other value)
             for (const r of results) files.strip(names.strip(r), { keep: (v) => !!uploads.idOfValue(v) });
+            if (hidden.passwords && hidden.passwords.length) for (const r of results) r[WITHHELD] = withheld;
         }
         // _total: matches before _limit/_offset (a meta property like _length, not a record field)
         if (Array.isArray(results)) {
@@ -257,4 +262,4 @@ function appendToHead(document, html) {
     document.head.insertAdjacentHTML('beforeend', html);
 }
 
-module.exports = { VALID_HREF, fieldNamesOf, hiddenFieldsOf, joinHidden, publicDeleteFilters, fetchSource, judgeRequired, stateElement, appendToHead };
+module.exports = { WITHHELD, VALID_HREF, fieldNamesOf, hiddenFieldsOf, joinHidden, publicDeleteFilters, fetchSource, judgeRequired, stateElement, appendToHead };

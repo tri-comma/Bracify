@@ -96,14 +96,15 @@ function countFields(value) {
     return n;
 }
 
-// Whether an update would replace a stored value with an empty one, in any field (a list is replaced as a whole)
+// Whether an update would replace a stored value with an empty one, in any field, or a list or a group of values with another one
+// (what goes with it cannot be told)
 function emptiesStored(stored, sent) {
-    const blank = (v) => v === undefined || v === null || v === '';
+    const isGroup = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
     const holdsEmpty = (v) => v === '' || (v !== null && typeof v === 'object' && Object.values(v).some(holdsEmpty));
-    if (blank(stored)) return false;
-    if (sent === null || typeof sent !== 'object') return sent === '';
-    if (Array.isArray(sent) || typeof stored !== 'object') return holdsEmpty(sent) && (typeof stored !== 'object' || Object.keys(stored).length > 0);
-    return Object.entries(sent).some(([k, v]) => Object.prototype.hasOwnProperty.call(stored, k) && emptiesStored(stored[k], v));
+    if (stored === undefined || stored === null || stored === '') return false;
+    if (isGroup(stored) && isGroup(sent)) return Object.entries(sent).some(([k, v]) => Object.prototype.hasOwnProperty.call(stored, k) && emptiesStored(stored[k], v));
+    if (typeof stored === 'object' && Object.keys(stored).length) return JSON.stringify(sent) !== JSON.stringify(stored);
+    return sent === '' || (typeof stored !== 'object' && holdsEmpty(sent));
 }
 
 // The names in data-t-shown (a JSON list written by injectShownNames)
@@ -777,7 +778,7 @@ class EngineServer {
                         if (single) delete checked.body.id;
                         for (const list of cleared.keys()) schemaScanner.setPath(checked.body, list, null);
                         const merged = this.deepMerge(structuredClone(existing), checked.body); // a clone: `existing` is compared with the result
-                        secret.refillLists(existing, merged);
+                        if (!secret.refillLists(existing, merged)) return await refuse(400, 'passwordList');
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
                         for (const n of listed) {
                             if (schemaScanner.getPath(checked.body, n) !== undefined || (checked.removed || []).includes(n)) continue;
@@ -1142,7 +1143,7 @@ class EngineServer {
         const beforeSerialize = (document) => {
             if (!this.manageProjects) hasProtectedForm = this.injectProtectionFields(document);
             if (finish) finish(document);
-            this.injectShownNames(document, passwordsOf);
+            this.injectShownNames(document, passwordsOf, protectedPage);
             this.addState(document, state);
         };
         // The forms of the project: null when they could not be read (or on the Studio server)
@@ -1164,6 +1165,7 @@ class EngineServer {
             const entities = form ? [entity] : el.isConnected ? [] : Array.from(schema.nameForms.keys());
             return entities.some(e => passwordsOf(e).kindOf(name) === 'secret');
         };
+        const withheld = (el, data, config) => this.copiesWithheld(el, data, config.scopeValue, passwordsOf);
         const { timeZone } = settings.effective(this.currentProjectPath);
         const renderer = await this.getRenderer();
         const rendered = await renderer.processHTML(html, data, async (...include) => {
@@ -1189,7 +1191,7 @@ class EngineServer {
                 failedEntities,
                 logger: this.logger
             });
-        }), this.logger, { beforeSerialize, sources, notFromUrl });
+        }), this.logger, { beforeSerialize, sources, notFromUrl, withheld });
         return { html: rendered, hasProtectedForm };
     }
 
@@ -1384,11 +1386,48 @@ class EngineServer {
         return owner !== null ? el.ownerDocument.getElementById(owner) : el.closest('form');
     }
 
+    // Whether a control of an update form copies a password that the page does not get into another field: value="{user.password}".
+    // The records say what was taken out of them (WITHHELD), so a "{ }" is followed in the data of the page, never judged by its name.
+    // scopeValue: the record of the data-t-scope around the control; passwordsOf: see injectShownNames
+    copiesWithheld(el, data, scopeValue, passwordsOf) {
+        const control = el.tagName === 'OPTION' ? el.closest('select') : el;
+        const name = control && control.getAttribute('name');
+        if (!name || !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'OPTION'].includes(el.tagName)) return false;
+        const asText = el.tagName === 'TEXTAREA' || (el.tagName === 'OPTION' && !el.hasAttribute('value'));
+        const text = asText ? el.textContent : el.getAttribute('value') || '';
+        if (!text.includes('{')) return false;
+        const form = this.formOf(control);
+        const entity = form && schemaScanner.formKind(form) === 'PUT' && schemaScanner.entityFromHref(form.getAttribute('action'));
+        const passwords = entity && passwordsOf(entity);
+        if (!passwords || passwords.kindOf(name) === 'secret') return false;
+        // A password field, a group or a list that holds one ({user | json}), or the whole record (no field). A text is never a group,
+        // even where the forms have a password field inside it.
+        const isWithheld = (record, field) => {
+            if (!record || !record[ssrData.WITHHELD]) return false;
+            const kind = field ? record[ssrData.WITHHELD].kindOf(field) : 'secret';
+            if (kind !== 'parent') return kind === 'secret';
+            const value = Bracify.getNestedValue(record, field, false, true);
+            return value !== null && typeof value === 'object';
+        };
+        return Array.from(text.matchAll(/\{\s*([^{}|]+?)\s*(?:\|[^{}]*)?\}/g)).some(([, path]) => {
+            // {password} in a data-t-scope, unless the path finds a value of the page that is not in the record of the scope
+            const found = Bracify.getNestedValue(data, path);
+            if ((found === undefined || found === Bracify.getNestedValue(scopeValue, path)) && isWithheld(scopeValue, path)) return true;
+            const segs = path.split('.');
+            return segs.some((_, i) => {
+                const at = Bracify.getNestedValue(data, segs.slice(0, i + 1).join('.'));
+                const field = segs.slice(i + 1).join('.');
+                // A field of a list is that of its only record; without a field, all the records are meant
+                return Array.isArray(at) && (at.length === 1 || !field) ? at.some(record => isWithheld(record, field)) : isWithheld(at, field);
+            });
+        });
+    }
+
     // Password fields of update forms (docs/ja/data-api.md "パスワードの項目"): a field without a value is no longer `required` (the
     // stored value stays), and data-t-shown lists the fields that got a value, because only those can be emptied. A name on
     // several controls is listed when all of them have a value. passwordsOf(entity): the names of its password fields (secretNames),
-    // null when they are not known.
-    injectShownNames(document, passwordsOf) {
+    // null when they are not known. getsPasswords: whether the page may show their values.
+    injectShownNames(document, passwordsOf, getsPasswords) {
         if (this.manageProjects) return;
         const controls = new Map(); // form -> its controls
         for (const el of Array.from(document.querySelectorAll('input[name], select[name], textarea[name]'))) {
@@ -1417,6 +1456,12 @@ class EngineServer {
                 const key = normalName(name);
                 const chosen = String(el.getAttribute('type') || '').toLowerCase() === 'radio';
                 shown.set(key, !shown.has(key) ? filled : chosen ? shown.get(key) || filled : shown.get(key) && filled);
+            }
+            // Going back in the browser puts what was typed back into the inputs, but never a password: a row that was moved would then
+            // stand with the password of another one
+            if (getsPasswords && shown.size) {
+                const typed = own.filter(c => c.hasAttribute('autocomplete') && String(c.getAttribute('type') || '').toLowerCase() !== 'password');
+                for (const el of [form, ...typed]) el.setAttribute('autocomplete', 'off');
             }
             const names = Array.from(shown.keys()).filter(n => shown.get(n));
             if (!names.length) continue;

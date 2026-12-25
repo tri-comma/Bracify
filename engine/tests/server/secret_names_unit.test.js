@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 
 // The names of the fields a page does not get. Spec: docs/ja/data-api.md ("パスワードの項目").
 const require = createRequire(import.meta.url);
-const { secretNames, normalName, isEveryField, holeMatcher } = require('../../server/secret-names.cjs');
+const { secretNames, normalName } = require('../../server/secret-names.cjs');
+const { isEveryField, holeMatcher } = require('../../server/name-patterns.cjs');
 
 test('strip takes out the fields of the inputs, and nothing else', () => {
     const cases = [

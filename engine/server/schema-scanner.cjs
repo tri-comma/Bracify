@@ -3,7 +3,7 @@ const path = require('path');
 const { JSDOM } = require('jsdom');
 const { isRecordMeta } = require('../lib/engine.cjs');
 const { isMissing } = require('./public-path.cjs');
-const { isEveryField, holeMatcher } = require('./secret-names.cjs');
+const { isEveryField, holeMatcher } = require('./name-patterns.cjs');
 const { logText } = require('./log-text.cjs');
 
 // Studio Data Manager: collect entities / schema info from a project's HTML (Issue #9)
@@ -167,6 +167,8 @@ const scan = (projectPath, opts = {}) => {
                     checkboxes.add(name);
                 }
                 addField(ent, fieldFromControl(el));
+                // So is a select with several values
+                if (el.tagName === 'SELECT' && el.hasAttribute('multiple') && ent.fields.has(name)) ent.fields.get(name).group = true;
             });
         });
 
