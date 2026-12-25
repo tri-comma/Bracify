@@ -914,14 +914,27 @@ class EngineServer {
             return out;
         };
 
+        const fail = (code) => Object.assign(new UserError(messages.refusal('en', code)), { code });
+        // For one send: whether `part` may be written into the container (a list takes numbers only: a name would be lost when it is
+        // saved, and `length` would change the list). Throws numberTooLarge when all lists together would grow too much.
+        this.listGuard = () => {
+            let growth = 0;
+            return (container, part) => {
+                if (!Array.isArray(container)) return true;
+                if (!schemaScanner.isIndex(part)) return false;
+                growth += Math.max(0, Number(part) + 1 - container.length);
+                if (growth > MAX_LIST_GROWTH) throw fail('numberTooLarge');
+                return true;
+            };
+        };
+
         // Helper to unflatten dot-notation keys from form-urlencoded body
         // Keys with a __proto__/constructor/prototype segment are dropped (prototype pollution, #32)
         // Throws a UserError with the code numberTooLarge or tooDeep (keys of messages.refusal) before anything large is made
         this.unflatten = (data) => {
-            const fail = (code) => Object.assign(new UserError(messages.refusal('en', code)), { code });
             if (isTooDeep(data)) throw fail('tooDeep');
             const result = {};
-            let growth = 0;
+            const fits = this.listGuard();
             const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
             // The created / updated times are never taken from what is sent, at any depth (#122)
             for (const [key, value] of Object.entries(Bracify.stripRecordMeta(data))) {
@@ -932,12 +945,7 @@ class EngineServer {
                 let current = result;
                 for (let i = 0; i < parts.length; i++) {
                     const part = parts[i];
-                    if (Array.isArray(current)) {
-                        // A list takes numbers only: a name would be lost when it is saved, and `length` would change the list
-                        if (!schemaScanner.isIndex(part)) break;
-                        growth += Math.max(0, Number(part) + 1 - current.length);
-                        if (growth > MAX_LIST_GROWTH) throw fail('numberTooLarge');
-                    }
+                    if (!fits(current, part)) break;
                     if (i === parts.length - 1) {
                         current[part] = value;
                     } else {

@@ -194,15 +194,27 @@ test('Studio: the Data screen refuses the same names and saves nothing', async (
             const port = await studio.start();
             await studio.setCurrentProjectPath(studioDir);
             await registerProject(studio, { id: 'u', name: 'U', path: dir, port: '0', status: 'stopped' });
-            const create = async (fields) => new URL((await fetch(`http://localhost:${port}/_sys/studio/records?project=u&entity=open`, {
+            const send = async (action, fields) => new URL((await fetch(`http://localhost:${port}/_sys/studio/records${action}project=u&entity=open`, {
                 method: 'POST', redirect: 'manual', headers: { Connection: 'close', 'Content-Type': 'application/x-www-form-urlencoded', Referer: `http://localhost:${port}/data/entity.html?project=u&entity=open` }, body: new URLSearchParams(fields).toString()
             })).headers.get('location') || '/', 'http://x').searchParams.get('error');
+            const create = (fields) => send('?', fields);
             assert.strictEqual(await create({ name: 'a', 'm.1000000': '1' }), TOO_LARGE);
             assert.strictEqual(await create({ name: 'a', [nameOf(101)]: '1' }), TOO_DEEP);
             const count = async () => { const dbm = await db.openProject(dir); try { return (await dbm.find('open', {})).length; } finally { await dbm.close(); } };
             assert.strictEqual(await count(), 0);
             assert.strictEqual(await create({ name: 'a' }), null);
             assert.strictEqual(await count(), 1);
+
+            // An update of a stored list, with a name before the numbers
+            const saved = async (record) => { const dbm = await db.openProject(dir); try { if (record) await dbm.save('open', 'k', record); return (await dbm.find('open', { id: 'k' }))[0].m; } finally { await dbm.close(); } };
+            await saved({ id: 'k', name: 'b', m: ['x', 'y'] });
+            const update = (fields) => send('/update?id=k&', fields);
+            assert.strictEqual(await update({ name: 'b', 'm.length': '0' }), null);
+            assert.deepStrictEqual(await saved(), ['x', 'y']);
+            assert.strictEqual(await update({ name: 'c', 'm.x': '1', 'm.3000000': 'z' }), TOO_LARGE);
+            assert.deepStrictEqual(await saved(), ['x', 'y']);
+            assert.strictEqual(await update({ name: 'b', 'm.x': '1', 'm.2': 'z' }), null);
+            assert.deepStrictEqual(await saved(), ['x', 'y', 'z']);
         } finally {
             await studio.stop();
             fs.rmSync(studioDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
