@@ -25,14 +25,14 @@
         <p data-t-if="restore.damaged" class="message-error">Damaged: this backup cannot be restored, because its file is broken or its content is not right.</p>
         <p data-t-if="restore.isSame" class="message-ok">The data is the same as in this backup, so there is nothing to restore.</p>
 
-        <form data-t-if="restore.canRestore" method="POST" action="/_sys/studio/backups/restore?project={?project}">
+        <form data-t-if="restore.canRestore" method="POST" action="/_sys/studio/backups/restore?project={?project}" class="stack">
             <input type="hidden" name="backup" value="{restore.name}">
             <input type="hidden" name="expect" value="{restore.expect}">
             <div class="card">
                 <p>Choose the kinds of data to put back. They become what they were when the backup was made: <strong>what was added or changed since then is lost.</strong></p>
                 <table class="data-table">
                     <thead>
-                        <tr><th>Data</th><th>Records now</th><th>After</th><th></th></tr>
+                        <tr><th>Data</th><th>Records now</th><th>After</th></tr>
                     </thead>
                     <tbody>
                         <tr data-t-list="restore.rows">
@@ -42,15 +42,13 @@
                                     <input data-t-if="restore.rows.isUnchecked" type="checkbox" name="entity" value="{restore.rows.entity}">
                                     <span>{restore.rows.entity}</span>
                                 </label>
-                            </td>
-                            <td><span data-t-if="!restore.rows.isExternal">{restore.rows.now}</span></td>
-                            <td><span data-t-if="!restore.rows.isExternal">{restore.rows.after}</span></td>
-                            <td>
                                 <span data-t-if="restore.rows.isExternal" class="hint">In an external database now: not restored</span>
                                 <span data-t-if="restore.rows.isSame" class="hint">The same</span>
                                 <span data-t-if="restore.rows.onlyNow" class="hint">Not in the backup. </span>
                                 <span data-t-if="restore.rows.lost" class="message-warning">{restore.rows.lost} records added since then will be removed</span>
                             </td>
+                            <td><span data-t-if="!restore.rows.isExternal">{restore.rows.now}</span></td>
+                            <td><span data-t-if="!restore.rows.isExternal">{restore.rows.after}</span></td>
                         </tr>
                     </tbody>
                 </table>

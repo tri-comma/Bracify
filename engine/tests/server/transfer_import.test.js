@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
@@ -91,7 +90,9 @@ test('data that holds one record: the exported JSON has no id and goes back as i
     assert.match((await (await p.check('site', 'name\nX\nY')).screen()).errors[0], /one record/);
 });
 
-test('Shift_JIS, a name without an extension, and files that cannot be read', async () => {
+test('Shift_JIS, a name without an extension, and files that cannot be read', async (t) => {
+    const made = [];
+    swap(t, fs.promises, 'mkdtemp', async function (real, ...args) { const d = await real.apply(this, args); made.push(d); return d; });
     const p = await s.project(PAGE);
     const sjis = Buffer.concat([Buffer.from('title\n'), Buffer.from([0x96, 0xbc, 0x91, 0x4f])]);
     const c = await p.check('items', sjis);
@@ -107,7 +108,8 @@ test('Shift_JIS, a name without an extension, and files that cannot be read', as
         assert.match(bad.error, message);
         assert.strictEqual(bad.mark, null);
     }
-    assert.deepStrictEqual(fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('bracify-import-')).filter(n => Date.now() - fs.statSync(path.join(os.tmpdir(), n)).mtimeMs < 1000), [], 'nothing stays in the temporary folder');
+    assert.ok(made.length >= 5);
+    assert.deepStrictEqual(made.filter(d => fs.existsSync(d)), [], 'nothing stays in the temporary folder');
 });
 
 test('the data changes after the check: nothing is imported, and the numbers are shown again', async (t) => {

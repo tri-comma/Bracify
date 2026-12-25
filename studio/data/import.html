@@ -85,6 +85,7 @@
                     </tbody>
                 </table>
                 <p data-t-if="check.hasRemoved" class="message-error">These records are not in the file and are removed: {check.removedIds}</p>
+                <p data-t-if="check.hasSkipped !check.allSkipped" class="hint">The skipped records stay as they are. To change them, choose "Update records with the same id" below and press "Update the preview".</p>
                 <p data-t-if="check.allSkipped" class="message-warning">Every record of the file is in the data already, so there is nothing to add. To change the records that are there, choose "Update records with the same id" below and press "Update the preview".</p>
                 <p data-t-if="check.nothing" class="message-warning">The data is the same as the file already, so there is nothing to import.</p>
 
@@ -184,7 +185,9 @@
                         </tbody>
                     </table>
                 </div>
-                <button type="submit" class="btn-secondary">Update the preview</button>
+                <div class="actions">
+                    <button type="submit" class="btn-secondary">Update the preview</button>
+                </div>
             </form>
         </div>
     </div>
