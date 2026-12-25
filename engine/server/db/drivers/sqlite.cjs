@@ -76,6 +76,14 @@ class SQLiteAdapter extends BaseAdapter {
         this.projectPath = options.projectPath;
     }
 
+    // Only opens the file, for reading (options.storage: a backup, #131): nothing is made in it
+    async open() {
+        await new Promise((resolve, reject) => {
+            const opened = new this.sqlite3.Database(this.options.storage, this.sqlite3.OPEN_READONLY, (err) => (err ? reject(err) : resolve()));
+            this.db = opened;
+        }).catch(e => { this.db = null; throw e; });
+    }
+
     async init() {
         if (this.db) await this.close();
         if (!this.sqlite3) throw new Error('sqlite3 driver not provided to SQLiteAdapter');
@@ -110,16 +118,21 @@ class SQLiteAdapter extends BaseAdapter {
             value TEXT
         )`);
 
-        // Migrate from legacy kv_store if exists
-        const legacy = await get("SELECT name FROM sqlite_master WHERE type='table' AND name='kv_store'");
-        if (legacy) {
-            await run(`INSERT OR IGNORE INTO data_records (entity, id, value)
-                    SELECT name, '__default__', data FROM kv_store`);
-        }
-
         // Another process (Studio and the project's server each have a connection) holding the write lock makes a statement wait
         // instead of failing with SQLITE_BUSY
         this.db.configure('busyTimeout', 5000);
+
+        // Migrate from legacy kv_store if exists: once, or a record that was replaced or restored away (#131) would come back
+        const migrated = () => get("SELECT 1 AS x FROM config WHERE name = 'kv_store_migrated'");
+        const legacy = await get("SELECT name FROM sqlite_master WHERE type='table' AND name='kv_store'");
+        if (legacy && !(await migrated())) {
+            await this._tx(async () => {
+                if (await migrated()) return;
+                await run(`INSERT OR IGNORE INTO data_records (entity, id, value)
+                    SELECT name, '__default__', data FROM kv_store`);
+                await run("INSERT INTO config (name, value) VALUES ('kv_store_migrated', 'true')");
+            });
+        }
 
         // DbManager syncs the data files itself once its routes are loaded (a routed entity never imports its file)
         if (this.options.syncSeedsOnInit !== false) await this._syncAllSeeds();
@@ -167,17 +180,22 @@ class SQLiteAdapter extends BaseAdapter {
     // fn inside BEGIN IMMEDIATE ... COMMIT (rolled back when it throws). The lock is SQLite's, so it holds across processes.
     // One connection cannot nest transactions, so the ones of this adapter are queued.
     _tx(fn) {
-        const run = async () => {
-            await this._run('BEGIN IMMEDIATE');
-            try {
-                const result = await fn();
-                await this._run('COMMIT');
-                return result;
-            } catch (e) {
-                await this._run('ROLLBACK').catch(() => { });
-                throw e;
-            }
-        };
+        return this._queue(() => this._transaction('BEGIN IMMEDIATE', fn));
+    }
+
+    async _transaction(begin, fn) {
+        await this._run(begin);
+        try {
+            const result = await fn();
+            await this._run('COMMIT');
+            return result;
+        } catch (e) {
+            await this._run('ROLLBACK').catch(() => { });
+            throw e;
+        }
+    }
+
+    _queue(run) {
         const job = (this.txChain || Promise.resolve()).then(run, run);
         this.txChain = job.catch(() => { });
         return job;
@@ -517,6 +535,124 @@ class SQLiteAdapter extends BaseAdapter {
 
     async studioRemove(entity, filters = {}, options = {}) {
         return this._studioWrite(entity, async () => (await this._delete(entity, filters)) > 0, options);
+    }
+
+    // --- Import, backup and restore (#131, docs/ja/data-transfer.md) ---
+
+    // The fingerprint of an entity's records ({ id, value }), read one by one: a large entity does not fit into one text
+    _rowsHash(rows) {
+        const hash = crypto.createHash('sha256');
+        const sorted = rows.map(r => [String(r.id), String(r.value)]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+        for (const [id, value] of sorted) hash.update(`${id.length}:${value.length}:`).update(id).update(value);
+        return hash.digest('hex');
+    }
+
+    // An import. puts: [{ id, json }] in the order of the file; replace: they become all of the entity's records. expect: the
+    // _rowsHash the plan was made from. { stale: true } when the data is another one now (nothing is changed).
+    // The data is committed first, and the file is written in a transaction of its own: whenever it stops, the data is either the
+    // old or the new one, and the file never brings the old one back (state.changed). { written, unwritable, raced, error } as _studioWrite.
+    async importRecords(entity, { puts, replace }, { expect, toFile = true } = {}) {
+        await this.syncSeed(entity);
+        const first = await this._tx(async () => {
+            if (this._rowsHash(await this._rows(entity)) !== expect) return null;
+            const file = this.seedsEnabled(entity) ? this._readFile(entity) : null;
+            const state = await this._state(entity);
+            const inStep = !!(file && file.data !== undefined && state && !state.changed && state.hash === file.hash);
+            if (replace) await this._run("DELETE FROM data_records WHERE entity = ?", [entity]);
+            for (let i = 0; i < puts.length; i += 5000) {
+                await this._run(`INSERT INTO data_records (entity, id, value) SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?) WHERE true
+                    ON CONFLICT (entity, id) DO UPDATE SET value = excluded.value`, [entity, JSON.stringify(puts.slice(i, i + 5000).map(p => [p.id, p.json]))]);
+            }
+            await this._markChanged(entity);
+            return { inStep, hash: file && file.hash, rows: this._rowsHash(await this._rows(entity)) };
+        });
+        if (this.seedSeen) this.seedSeen.delete(entity);
+        if (!first) return { stale: true };
+        if (!first.inStep || !toFile) return { written: false };
+        try {
+            return await this._tx(async () => {
+                const state = await this._state(entity), file = this._readFile(entity), rows = await this._rows(entity);
+                if (!state || !state.changed || state.hash !== first.hash || !file || file.hash !== first.hash || this._rowsHash(rows) !== first.rows) return { written: false, raced: true };
+                const out = this._fileContent(file, rows, true);
+                if (out.unwritable) return { written: false, unwritable: out.unwritable };
+                const put = await this._putFile(entity, out.content, file.hash);
+                if (!put.ok) return { written: false, raced: !!put.raced, error: put.error };
+                await this._setState(entity, { hash: this._hash(out.content), changed: false });
+                return { written: true };
+            });
+        } catch (e) {
+            return { written: false, error: e }; // the import itself is done
+        } finally {
+            if (this.seedSeen) this.seedSeen.delete(entity);
+        }
+    }
+
+    // Every entity of data_records with its fingerprint and number of records, in the order of the names. filter(entity) chooses.
+    async fingerprints(filter) {
+        const names = (await this._all("SELECT DISTINCT entity FROM data_records")).map(r => r.entity).filter(filter).sort();
+        const out = [];
+        for (const entity of names) {
+            const rows = await this._rows(entity);
+            out.push({ entity, count: rows.length, hash: this._rowsHash(rows) });
+        }
+        return out;
+    }
+
+    // Copies the records of the entities filter() chooses into `file`, which is there and empty, with what `info` says about it.
+    // Read in one transaction, so the copy is consistent while others write. Resolves the number of records.
+    async copyTo(file, info, filter) {
+        return this._queue(async () => {
+            await this._run('ATTACH ? AS bk', [file]);
+            try {
+                return await this._transaction('BEGIN', async () => {
+                    await this._run('CREATE TABLE bk.data_records (entity TEXT, id TEXT, value TEXT, PRIMARY KEY (entity, id))');
+                    await this._run('CREATE TABLE bk.backup_info (key TEXT PRIMARY KEY, value TEXT)');
+                    for (const [key, value] of Object.entries(info)) await this._run('INSERT INTO bk.backup_info (key, value) VALUES (?, ?)', [key, value]);
+                    const names = (await this._all("SELECT DISTINCT entity FROM main.data_records")).map(r => r.entity).filter(filter);
+                    return this._change('INSERT INTO bk.data_records SELECT entity, id, value FROM main.data_records WHERE entity IN (SELECT value FROM json_each(?)) ORDER BY rowid', [JSON.stringify(names)]);
+                });
+            } finally {
+                await this._run('DETACH bk').catch(() => { });
+            }
+        });
+    }
+
+    // Puts the records of `entities` back from a backup, all or nothing. check(adapter, 'bk') throws when the backup is not sound;
+    // current(): whether the data is still the one that was shown. false: nothing was changed, because it is not.
+    async restoreFrom(file, entities, { check, current }) {
+        return this._queue(async () => {
+            await this._run('PRAGMA trusted_schema = OFF');
+            await this._run('ATTACH ? AS bk', [file]); // not possible inside a transaction
+            try {
+                return await this._transaction('BEGIN IMMEDIATE', async () => {
+                    if (!(await current())) return false;
+                    await check(this, 'bk');
+                    for (const entity of entities) {
+                        await this._run("DELETE FROM main.data_records WHERE entity = ?", [entity]);
+                        const put = await this._change("INSERT INTO main.data_records (entity, id, value) SELECT entity, id, value FROM bk.data_records WHERE entity = ? ORDER BY rowid", [entity]);
+                        const { n } = await this._get("SELECT COUNT(*) AS n FROM bk.data_records WHERE entity = ?", [entity]);
+                        if (put !== n) throw new Error('restore: not every record was written');
+                        await this._stateAfterRestore(entity);
+                    }
+                    return true;
+                });
+            } finally {
+                await this._run('DETACH bk').catch(() => { });
+                if (this.seedSeen) for (const entity of entities) this.seedSeen.delete(entity);
+            }
+        });
+    }
+
+    // The data file is not written by a restore. One that says something else must not replace what was restored: the data counts as
+    // having changes that are not in it.
+    async _stateAfterRestore(entity) {
+        const file = this.seedsEnabled(entity) ? this._readFile(entity) : null;
+        if (!file) return this._markChanged(entity);
+        if (file.data === undefined) {
+            const state = await this._state(entity);
+            return this._setState(entity, { hash: state ? state.hash : null, changed: true });
+        }
+        await this._setState(entity, { hash: file.hash, changed: !(await this._sameAsFile(entity, file.data)) });
     }
 
     async _syncAllSeeds() {

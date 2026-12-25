@@ -21,6 +21,7 @@
         <span class="section-label">Data Manager</span>
         <h1>{project.name}</h1>
         <p style="color: var(--text-muted);">Entities discovered from the project's HTML and data.</p>
+        <p><a href="/data/backups.html?project={?project}" class="btn-secondary">Backups</a></p>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
         <p data-t-if="_sys.query.scaffolded" style="color: #22c55e;">Scaffold created for {?scaffolded}.</p>

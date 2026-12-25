@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backups | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
+    <link data-t-source="backups" href="_sys/studio/backups.json?project={?project}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="../bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content" class="stack">
+        <a href="/data/index.html?project={?project}" class="back">&larr; Back to Entities</a>
+
+        <span class="section-label">Backups</span>
+        <h1>{project.name}</h1>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+        <p data-t-if="_sys.query.done=created !_sys.query.error" class="message-ok">The backup was made.</p>
+        <p data-t-if="_sys.query.done=restored !_sys.query.error" class="message-ok">The data was restored. How it was before is in the list as "Before a restore".</p>
+        <p data-t-if="_sys.query.done=deleted !_sys.query.error" class="message-ok">The backup was deleted.</p>
+
+        <div class="card">
+            <p>A backup keeps all records of this project as they are now, to put them back later.</p>
+            <p class="hint">Uploaded files, pages, settings and external databases are not in it. Before an import, a restore and "Use the file", a backup is made automatically; the 20 newest of those and those of the last 30 days are kept.</p>
+            <form method="POST" action="/_sys/studio/backups?project={?project}">
+                <button type="submit" class="btn-primary">Create a backup</button>
+            </form>
+        </div>
+
+        <div class="card" data-t-if="!backups">
+            <p class="message-error">The list of backups could not be read. Check that <code>_sys/backups</code> in the project is a folder that you may open.</p>
+        </div>
+
+        <div class="card" data-t-if="backups">
+            <p data-t-if="backups.isEmpty" class="hint">There are no backups yet.</p>
+            <p data-t-if="!backups.isEmpty" class="hint">{backups.count} backup(s), {backups.totalText} in all. They hold passwords and personal data as they are: remove the folder <code>_sys/backups</code> before you give the project to somebody.</p>
+        </div>
+
+        <div class="card" data-t-if="backups !backups.isEmpty">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Made</th><th>Size</th><th></th></tr>
+                </thead>
+                <tbody>
+                    <tr data-t-list="backups.items">
+                        <td>
+                            {backups.items.createdText}<br>
+                            <span class="hint">{backups.items.label}<span data-t-if="backups.items.about">: {backups.items.about}</span></span>
+                            <span data-t-if="backups.items.damaged" class="message-error">Damaged</span>
+                        </td>
+                        <td>{backups.items.sizeText}</td>
+                        <td>
+                            <div class="actions">
+                                <a data-t-if="!backups.items.damaged" href="/data/restore.html?project={?project}&backup={backups.items.name}" class="btn-secondary">Restore...</a>
+                                <form method="POST" action="/_sys/studio/backups/delete?project={?project}">
+                                    <input type="hidden" name="backup" value="{backups.items.name}">
+                                    <button type="submit" class="btn-secondary">Delete</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</body>
+
+</html>

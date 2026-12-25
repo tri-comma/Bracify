@@ -242,8 +242,8 @@ test('#107 Studio Data: a file value is shown as a link with the file name, no f
             assert.ok(!html.includes('[object Object]'), 'the raw object is never printed');
             assert.strictEqual(Array.from(doc.querySelectorAll('a')).filter(a => (a.getAttribute('href') || '').includes('/_sys/studio/files/')).length, 1, 'the record without a file has no link');
         });
-        await t.test('no form of the Studio page has a file input (files cannot be sent from the Data screen)', () => {
-            assert.strictEqual(doc.querySelectorAll('input[type="file"]').length, 0);
+        await t.test('no form of a record has a file input (files cannot be sent from the Data screen); the only one is that of the import (#131)', () => {
+            assert.deepStrictEqual(Array.from(doc.querySelectorAll('input[type="file"]'), i => i.closest('form').getAttribute('action')), ['/_sys/studio/transfer/import?project=u&entity=docs']);
         });
         await t.test('submitting the edit form as a browser does keeps the stored file', async () => {
             const form = Array.from(doc.querySelectorAll('form')).find(f => /\/_sys\/studio\/records\/update\?project=u&entity=docs&id=r1/.test(f.getAttribute('action') || ''));

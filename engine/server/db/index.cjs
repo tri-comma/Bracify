@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const SQLiteAdapter = require('./drivers/sqlite.cjs');
 const { searchOf, hasSearchKey } = require('../../lib/engine.cjs');
+const { isValidEntityName } = require('../schema-scanner.cjs');
 
 let sqlite3Driver = null;
 
@@ -267,6 +268,37 @@ class DbManager {
         return { written: false };
     }
 
+    // --- Import, backup and restore (#131): the records in the built-in database only ---
+    isBuiltIn(entity) {
+        return !this.routeFor(entity);
+    }
+
+    // [{ id, value }] in the order of the data, with the fingerprint that importRecords expects
+    async rawRecords(entity) {
+        await this.projectDB.syncSeed(entity);
+        const rows = await this.projectDB._rows(entity);
+        return { rows, hash: this.projectDB._rowsHash(rows) };
+    }
+
+    async importRecords(entity, records, options) {
+        if (!this.isBuiltIn(entity)) throw new Error('Not in the built-in database');
+        return this.projectDB.importRecords(entity, records, options);
+    }
+
+    // The entities a backup holds: read by some screen, and not routed to another database
+    async fingerprints() {
+        return this.projectDB.fingerprints((entity) => isValidEntityName(entity) && this.isBuiltIn(entity));
+    }
+
+    async copyTo(file, info) {
+        return this.projectDB.copyTo(file, info, (entity) => isValidEntityName(entity) && this.isBuiltIn(entity));
+    }
+
+    async restoreFrom(file, entities, options) {
+        if (!entities.every(e => this.isBuiltIn(e))) throw new Error('Not in the built-in database');
+        return this.projectDB.restoreFrom(file, entities, options);
+    }
+
     async get(name) {
         const adapter = await this.getAdapterForEntity(name);
         return adapter.get(name);
@@ -291,6 +323,9 @@ const openProject = async (projectPath, options = {}) => {
     return manager;
 };
 
+// An adapter for reading one database file, a backup (#131): open() it, then close() it
+const reader = (file) => new SQLiteAdapter({ sqlite3: sqlite3Driver, storage: file, seeds: false });
+
 const init = (projectPath, options) => current.init(projectPath, options);
 const close = () => current.close();
 const list = () => current.list();
@@ -308,4 +343,4 @@ const put = (name, data) => current.put(name, data);
 const transaction = (fn) => current.transaction(fn);
 const quickCheck = () => current.quickCheck();
 
-module.exports = { setDriver, hasDriver, init, close, list, dataVersion, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject, transaction, quickCheck };
+module.exports = { setDriver, hasDriver, init, close, list, dataVersion, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };

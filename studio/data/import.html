@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Import | Bracify Studio</title>
+    <link data-t-source="check" href="_sys/studio/import.json?project={?project}&entity={?entity}&import={?import}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="../bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content" class="stack">
+        <a href="/data/entity.html?project={?project}&entity={?entity}" class="back">&larr; Back to {?entity}</a>
+
+        <span class="section-label">Import</span>
+        <h1>{?entity}</h1>
+
+        <div class="card" data-t-if="!check">
+            <p class="message-error">The file could not be checked. Go back and choose it again.</p>
+        </div>
+
+        <div class="card" data-t-if="check.isEnded">
+            <p class="message-warning">This check of a file has ended: it was not used for 30 minutes, Studio was closed, or another file was chosen. Nothing was changed.</p>
+            <p class="hint">Go back and choose the file again.</p>
+        </div>
+
+        <div class="card" data-t-if="check.isRunning">
+            <p>The import is running.</p>
+            <div class="actions"><a href="/data/import.html?project={?project}&entity={?entity}&import={?import}" class="btn-secondary">Show the result</a></div>
+        </div>
+
+        <div class="card" data-t-if="check.isDone">
+            <p class="message-ok">Imported: {check.result.text}.</p>
+            <p data-t-if="check.result.fileNotice" class="message-warning">{check.result.fileNotice}</p>
+            <p class="hint">The data as it was before is under Backups, as "Before an import".</p>
+            <div class="actions">
+                <a href="/data/entity.html?project={?project}&entity={?entity}" class="btn-primary">Show the records</a>
+                <a href="/data/backups.html?project={?project}" class="btn-secondary">Backups</a>
+            </div>
+        </div>
+
+        <p data-t-if="check.notice" class="message-error">{check.notice}</p>
+
+        <div class="card" data-t-if="check.problem">
+            <p class="hint">File: {check.fileName}</p>
+            <p class="message-error">{check.problem}</p>
+            <form method="POST" action="/_sys/studio/transfer/import/options?project={?project}&entity={?entity}&import={?import}">
+                <div class="form-group">
+                    <label for="encoding-problem">Text encoding</label>
+                    <select id="encoding-problem" name="encoding">
+                        <option data-t-list="check.encodings" data-t-if="check.encodings.isSelected" value="{check.encodings.value}" selected>{check.encodings.label}</option>
+                        <option data-t-list="check.encodings" data-t-if="check.encodings.isOther" value="{check.encodings.value}">{check.encodings.label}</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-secondary">Update the preview</button>
+            </form>
+            <form method="POST" action="/_sys/studio/transfer/import/cancel?project={?project}&entity={?entity}&import={?import}">
+                <button type="submit" class="btn-secondary">Cancel</button>
+            </form>
+        </div>
+
+        <div data-t-if="check.isWaiting !check.problem" class="stack">
+            <div class="card">
+                <span class="section-label">Result</span>
+                <p class="hint">File: {check.fileName} ({check.readAs}). Nothing is changed until you press "Import".</p>
+
+                <div data-t-if="check.hasErrors">
+                    <p class="message-error">{check.errorCount} problem(s) in the file. Nothing can be imported until they are gone: correct the file and choose it again, or change the settings below.</p>
+                    <ul>
+                        <li data-t-list="check.errors" class="wrap">{check.errors}</li>
+                    </ul>
+                    <p data-t-if="check.hasMoreErrors" class="hint">Only the first ones are shown.</p>
+                </div>
+
+                <table class="data-table" data-t-if="check.hasCounts">
+                    <tbody>
+                        <tr><th>Added</th><td>{check.counts.added}</td></tr>
+                        <tr><th>Changed</th><td>{check.counts.updated}</td></tr>
+                        <tr><th>Not changed</th><td>{check.counts.unchanged}</td></tr>
+                        <tr data-t-if="check.hasSkipped"><th>Skipped (the id is in the data already)</th><td>{check.counts.skipped}</td></tr>
+                        <tr data-t-if="check.hasRemoved"><th class="message-error">Removed</th><td class="message-error">{check.counts.removed}</td></tr>
+                    </tbody>
+                </table>
+                <p data-t-if="check.hasRemoved" class="message-error">These records are not in the file and are removed: {check.removedIds}</p>
+                <p data-t-if="check.allSkipped" class="message-warning">Every record of the file is in the data already, so there is nothing to add. To change the records that are there, choose "Update records with the same id" below and press "Update the preview".</p>
+                <p data-t-if="check.nothing" class="message-warning">The data is the same as the file already, so there is nothing to import.</p>
+
+                <div data-t-if="check.hasWarnings">
+                    <p class="message-warning">Check these first:</p>
+                    <ul>
+                        <li data-t-list="check.warnings" class="wrap">{check.warnings}</li>
+                    </ul>
+                </div>
+
+                <div class="actions">
+                    <form data-t-if="check.canImport" method="POST" action="/_sys/studio/transfer/import/run?project={?project}&entity={?entity}&import={?import}">
+                        <input type="hidden" name="expect" value="{check.expect}">
+                        <button type="submit" class="btn-primary">Import</button>
+                    </form>
+                    <form method="POST" action="/_sys/studio/transfer/import/cancel?project={?project}&entity={?entity}&import={?import}">
+                        <button type="submit" class="btn-secondary">Cancel</button>
+                    </form>
+                </div>
+                <p data-t-if="check.canImport" class="hint">A backup is made just before. Either everything is imported or nothing.</p>
+            </div>
+
+            <div class="card" data-t-if="check.hasChanges">
+                <span class="section-label">Examples of what changes</span>
+                <p data-t-if="check.usesDates" class="hint">Check that the day and the month of the dates did not change places. If they did, choose another "Date order" below.</p>
+                <table class="data-table">
+                    <thead>
+                        <tr><th>id</th><th>Field: before &rarr; after</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr data-t-list="check.changes">
+                            <td class="wrap">{check.changes.id}</td>
+                            <td class="wrap"><div data-t-list="check.changes.fields"><strong>{check.changes.fields.name}</strong>: {check.changes.fields.before} &rarr; {check.changes.fields.after}</div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card" data-t-if="check.hasAdded">
+                <span class="section-label">Examples of what is added</span>
+                <table class="data-table">
+                    <thead>
+                        <tr><th>id</th><th>Fields</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr data-t-list="check.added">
+                            <td class="wrap">{check.added.id}</td>
+                            <td class="wrap"><div data-t-list="check.added.fields"><strong>{check.added.fields.name}</strong>: {check.added.fields.value}</div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <form class="card" method="POST" action="/_sys/studio/transfer/import/options?project={?project}&entity={?entity}&import={?import}">
+                <span class="section-label">How to import</span>
+                <p data-t-if="check.isSingle" class="hint">This data holds one record, so the import updates it.</p>
+                <div class="form-group" data-t-if="!check.isSingle">
+                    <label for="mode">What to do with the records</label>
+                    <select id="mode" name="mode">
+                        <option data-t-list="check.modes" data-t-if="check.modes.isSelected" value="{check.modes.value}" selected>{check.modes.label}</option>
+                        <option data-t-list="check.modes" data-t-if="check.modes.isOther" value="{check.modes.value}">{check.modes.label}</option>
+                    </select>
+                    <p class="hint">"Replace all records" removes the records that are not in the file.</p>
+                </div>
+                <div class="form-group" data-t-if="check.usesDates">
+                    <label for="dates">Date order</label>
+                    <select id="dates" name="dates">
+                        <option data-t-list="check.dates" data-t-if="check.dates.isSelected" value="{check.dates.value}" selected>{check.dates.label}</option>
+                        <option data-t-list="check.dates" data-t-if="check.dates.isOther" value="{check.dates.value}">{check.dates.label}</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="encoding">Text encoding</label>
+                    <select id="encoding" name="encoding">
+                        <option data-t-list="check.encodings" data-t-if="check.encodings.isSelected" value="{check.encodings.value}" selected>{check.encodings.label}</option>
+                        <option data-t-list="check.encodings" data-t-if="check.encodings.isOther" value="{check.encodings.value}">{check.encodings.label}</option>
+                    </select>
+                </div>
+                <div data-t-if="check.isCsv">
+                    <input type="hidden" name="targets" value="{check.targetsKey}">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Column of the file</th><th>Goes to the field</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr data-t-list="check.columns">
+                                <td class="wrap">{check.columns.header}</td>
+                                <td>
+                                    <select data-t-if="check.columns.canChoose" name="{check.columns.field}" aria-label="{check.columns.header}">
+                                        <option data-t-list="check.columns.options" data-t-if="check.columns.options.isSelected" value="{check.columns.options.value}" selected>{check.columns.options.label}</option>
+                                        <option data-t-list="check.columns.options" data-t-if="check.columns.options.isOther" value="{check.columns.options.value}">{check.columns.options.label}</option>
+                                    </select>
+                                    <span data-t-if="check.columns.isLocked" class="hint">Not imported (a password or a file)</span>
+                                    <span data-t-if="check.columns.isInvalid" class="hint">This name cannot be used for a new field.</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button type="submit" class="btn-secondary">Update the preview</button>
+            </form>
+        </div>
+    </div>
+
+</body>
+
+</html>
