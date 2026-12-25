@@ -306,3 +306,25 @@ test('history: the home folder and a whole disk are not brought over; the ones o
         if (profile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = profile;
     }
 });
+
+test('a folder that does not answer is not taken for one that is gone: looked at again at the next start', async (t) => {
+    const b = box(), away = b.site('away'), sample = H.makeSite(path.join(b.base, 'test-project'));
+    await b.now([{ id: 'i', name: 'Now', path: b.site('now') }]);
+    await writeOld(b.studio, [{ id: 'i', name: 'Copy', path: away }, { id: 'test-project', name: 'T', path: './test-project' }, { id: 'a', name: 'A', path: b.site('a') }]);
+    const real = fs.promises.stat, held = [];
+    t.mock.method(fs.promises, 'stat', (p, ...rest) => p === away || p === sample ? new Promise((_, reject) => held.push(reject)) : real.call(fs.promises, p, ...rest));
+    const giveUp = async () => { for (const r of held.splice(0)) r(new Error('gone')); await new Promise(r => setTimeout(r, 20)); };
+    const names = async () => Object.values(await b.list()).map(r => r.name).sort();
+    assert.deepStrictEqual(await b.start(), { added: 1, late: false, failed: [] });
+    assert.deepStrictEqual(await names(), ['A', 'Now']);
+    assert.ok(b.logs.some(l => l.includes('did not answer') && l.includes('test-project') && / i(,|$)/.test(l)));
+    await giveUp();
+    // Taken out of the list meanwhile: only the ones left over are looked at
+    await db.remove('projects', { id: 'a' });
+    assert.strictEqual((await b.start()).added, 0);
+    await giveUp();
+    t.mock.restoreAll();
+    assert.deepStrictEqual(await b.start(), { added: 2, late: true, failed: [] });
+    assert.deepStrictEqual(await names(), ['Copy', 'Now', 'T']);
+    assert.strictEqual((await b.start()).added, 0);
+});

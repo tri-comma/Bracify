@@ -380,9 +380,10 @@ test('Electron: the window stops working during a publish, and while quitting is
         require('electron').dialog.showMessageBox = () => new Promise(r => { answer = r; });
         app.quit(); await sleep(200);
         await crash();
+        publishing = false; // it ends while the question is open
+        await crash(); await crash();
         answer({ response: 0 }); await sleep(100);
         say({ asked: await js('document.body.innerText') });
-        publishing = false;
         window.close();
     };`);
     assert.strictEqual(await exitOf(app, 40000), 0);

@@ -12,6 +12,8 @@ const folders = require('./studio-folders.cjs');
 // config `studio_import:<source>` = { state, at }: 'done' is never read again, 'failed' was reported to the user once and
 // is tried again silently. It is written in the same transaction as the projects of that source, so a source is brought
 // over completely or not at all. A single project that is damaged is left out, and `skipped` keeps its id.
+// 'partly': all but the projects of `pending` (ids) came over; whether those belong in the list depends on a folder that did
+// not answer. They are looked at again at every start.
 
 const KEY = 'studio_import:';
 const SIDES = ['-journal', '-wal', '-shm'];
@@ -75,11 +77,14 @@ async function addSource({ source, incoming, skipped, baseDir, studioDir, log })
         return { rec: { ...rec, path: folder }, path: folder, stat: folder ? await folders.statFolder(folder) : null };
     };
     const own = await folders.look(studioDir);
-    const items = [];
+    const items = [], pending = [];
     for (const raw of incoming) {
         const item = await locate(raw);
         const sample = Object.prototype.hasOwnProperty.call(SAMPLES, raw.id) && SAMPLES[raw.id] === raw.path;
-        if (sample && !hasTarget(raw) && !raw.exportDir && (!item.stat || folders.same(item, own))) continue;
+        if (sample && !hasTarget(raw) && !raw.exportDir && (!item.stat || folders.same(item, own))) {
+            if (item.stat === undefined) pending.push(raw.id);
+            continue;
+        }
         item.rec = { ...item.rec, status: 'stopped', pid: '' };
         items.push(item);
     }
@@ -116,6 +121,7 @@ async function addSource({ source, incoming, skipped, baseDir, studioDir, log })
                     await add(hidden && !visible ? { ...rec, removed: true, removed_at: hidden.rec.removed_at } : rec);
                 }
             } else if (ids.has(rec.id)) {
+                if (item.stat === undefined) { pending.push(rec.id); continue; }
                 if (!item.stat) { log(`"${str(rec.name)}" (${item.path}) was not brought over: the project has another folder now`); continue; }
                 const id = newId();
                 log(`"${str(rec.name)}" (${item.path}) was added with a new id: its id is used by another project`);
@@ -124,7 +130,8 @@ async function addSource({ source, incoming, skipped, baseDir, studioDir, log })
                 await add(rec);
             }
         }
-        await setState(adapter, source, 'done', skipped.length ? { skipped } : {});
+        if (pending.length) log(`${source}: the folder did not answer, looked at again at the next start: ${pending.join(', ')}`);
+        await setState(adapter, source, pending.length ? 'partly' : 'done', { ...(skipped.length ? { skipped } : {}), ...(pending.length ? { pending } : {}) });
         return added;
     });
 }
@@ -133,7 +140,7 @@ const setState = (adapter, source, state, more = {}) => adapter._run('INSERT OR 
 
 const readStates = async () => {
     const rows = await db.transaction((adapter) => adapter._all("SELECT name, value FROM config WHERE substr(name, 1, ?) = ?", [KEY.length, KEY]));
-    return new Map(rows.map(r => { try { return [r.name.slice(KEY.length), JSON.parse(r.value).state]; } catch (e) { return [r.name.slice(KEY.length), '']; } }));
+    return new Map(rows.map(r => { try { return [r.name.slice(KEY.length), JSON.parse(r.value) || {}]; } catch (e) { return [r.name.slice(KEY.length), {}]; } }));
 };
 
 const isStudioFolder = (folder) => {
@@ -163,16 +170,18 @@ async function importEarlierLists({ sqlite3, studioDir, dataDir, historyFile, ba
     let added = 0;
     const seen = new Set();
     const bring = async (source, read) => {
-        if (seen.has(source) || states.get(source) === 'done') return;
+        const { state, pending } = states.get(source) || {};
+        if (seen.has(source) || state === 'done') return;
         seen.add(source);
         let records, skipped;
         try { ({ records, skipped = [] } = await read()); } catch (e) {
             // Not a fault of that file
             if (e.code === 'ENOSPC' || e.code === 'EROFS') throw e;
             log(`could not read ${source}: ${e.message}`);
-            if (states.get(source) !== 'failed') failed.push(source);
+            if (state !== 'failed' && state !== 'partly') failed.push(source);
             return;
         }
+        if (state === 'partly') records = records.filter(r => pending.includes(r.id));
         if (skipped.length) log(`${source}: ${skipped.length} damaged project(s) left out, still in that file: ${skipped.join(', ')}`);
         const n = await addSource({ source, incoming: records, skipped, baseDir, studioDir, log });
         log(`${source}: ${n} added`);
@@ -189,7 +198,7 @@ async function importEarlierLists({ sqlite3, studioDir, dataDir, historyFile, ba
     await database(studioDir);
     for (const folder of readHistory(historyFile, log)) {
         const source = path.resolve(folder);
-        if (states.get(source) === 'done') continue;
+        if ((states.get(source) || {}).state === 'done') continue;
         // On a disk that is not connected, perhaps: looked at again at the next start
         const here = await folders.look(source);
         if (!here.stat) continue;

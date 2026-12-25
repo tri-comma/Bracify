@@ -191,7 +191,8 @@ label {
     margin-bottom: 0.5rem;
 }
 
-input {
+input,
+textarea {
     width: 100%;
     background: rgba(0, 0, 0, 0.2);
     border: 1px solid var(--card-border);
@@ -203,10 +204,20 @@ input {
     transition: all 0.3s;
 }
 
-input:focus {
+input:focus,
+textarea:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 15px var(--accent-glow);
+}
+
+textarea {
+    display: block;
+    min-width: 16rem;
+    min-height: 9rem;
+    font-family: inherit;
+    line-height: 1.5;
+    resize: vertical;
 }
 
 .btn-secondary {
@@ -290,6 +301,11 @@ button.btn-secondary {
 }
 
 /* Data Manager tables */
+.card:has(> .data-table) {
+    overflow-x: auto;
+    scrollbar-color: var(--text-muted) transparent;
+}
+
 .data-table {
     width: 100%;
     border-collapse: collapse;

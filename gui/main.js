@@ -120,8 +120,9 @@ function createWindow() {
         if (opening) return; // a question of the start is shown, or the server is being stopped
         const { publishing, exporting } = systemServer ? systemServer.busy() : {};
         if (!again) contents.reload();
-        // A publish or an export goes on without the window: only the screen starts over
-        else if (publishing || exporting) setTimeout(() => { if (!ending() && !opening && !window.isDestroyed()) window.loadURL(new URL('/', studioUrl).href).catch(() => { }); }, 1000);
+        // A publish or an export goes on without the window, and the question before quitting is answered first: only the
+        // screen starts over
+        else if (publishing || exporting || quitState === 'asking') setTimeout(() => { if (!ending() && !opening && !window.isDestroyed()) window.loadURL(new URL('/', studioUrl).href).catch(() => { }); }, 1000);
         else begin(() => restart(problem('The window stopped working twice')));
     });
     // Closing the window ends Studio on every system: a preview must not go on without a window that shows it

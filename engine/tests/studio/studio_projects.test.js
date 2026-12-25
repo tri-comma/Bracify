@@ -385,15 +385,23 @@ test('the screens get no server key and no export record; unknown ids say so', a
     for (const p of ['/project.html', '/project.html?id=nope', '/remove.html?project=nope']) assert.ok((await s.page(p)).includes('This project is not in the list.'), p);
 });
 
-// away: on another disk, else on the disk of the home folder
-for (const away of [true, false]) test(`more folders that do not answer than Node has threads (${away ? 'another' : 'this'} disk): the screens and the data go on, other folders are found`, { timeout: 60000, skip: !posix }, async (t) => {
-    const good = H.makeSite(path.join(root, 'good'));
+// [name, folders that do not answer, the good folder, found at the first look]
+const DISKS = [
+    ['one other disk', (i) => `/mnt/bracify-nas/gone${i}`, 6, '', true],
+    ['many other disks', (i) => `/mnt/bracify-nas${i}/site`, 6, '', true],
+    ['one other disk, the good one on a third', (i) => `/mnt/bracify-nas/gone${i}`, 6, '/mnt/bracify-usb/good', true],
+    ['two other disks, the good one on a third', (i) => `/mnt/bracify-nas${i}/site`, 2, '/mnt/bracify-usb/good', false],
+    ['the disk of the home folder', (i) => path.join(root, 'gone' + i), 5, '', false]
+];
+for (const [disk, gone, count, elsewhere, atOnce] of DISKS) test(`folders that do not answer on ${disk}: the screens and the data go on, other folders are found`, { timeout: 60000, skip: !posix }, async (t) => {
+    const local = H.makeSite(path.join(root, 'good')), good = elsewhere || local;
     // Opening a pipe that nobody writes to holds a thread, as a network drive that is gone does
-    const pipes = new Map(Array.from({ length: away ? 6 : 5 }, (_, i) => [path.join(away ? '/mnt/bracify-test' : root, 'gone' + i), path.join(root, 'pipe' + i)]));
-    for (const [folder, pipe] of pipes) { execFileSync('mkfifo', [pipe]); await H.registerProject(s.server, { id: path.basename(folder), name: path.basename(folder), path: folder }); }
+    const pipes = new Map(Array.from({ length: count }, (_, i) => [gone(i), path.join(root, 'pipe' + i)]));
+    let nth = 0;
+    for (const [folder, pipe] of pipes) { execFileSync('mkfifo', [pipe]); await H.registerProject(s.server, { id: 'gone' + nth, name: 'gone' + nth++, path: folder }); }
     await H.registerProject(s.server, { id: 'good', name: 'good', path: good }); // the last one in the list
     const real = fs.promises.stat;
-    t.mock.method(fs.promises, 'stat', async (p, ...rest) => { if (pipes.has(p)) { await (await fs.promises.open(pipes.get(p), 'r')).close(); throw new Error('gone'); } return real.call(fs.promises, p, ...rest); });
+    t.mock.method(fs.promises, 'stat', async (p, ...rest) => { if (pipes.has(p)) { await (await fs.promises.open(pipes.get(p), 'r')).close(); throw new Error('gone'); } return real.call(fs.promises, p === good ? local : p, ...rest); });
     const look = async () => {
         const began = Date.now();
         const html = await Promise.race([s.page('/index.html'), new Promise(r => setTimeout(r, 5000, ''))]);
@@ -401,7 +409,7 @@ for (const away of [true, false]) test(`more folders that do not answer than Nod
         assert.ok(Date.now() - began < 3000);
         assert.strictEqual((await db.find('projects', {})).length, pipes.size + 1);
         const shown = Object.fromEntries((await s.list()).map(p => [p.name, p.missing]));
-        assert.ok([...pipes.keys()].every(p => shown[path.basename(p)]));
+        for (let i = 0; i < count; i++) assert.ok(shown['gone' + i]);
         return !shown.good;
     };
     // The system gives up on the folders asked so far
@@ -412,11 +420,9 @@ for (const away of [true, false]) test(`more folders that do not answer than Nod
         }
     };
     try {
-        if (away) { assert.ok(await look()); assert.ok(await look(), 'also while they hold their places'); }
-        else {
-            for (let i = 0; i < 3; i++) { await look(); await giveUp(); }
-            assert.ok(await look(), 'they are known by now');
-        }
+        if (atOnce) assert.ok(await look());
+        else for (let i = 0; i < 4; i++) { await look(); await giveUp(); }
+        for (let i = 0; i < 2; i++) assert.ok(await look(), 'also while they hold their places');
     } finally { await giveUp(); }
 });
 
@@ -482,4 +488,12 @@ test('remove: the reason instead of the button while a publish or an export runs
     assert.ok(html.includes('An export is in progress. You can remove the project when it ends.') && !html.includes(button));
     html = await page();
     assert.ok(html.includes(button) && !html.includes('is in progress'));
+});
+
+test('the disk of a folder', () => {
+    const { volumeOf } = folders;
+    for (const [folder, volume] of [['/mnt/a/x', '/mnt/a'], ['/Volumes/My Disk/x/y', '/Volumes/My Disk'], ['/media/me/usb/x', '/media/me/usb'], ['/run/media/me/usb/x', '/run/media/me/usb'], ['/home/me/x', '/'], ['/mnt', '/']]) {
+        if (posix) assert.strictEqual(volumeOf(folder), volume, folder);
+    }
+    if (!posix) assert.deepStrictEqual(['D:\\a\\b', 'd:\\c', '\\\\nas\\share\\x'].map(volumeOf), ['d:\\', 'd:\\', '\\\\nas\\share\\']);
 });
