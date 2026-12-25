@@ -268,7 +268,7 @@ You can display data by writing `{datasource_name.item_name}` in the HTML text o
   - Start `authors.books` and `categories.parent` from the name of the row. Inside `data-t-scope="author"` too, write `{author.books._length}` (`{books._length}` is the number of all `books`).
   - Chains such as `article.category.section.name` work, and the whole related record can be used in `data-t-scope="article.category"` or `data-t-if="article.category"`. It works in `{ }`, `data-t-if`, `data-t-list`, `data-t-scope` and attribute bindings, identically in SSR and CSR.
   - Form auto-binding (prefilling inputs by `name`) does NOT follow relations; use the foreign key field instead (e.g. `name="category_id"`).
-  - **When nothing is shown**: check that the related data is loaded before the place that uses it. The result is also empty, not `0`, when there are books but none of them has an `author_id` field (the same goes for `children` when no record has a `parent_id` field). The reason appears in the server log (also shown in the window of the Studio app), in the export warnings, and in the browser console in local mode.
+  - **When nothing is shown**: check that the related data is loaded before the place that uses it. The result is also empty, not `0`, when there are books but none of them has an `author_id` field (the same goes for `children` when no record has a `parent_id` field). The reason appears in the server log (in Studio, "Help" > "Show log" in the menu), in the export warnings, and in the browser console in local mode.
 
   **Loading under another name, and two foreign keys**
 
