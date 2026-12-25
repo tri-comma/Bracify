@@ -36,6 +36,8 @@
                 <tr><th>ternary (true)</th><td id="p-ternary-true">{sample.featured | ternary: 'featured', 'regular'}</td></tr>
                 <tr><th>ternary (false)</th><td id="p-ternary-false">{noMeta.featured | ternary: 'featured', 'regular'}</td></tr>
                 <tr><th>chain</th><td id="p-chain">{sample.summary | truncate: 12 | uppercase}</td></tr>
+                <tr><th>lines</th><td id="p-lines">{sample.note | lines}</td></tr>
+                <tr><th>markdown</th><td id="p-markdown">{sample.note | markdown}</td></tr>
                 <tr><th>json</th><td><pre id="p-json">{sample.tags | json}</pre></td></tr>
             </table>
         </section>

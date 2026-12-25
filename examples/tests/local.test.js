@@ -195,6 +195,8 @@ describe('Bracify Books: local mode (file:// + File System Access API)', () => {
                 assert.strictEqual(t('p-date'), '2019/05/14');
                 assert.strictEqual(t('p-currency-usd'), '$1,500.00');
                 assert.strictEqual(t('p-chain'), 'A RETIRED...');
+                assert.strictEqual(doc.querySelectorAll('#p-lines br').length, 1);
+                assert.strictEqual(doc.querySelector('#p-markdown p a').getAttribute('href'), 'about.html');
                 assert.strictEqual(t('p-default'), 'no isbn');
                 assert.strictEqual(t('a-paren'), '(1500 + 100) x 3 = 4800');
                 assert.strictEqual(t('a-page'), 'next offset: 30');
