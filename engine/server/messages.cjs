@@ -54,6 +54,8 @@ const REFUSALS = {
         size: '送信内容が大きすぎます。',
         multipartRequired: 'ファイルを送るフォームには enctype="multipart/form-data" が必要です。',
         tooManyFiles: '1 回の送信で送れるファイルは 5 つまでです。',
+        numberTooLarge: '項目名の番号が大きすぎるか、一覧が長すぎるため、保存しませんでした。',
+        tooDeep: '項目の入れ子が深すぎるため、保存しませんでした。',
         confirmExpired: '入力内容の有効期限が切れました。もう一度入力してください。',
         passwordList: 'どの行のパスワードを残すか分からないため、保存しませんでした。並べ替え・追加・削除と、内容の変更は、1 つずつ分けて保存してください。変更した行と足した行のパスワードを入れて保存することもできます。',
         internal: '保存できませんでした。時間をおいてもう一度送ってください。'
@@ -73,6 +75,8 @@ const REFUSALS = {
         size: 'The form is too large.',
         multipartRequired: 'A form that sends files needs enctype="multipart/form-data".',
         tooManyFiles: 'A send can include at most 5 files.',
+        numberTooLarge: 'Nothing was saved, because a number in a field name is too large or a list is too long.',
+        tooDeep: 'Nothing was saved, because the fields are nested too deeply.',
         confirmExpired: 'Your input has expired. Please fill in the form again.',
         passwordList: 'Nothing was saved, because it is not clear which row each password belongs to. Reorder, add, remove and edit rows in separate saves, or enter the passwords of the changed and added rows.',
         internal: 'Could not save. Please try again later.'

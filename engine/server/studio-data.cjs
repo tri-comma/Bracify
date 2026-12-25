@@ -57,7 +57,8 @@ const fileNotice = (entity, r) => {
 };
 // The stored value with the sent one written into it. A list keeps its rows: a sent one goes into the row of the same number (an empty
 // row that is not stored is not added). fields: the names of the fields; the value of a field is replaced as a whole.
-const mergeShown = (stored, sent, fields, base = '') => {
+// fits: what the server's listGuard returned.
+const mergeShown = (stored, sent, fields, fits, base = '') => {
     if (sent === undefined) return structuredClone(stored);
     if (fields.has(base) || sent === null || typeof sent !== 'object') return sent;
     const blank = (v) => v === undefined || v === null || v === '' || v === false || (typeof v === 'object' && Object.values(v).every(blank));
@@ -68,7 +69,8 @@ const mergeShown = (stored, sent, fields, base = '') => {
     for (const key of Object.keys(sent)) {
         const has = Object.prototype.hasOwnProperty.call(out, key);
         if (!has && (list || Array.isArray(sent[key])) && blank(sent[key])) continue;
-        out[key] = mergeShown(has ? out[key] : undefined, sent[key], fields, base ? `${base}.${key}` : key);
+        if (!fits(out, key)) continue;
+        out[key] = mergeShown(has ? out[key] : undefined, sent[key], fields, fits, base ? `${base}.${key}` : key);
     }
     return out;
 };
@@ -577,7 +579,7 @@ class StudioData {
                     } else {
                         keepLineBreaks(data, existing);
                         // Only the fields on the screen are written: the other rows of a list, and the fields it does not show, stay
-                        const next = mergeShown(existing, data, new Set(plan.keys()));
+                        const next = mergeShown(existing, data, new Set(plan.keys()), this.server.listGuard());
                         delete next.id;
                         // A submitted empty number / multi value clears the field
                         for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);

@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const UserError = require('../user-error.cjs');
 const { dotUnit } = require('../public-path.cjs');
+const nodeVersion = require('../node-version.cjs');
 const scripts = require('./scripts.cjs');
 
 // Publishing a project to the user's own Linux server over SSH (Issue #105, part 2).
@@ -18,7 +19,6 @@ const scripts = require('./scripts.cjs');
 
 const FIRST_APP_PORT = 8080;
 const LAST_APP_PORT = 8180;
-const MIN_NODE_MAJOR = 20;
 const MIN = 60 * 1000;
 
 // ---------------------------------------------------------------------------------------------
@@ -240,9 +240,8 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         }
 
         // ---- Node.js
-        const major = parseInt(String(d.NODE || '').replace(/^v/, ''), 10);
         let nodePath;
-        if (!(major >= MIN_NODE_MAJOR) || d.NPM === '0') {
+        if (!nodeVersion.isSupported(d.NODE) || d.NPM === '0') {
             say('Installing Node.js on the server (this can take a minute)');
             await sh(scripts.installNode(d.ARCH), 'Installing Node.js', { timeout: 10 * MIN });
             nodePath = '$HOME/.bracify/node/bin/node';

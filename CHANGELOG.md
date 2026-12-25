@@ -120,7 +120,18 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - When the forms of the project cannot be read (a locked file, for example), a static export stops and says why.
 - Starting Studio from source now needs Node.js 22.12 or later, and Windows 10 or later or macOS 13 or later (#116).
   Studio now runs on Electron 45. Electron itself is downloaded the first time you run `npm start`, so that start needs
-  an internet connection and takes a while. The Node.js version needed on the server you publish to does not change.
+  an internet connection and takes a while.
+- A server that runs Bracify, and the CLI build, now need Node.js 20.19 or later (20.x), 22.12 or later (22.x), or 24 or
+  later. If you publish from Studio, there is nothing to do: when the server has another version, the next publish puts a
+  suitable one into `~/.bracify/node`. If you start the server or the CLI build yourself, an older version stops with a
+  message that names the versions needed.
+- Numbers and nesting in field names have limits. The numbers in the field names of one send can make lists
+  grow by 1,000,000 in total, counting skipped numbers, and fields may be nested 100 levels deep (`a.b` is 2). A send over a
+  limit is refused with a message, and nothing is saved.
+- After a dot, only numbers such as `0` and `25` are places in a list. `01` and `1e3` are names, and their values, which were
+  lost until now, are saved. Do not mix numbers and names in one list.
+- In `<script>` and `<style>` inside `<svg>` and `<math>`, `{ }` is not replaced any more, as in the rest of the page. If you
+  used it there, write the value into an attribute (such as `fill="{color}"`) instead.
 
 #### Features
 
@@ -219,6 +230,14 @@ change needs nothing from you. Otherwise check these in order. The other changes
   - Studio never writes the data file (`_sys/data/*.json`) of an entity that has a password field, "Save to the file" included; the screen no longer offers that button for it.
   - Parsing and fetching external feeds can no longer stall the server for long or leave connections downloading.
   - Static builds treat a page with an upper-case `.HTML` extension as a page too, so an admin-only one is not written out.
+  - A value shown inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` or `<noscript>` always stays inside that element. Text
+    like the end tag of the element is shown with a space (`< /xmp>`). To show code as it is, use `<pre>`.
+  - A page no longer turns into an error page because of an unusual saved value that cannot be turned into text.
+    It is shown as `[object Object]`, like any other object.
+  - A record that is nested very deeply no longer keeps the other records from being sorted or filtered.
+  - The packages Bracify uses were updated, and those Studio did not use were removed. We recommend updating Bracify and
+    publishing your sites again.
+- CSS in a `<style>` inside an `<svg>` no longer loses its braces in lists and `data-t-scope`.
 - The CLI build gives the same result as SSR (#145): `data-t-source` is resolved by the server's own code (conditions,
   `_limit=1`, `_total`, the `_limit` cap, hidden fields of notifying entities) from the project's data (`data.db`, or the
   seeds when there is none), so what was edited in Studio is built. The build never changes the project's data.
@@ -384,7 +403,16 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - プロジェクトのフォームを読み取れないとき（ほかのプログラムがファイルを開いているなど）は、静的な書き出しを中止して理由を表示します。
 - ソースから Studio を起動するには、Node.js 22.12 以上が必要になりました（#116）。Windows は 10 以降、macOS は 13 以降が
   必要です。Studio は Electron 45 で動くようになりました。Electron 本体は最初の `npm start` のときにダウンロードするため、
-  その 1 回はインターネット接続が必要で、時間がかかります。公開先のサーバーに必要な Node.js の版は変わりません。
+  その 1 回はインターネット接続が必要で、時間がかかります。
+- Bracify を動かすサーバーと CLI ビルドに必要な Node.js が、20.19 以上の 20 系、22.12 以上の 22 系、または 24 以上になりました。
+  Studio から公開しているサイトでは、何もしなくてかまいません。サーバーの版が合わなければ、次の公開のときに、使える版を
+  `~/.bracify/node` に自動で入れます。自分でサーバーや CLI ビルドを起動しているときは、古い版では、必要な版を表示して終了します。
+- 項目名の番号と入れ子に上限ができました。1 回の送信で、項目名の番号によって伸びる一覧の長さは、抜けた番号も
+  数えて合計 1,000,000 まで、入れ子は 100 段まで（`a.b` は 2 段）です。超えると、何も保存せずに、理由を表示して断ります。
+- 項目名の点の後ろは、`0`・`25` のような番号だけを一覧の番号として扱います。`01` や `1e3` は名前になり、今まで失われていた値が保存されます。
+  同じ一覧に、番号と名前を混ぜないでください。
+- `<svg>`・`<math>` の中の `<script>` と `<style>` でも、ページのほかの場所と同じく、`{ }` を置き換えなくなりました。使っていた場合は、
+  代わりに属性（`fill="{color}"` など）に書いてください。
 
 #### 機能
 
@@ -474,6 +502,13 @@ change needs nothing from you. Otherwise check these in order. The other changes
   - パスワードの項目があるエンティティは、Studio の「Save to the file」でもデータのファイル（`_sys/data/*.json`）に書かなくなります。画面にもこのボタンを出しません。
   - 外部のフィードの解析と取得で、サーバーが長く止まったり、通信が続いたりすることがないようにしました。
   - 拡張子が大文字の `.HTML` のページも、静的なビルドでページとして扱います。管理者だけが見られるページは書き出しません。
+  - `<xmp>`・`<iframe>`・`<noembed>`・`<noframes>`・`<noscript>` の中に表示した値が、いつもその要素の中に収まるようになりました。
+    その要素の閉じタグと同じ文字は、空白を入れて `< /xmp>` と表示します。コードをそのまま見せるときは `<pre>` を使ってください。
+  - 文字にできない変わった値が保存されていても、ページがエラーにならなくなりました。ほかのオブジェクトと同じ `[object Object]` と表示します。
+  - とても深い入れ子のレコードがあっても、ほかのレコードの並び替えと絞り込みができるようになりました。
+  - Bracify が使うパッケージを更新し、Studio が使っていなかったものを外しました。Bracify を更新して、サイトを公開し直すことを
+    お勧めします。
+- 一覧と `data-t-scope` の中で、`<svg>` の中の `<style>` に書いた CSS の波括弧が消えなくなりました。
 - CLI ビルドが SSR と同じ結果になります（#145）。`data-t-source` をサーバーと同じ処理（条件・`_limit=1`・`_total`・`_limit` の上限・
   通知するエンティティの非公開の項目）で、プロジェクトのデータ（`data.db`。無ければ初期データ）から解決するので、Studio で編集した内容が
   出力に入ります。ビルドはプロジェクトのデータを変えません。`mock-data.json` は任意で、書いた名前だけ、ローカルモードと同じ方法で

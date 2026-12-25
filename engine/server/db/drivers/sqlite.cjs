@@ -7,9 +7,13 @@ const { RECORD_META, searchOf, matchSearch } = require('../../../lib/engine.cjs'
 // --- Filter building (Data API: `key=val`, `key:ne|gt|gte|lt|lte=val`) ---
 const OPERATORS = { ne: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
 
+// The record for SQLite's JSON functions, which fail on one nested more than 1000 levels deep (saved before the limit of the
+// Data API): such a record counts as one without the field, so that the others can still be found and sorted
+const JSON_VALUE = "CASE WHEN json_valid(value) THEN value ELSE '{}' END";
+
 // Text form of a JSON field, comparable with a query-string value: numbers become
 // '2' / '1.5', booleans 'true' / 'false' (same as String(item[key]) in the CSR filter).
-const TEXT_EXPR = "CASE json_type(value, ?) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE CAST(json_extract(value, ?) AS TEXT) END";
+const TEXT_EXPR = `CASE json_type(${JSON_VALUE}, ?) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE CAST(json_extract(${JSON_VALUE}, ?) AS TEXT) END`;
 
 // True when an `id` filter value is empty or an unresolved placeholder like "{?}" / "{_sys.query.id}".
 function isBlankIdFilter(val) {
@@ -49,7 +53,7 @@ function buildFilter(rawKey, val, params, allowWildcard = true) {
     // Ordered comparison: numeric when the value is a number (numeric strings from form posts included), otherwise text.
     if (val.trim() !== '' && isFinite(Number(val))) {
         params.push(path, path, path, path, Number(val));
-        return ` AND (json_type(value, ?) IN ('integer', 'real') OR (json_type(value, ?) = 'text' AND trim(json_extract(value, ?)) GLOB '[-0-9.]*')) AND CAST(json_extract(value, ?) AS REAL) ${OPERATORS[op]} ?`;
+        return ` AND (json_type(${JSON_VALUE}, ?) IN ('integer', 'real') OR (json_type(${JSON_VALUE}, ?) = 'text' AND trim(json_extract(${JSON_VALUE}, ?)) GLOB '[-0-9.]*')) AND CAST(json_extract(${JSON_VALUE}, ?) AS REAL) ${OPERATORS[op]} ?`;
     }
     params.push(path, path, val);
     return ` AND ${TEXT_EXPR} ${OPERATORS[op]} ?`;
@@ -772,10 +776,10 @@ class SQLiteAdapter extends BaseAdapter {
                     sql += ` ORDER BY ${sort} ${order}, id`;
                 } else if (RECORD_META.includes(sort)) {
                     // Created / updated time (#122): records without it last in both directions, equal times in the saved order
-                    sql += ` ORDER BY COALESCE(json_extract(value, ?), '') = '', CAST(json_extract(value, ?) AS TEXT) ${order}, rowid ${order}`;
+                    sql += ` ORDER BY COALESCE(json_extract(${JSON_VALUE}, ?), '') = '', CAST(json_extract(${JSON_VALUE}, ?) AS TEXT) ${order}, rowid ${order}`;
                     params.push(`$.${sort}`, `$.${sort}`);
                 } else {
-                    sql += ` ORDER BY json_extract(value, ?) ${order}, id`;
+                    sql += ` ORDER BY json_extract(${JSON_VALUE}, ?) ${order}, id`;
                     params.push(`$.${sort}`);
                 }
             } else {

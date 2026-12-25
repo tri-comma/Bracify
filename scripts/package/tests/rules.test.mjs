@@ -111,7 +111,7 @@ test('the real lock file: the packages Studio needs are in, the cut ones are not
 test('gui and engine do not load a package that is cut', () => {
     const names = Object.values(CUT).flat().map(n => n.replace('.', '\\.')).join('|');
     const loads = new RegExp(`(?:require|import|from)\\s*\\(?\\s*['"\`](${names})(?:/[^'"\`]*)?['"\`]`);
-    assert.match("const io = require('socket.io');", loads);
+    assert.match("const gyp = require('node-gyp');", loads);
     assert.match('import tar from "tar"', loads);
     assert.match("await import('nan/x.js')", loads);
     assert.doesNotMatch("require('./tar')", loads);
@@ -129,4 +129,15 @@ test('names of the zip files, and where things are on each system', () => {
     assert.throws(() => hostTarget('win32', 'arm64'), /No package/);
     assert.strictEqual(layout('t', hostTarget('darwin', 'x64')).resources, path.join('t', 'Bracify Studio.app', 'Contents', 'Resources'));
     assert.strictEqual(layout('t', hostTarget('win32', 'x64')).executable, path.join('t', 'Bracify Studio.exe'));
+});
+
+test('dependencies: jsdom gets parse5 8.1.1 or later, in the repository and on a server that has only the engine', () => {
+    const read = (file) => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    for (const file of ['package.json', 'engine/package.json']) assert.strictEqual(read(file).overrides.jsdom.parse5, '^8.1.1', file);
+    const found = Object.entries(read('package-lock.json').packages).filter(([key]) => key.endsWith('node_modules/parse5'));
+    assert.ok(found.length);
+    for (const [key, { version }] of found) {
+        const [major, minor, patch] = version.split('.').map(Number);
+        assert.ok(major > 8 || (major === 8 && (minor > 1 || (minor === 1 && patch >= 1))), `${key} ${version}`);
+    }
 });
