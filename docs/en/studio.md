@@ -35,7 +35,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - When a project is created or opened and no site time zone is saved yet, the time zone of this computer is saved in `_sys/settings.json` ([settings](./settings.md#settings-the-user-decides)).
   - **When the folder is missing**: If the folder was moved or deleted, or is on an external disk that is not connected, "Folder not found" is shown. If you moved it, press "Change folder" on the project screen and choose where it is now.
 - **Project screen** (`studio/project.html?id=<id>`):
-  - **"Start preview", "Open preview", "Stop preview"**: Start the preview server, see the site in your usual browser, and stop it. Several projects can run at the same time.
+  - **"Start preview", "Open preview", "Stop preview"**: Start the preview server, see the site in your usual browser, and stop it. Several projects can run at the same time. A preview can be opened only on the computer that runs Studio. To check on a phone, publish the site first and open it there.
   - **"Show files"**: Shows the project folder in Explorer, Finder or the like, with `index.html` selected if there is one. To edit a page, open the file shown there with your usual editor.
   - **"Change folder"**: Chooses another folder for the project. The name, port, publish target and export folder are kept, and the next publish sends the content of the new folder.
     - It cannot be used during a preview, a publish or an export. Stop the preview or wait until it ends.
@@ -48,9 +48,9 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
 - **How previews work (reference)**:
   - The preview of each project runs as an independent child process (`engine/start.cjs <path> <port> --dev`, in development mode, so HTML changes apply automatically).
   - `POST /_sys/server/start` and `POST /_sys/server/stop` (field: `id`) start and stop it, then redirect (303) to `data-t-redirect`, else the Referer, else `/`. On failure, `?error=message` is appended.
-  - Free ports are searched upward from "Port" (3000 when empty), and the port actually used is saved in "Port".
+  - Free ports are searched upward from "Port" (3000 when empty), and the port actually used is saved in "Port". A port that another app uses is never chosen.
   - When Studio ends, even unexpectedly, the previews end too.
-- **Protection of Studio's operations**: The Studio screens can be opened only from the computer that runs Studio. Studio accepts operations only from its own screens; calls from other sites and from pages in a preview are refused with 403. The project list cannot be changed through the [Data API](./data-api.md).
+- **Protection of Studio's operations**: Studio and its previews can be opened only on the computer that runs Studio. Studio accepts operations only from its own screens; calls from other sites and from pages in a preview are refused with 403. The project list cannot be changed through the [Data API](./data-api.md).
 - **Data Manager**:
   - Automatically collects entities and schema from the project's HTML, and provides data listing, create/edit/delete (CRUD) and scaffolding. The pages are `studio/data/index.html?project=<id>` (entity list) and `studio/data/entity.html?project=<id>&entity=<name>` (schema, records, create form), all JavaScript-free SSR forms.
   - **Entity discovery**: scans every `*.html` in the project (excluding `node_modules`, `_sys` and dot-folders; `_parts` is included) and collects entities from:

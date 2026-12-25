@@ -87,7 +87,7 @@ Forms, URL queries and today's date that are only inside a part chosen by the da
 - When you export to the same folder as last time, the files are replaced with the new content, and files written last time but not this time (a deleted page, for example) are deleted.
 - Only files exactly as the previous export wrote them are replaced or deleted. Studio remembers a fingerprint (hash) of each file it wrote and compares it at the next export. Files you added yourself, and exported files you changed afterwards, are never replaced or deleted. When a new page would have the same name as such a file, that page is not written and the reason is shown.
 - Symbolic links (links pointing somewhere else) inside the export folder are not followed. When a file would have to be written through one, that file is not written and the reason is shown (so files outside the folder are never changed or deleted).
-- If the export fails partway (a full disk, for example), the files written so far are still recorded. Fix the cause and export to the same folder again.
+- If the export fails partway (a full disk, for example), or you quit Studio partway, the files written so far are still recorded. You can export to the same folder again (after a failure, fix the cause first).
 - The export folder and the list of files written last time are stored in Studio's own data, not in the project, so they are never published.
 
 ## CLI build
