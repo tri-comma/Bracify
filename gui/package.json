@@ -1,7 +1,7 @@
 {
   "name": "@bracify/gui",
   "version": "0.2.0",
-  "description": "GUI Launcher for Bracify",
+  "description": "Bracify Studio, the desktop app",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

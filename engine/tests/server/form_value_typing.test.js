@@ -14,6 +14,7 @@ import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3').verbose();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -531,7 +532,7 @@ test('Studio create/update store numbers and booleans like the Data API (parity)
         await server.setCurrentProjectPath(studioDir);
         const base = `http://localhost:${server.port}`;
         const post = (url, fields) => fetch(base + url, { method: 'POST', redirect: 'manual', headers: FORM_H, body: new URLSearchParams(fields).toString() });
-        await post('/_sys/data/projects.json', { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
+        await registerProject(server, { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
         const R = '/_sys/studio/records?project=u&entity=posts';
 
         let r = await post(R, { 'data-t-redirect': '/x.html', title: 'A', views: '7', published: 'on' });
@@ -630,5 +631,20 @@ test('number: whitespace-only is omitted; 400 digits and unsafe integers are rej
         assertAccepted(await postForm('n', { id: 'max', price: '9007199254740991' }));
         assert.strictEqual((await row('n', 'max')).price, 9007199254740991);
         assert.deepStrictEqual(await ids('n'), ['max', 'w']);
+    });
+});
+
+test('select[multiple] next to another control of the same name: the first control decides', async () => {
+    const several = '<select name="tags" multiple><option value="a">a</option><option value="b">b</option></select>';
+    const files = {
+        'text.html': formPage('text', '<input name="title"><input name="tags">' + several),
+        'box.html': formPage('box', '<input name="title"><input type="checkbox" name="tags" value="a">' + several)
+    };
+    await withProject(files, async ({ rawForm, row, ids }) => {
+        assert.strictEqual((await rawForm('text', 'id=1&title=T&tags=a&tags=b')).status, 400, 'two values in a text');
+        assertAccepted(await rawForm('text', 'id=2&title=T&tags=a'));
+        assert.deepStrictEqual([(await row('text', '2')).title, (await row('text', '2')).tags, await ids('text')], ['T', 'a', ['2']]);
+        assertAccepted(await rawForm('box', 'id=1&title=T&tags=a'));
+        assert.deepStrictEqual([(await row('box', '1')).title, (await row('box', '1')).tags], ['T', true]);
     });
 });

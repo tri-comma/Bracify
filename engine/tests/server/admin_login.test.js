@@ -330,8 +330,10 @@ test('#106 modes: dev (explicit and constructor default) allows writes and warns
 
     await t.test('the Studio server (manageProjects) never enforces', async () => {
         await withServer({ password: true, server: { manageProjects: true, dev: false } }, async ({ base }) => {
-            accepted(await jsonWrite(base, 'notes', 'POST', '', { text: 'x' }), 'POST');
-            assert.strictEqual((await db.find('notes', {})).length, 1);
+            // Its operations ask for no login, and its Data API takes no writes at all (#129)
+            assert.strictEqual((await raw(`${base}/_sys/studio/projects/open`, { method: 'POST', headers: JSON_H, body: '{}' })).status, 303);
+            assert.strictEqual((await jsonWrite(base, 'notes', 'POST', '', { text: 'x' })).status, 404);
+            assert.strictEqual((await db.find('notes', {})).length, 0);
             // and the auth routes do not exist there
             const r = await login(base);
             assert.strictEqual(r.status, 404);
@@ -676,32 +678,27 @@ test('#106 {_sys.user.role}: admin when logged in, empty otherwise; hydration st
 // ---------------------------------------------------------------------------------------------
 // Studio-only routes
 // ---------------------------------------------------------------------------------------------
-test('#106 /_sys/api/open-project and close-project exist on the Studio server only', async (t) => {
-    const probe = async (base, server) => {
-        let opened = 0;
-        server.setOpenProjectHandler((req, res) => { opened++; res.json({ ok: true }); });
-        const close = await raw(`${base}/_sys/api/close-project`, { method: 'POST', headers: JSON_H, body: '{}' });
-        const open = await raw(`${base}/_sys/api/open-project`, { method: 'POST', headers: JSON_H, body: JSON.stringify({ path: os.tmpdir() }) });
-        return { close: close.status, open: open.status, opened, still: (await get(base, '/index.html')).status };
+test('#129 /_sys/api/open-project and close-project are gone everywhere, the project list routes are on the Studio server only', async (t) => {
+    const probe = async (base) => {
+        const out = {};
+        for (const p of ['/_sys/api/close-project', '/_sys/api/open-project', '/_sys/studio/projects/open', '/_sys/studio/projects/remove']) {
+            out[p.split('/').slice(2).join('/')] = (await raw(`${base}${p}`, { method: 'POST', headers: JSON_H, body: JSON.stringify({ path: os.tmpdir() }) })).status;
+        }
+        return { ...out, still: (await get(base, '/index.html')).status };
     };
-    await t.test('production project server: 404, project stays served', async () => {
-        await withServer({ password: true }, async ({ base, server }) => {
-            assert.deepStrictEqual(await probe(base, server), { close: 404, open: 404, opened: 0, still: 200 });
-            assert.ok(server.currentProjectPath);
+    const gone = { 'api/close-project': 404, 'api/open-project': 404, still: 200 };
+    for (const [name, options] of [['production', undefined], ['dev', { dev: true }]]) {
+        await t.test(`${name} project server: 404, project stays served`, async () => {
+            await withServer({ password: true, ...(options ? { server: options } : {}) }, async ({ base, server }) => {
+                assert.deepStrictEqual(await probe(base), { ...gone, 'studio/projects/open': 404, 'studio/projects/remove': 404 });
+                assert.ok(server.currentProjectPath);
+            });
         });
-    });
-    await t.test('dev project server: 404 too', async () => {
-        await withServer({ password: true, server: { dev: true } }, async ({ base, server }) => {
-            assert.deepStrictEqual(await probe(base, server), { close: 404, open: 404, opened: 0, still: 200 });
-        });
-    });
-    await t.test('Studio (manageProjects) server: both routes work', async () => {
+    }
+    await t.test('Studio (manageProjects) server', async () => {
         await withServer({ password: true, server: { manageProjects: true } }, async ({ base, server }) => {
-            const r = await probe(base, server);
-            assert.strictEqual(r.open, 200);
-            assert.strictEqual(r.opened, 1);
-            assert.strictEqual(r.close, 200);
-            assert.strictEqual(server.currentProjectPath, null);
+            assert.deepStrictEqual(await probe(base), { ...gone, 'studio/projects/open': 303, 'studio/projects/remove': 303 });
+            assert.ok(server.currentProjectPath);
         });
     });
 });

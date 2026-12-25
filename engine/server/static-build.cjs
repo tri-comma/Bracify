@@ -10,32 +10,17 @@ const ssrData = require('./ssr-data.cjs');
 const { hasAccessMeta } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
+const { secretNames } = require('./secret-names.cjs');
+const { logText } = require('./log-text.cjs');
+const { isPublicPath, isMockData, dotUnit, isHostingFile, readInclude } = require('./public-path.cjs');
+const UserError = require('./user-error.cjs');
 
 // The static build (docs/ja/deployment.md "CLI ビルド"), shared by the CLI and the Studio export (#147):
 // every page is written as the HTML the server (SSR) returns for it, with the project's data.
 
-// Reads an include file confined to the project (no traversal, no _sys, no symlink escape), like the server's
-// resolveInclude (engine/server/index.cjs; keep in sync). An unreadable include (e.g. a directory) throws on purpose so
-// the page fails. Returns '' for rejected paths, null when the file does not exist.
-function includeResolver(root, warn) {
-    return function resolveInclude(includePath) {
-        const reject = () => {
-            warn(`[Bracify] Blocked unsafe include path: ${includePath}`);
-            return '';
-        };
-        if (!Bracify.isSafeIncludePath(includePath)) return reject();
-        const norm = (p) => process.platform === 'win32' ? p.toLowerCase() : p;
-        const within = (p, base) => norm(p).startsWith(norm(base + path.sep));
-        const target = path.resolve(root, String(includePath).replace(/^[\/\\]+/, ''));
-        if (!within(target, root)) return reject();
-        if (!fs.existsSync(target)) return null;
-        const real = fs.realpathSync(target);
-        const realRoot = fs.realpathSync(root);
-        if (!within(real, realRoot)) return reject();
-        if (path.relative(realRoot, real).split(path.sep).some(seg => seg.toLowerCase() === '_sys')) return reject();
-        return fs.readFileSync(real, 'utf-8');
-    };
-}
+// Reads an include file (see readInclude), like the server's resolveInclude. An unreadable include (e.g. a directory) throws on
+// purpose so the page fails. Returns '' for rejected paths, null when the file does not exist.
+const includeResolver = (root, warn) => (includePath, folder) => readInclude(root, includePath, folder, warn);
 
 // A data-t-source whose href depends on the URL ({?id}, {_sys.query.x}, key={?}) has no value at build time: its
 // data is not embedded, so the client resolves it for the real URL
@@ -71,26 +56,29 @@ const STATE_SCRIPT = `<script>(function () { var s = JSON.parse(document.getElem
 
 // time: the _sys.now / _sys.today of the build (#122), the same on every page
 const EMPTY_SYS = (time = {}) => ({ _sys: { query: {}, params: {}, ...time } });
-const compose = (html, resolveInclude) => processHTML(html, EMPTY_SYS(), async (p) => resolveInclude(p), async () => null, null, { processBindings: false });
+const compose = (html, resolveInclude) => processHTML(html, EMPTY_SYS(), async (...p) => resolveInclude(...p), async () => null, null, { processBindings: false });
 
-// The public files of a project in a stable order: "_"-prefixed segments (_parts, _sys) are not public, and neither is
-// mock-data.json at the top (#146). Symlinks (to a file or a folder) are never followed: they could publish files from
-// outside the project, or loop (#147). Returns { files, links } (links: the symlinks left out, as full paths).
+// The public files of a project in a stable order: "_"-prefixed segments (_parts, _sys) are not public, and neither are the
+// names that start with "." and mock-data.json at the top (public-path.cjs). Symlinks (to a file or a folder) are never followed:
+// they could publish files from outside the project, or loop (#147). Returns { files, links, leftOut } (links: the symlinks
+// left out, as full paths; leftOut: the names that start with ".", as relative paths, a folder with a "/" at the end).
 function listFiles(root) {
-    const files = [], links = [];
-    const walk = (dir) => {
+    const files = [], links = [], leftOut = [];
+    const walk = (dir, segments) => {
         for (const name of fs.readdirSync(dir).sort()) {
             if (name.startsWith('_')) continue;
-            if (dir === root && name === 'mock-data.json') continue;
-            const full = path.join(dir, name);
+            const full = path.join(dir, name), at = [...segments, name];
             const st = fs.lstatSync(full);
-            if (st.isSymbolicLink()) links.push(full);
-            else if (st.isDirectory()) walk(full);
+            // A folder is public when a file in it can be
+            if (!isPublicPath(st.isDirectory() ? [...at, 'x'] : at)) {
+                if (!isMockData(at)) leftOut.push(dotUnit(at) + (st.isDirectory() ? '/' : ''));
+            } else if (st.isSymbolicLink()) links.push(full);
+            else if (st.isDirectory()) walk(full, at);
             else if (st.isFile()) files.push(full);
         }
     };
-    walk(root);
-    return { files, links };
+    walk(root, []);
+    return { files, links, leftOut };
 }
 const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
 
@@ -120,6 +108,31 @@ function readMockData(projectDir, warn = () => { }) {
     } catch (e) {
         warn(`[Bracify] mock-data.json is not valid JSON: ${e.message}`);
         return {};
+    }
+}
+
+// The records of a name in mock-data.json as a database (the part of it that fetchSource uses), filtered like local mode
+function mockDb(records) {
+    const select = (filters, { view } = {}) => {
+        const { _q, _q_in, _limit, _offset, _fields, ...conditions } = filters;
+        const pick = (rows, params) => [].concat(Bracify.filterLocalData(rows, 'mock?' + new URLSearchParams(params)));
+        const search = Bracify.searchOf(filters);
+        const found = pick(structuredClone(records), conditions).filter(r => !search || Bracify.matchSearch(view ? view(structuredClone(r)) : r, search));
+        const paging = Object.entries({ _limit, _offset, _fields }).filter(([, v]) => v !== undefined);
+        return Object.defineProperty(pick(found, paging), '_total', { value: found.length, writable: true, configurable: true });
+    };
+    return { find: async (entity, filters, options) => select(filters, options), count: async (entity, filters, options) => select(filters, options)._total };
+}
+
+// What the forms of the project say about its data (scanProjectWriteSchema). Without it, it is not known which fields are
+// passwords, so nothing may be written out.
+async function readForms(inputDir, resolveInclude, warn) {
+    try {
+        return await schemaScanner.scanProjectWriteSchema(inputDir, resolveInclude, { warn });
+    } catch (e) {
+        const error = new UserError(`The forms of the project could not be read (${schemaScanner.scanFailure(e)}), so it is not known which fields are passwords. Nothing was exported. Close the programs that use the file or allow reading it, then export again.`);
+        error.nothingWritten = true;
+        throw error;
     }
 }
 
@@ -160,18 +173,20 @@ async function openProjectData(projectDir, dataDir) {
  *   skippedNoData: [pages whose data-t-required source has no data (#127)],
  *   errors: [{ page, message, code? }] (pages that could not be built; with the error code: files that could not be
  *     read or written),
- *   notWritten: [{ file, reason }] (refused by the writer), links: [symlinks in the project, left out]
+ *   notWritten: [{ file, reason }] (refused by the writer), links: [symlinks in the project, left out],
+ *   leftOut: [names that start with ".", left out (see listFiles)]
  * }.
+ * Throws a UserError with nothingWritten before anything is written when the forms of the project cannot be read.
  */
 async function build(options) {
     const inputDir = path.resolve(options.inputDir);
     const outputDir = path.resolve(options.outputDir);
-    const log = options.log || (() => { });
-    const warn = options.warn || log;
+    const log = (line) => { if (options.log) options.log(logText(line)); };
+    const warn = (line) => (options.warn || options.log || (() => { }))(logText(line)); // names of files may hold anything
     const mockData = options.mockData || readMockData(inputDir, warn);
     const writer = options.writer || plainWriter(outputDir);
     const resolveInclude = includeResolver(inputDir, warn);
-    const result = { files: [], skipped: [], skippedRendered: [], skippedNoData: [], errors: [], notWritten: [], links: [] };
+    const result = { files: [], skipped: [], skippedRendered: [], skippedNoData: [], errors: [], notWritten: [], links: [], leftOut: [] };
 
     // One file: written, refused by the writer (with its reason), or failed (that file only)
     const put = (relative, content, done) => {
@@ -192,11 +207,18 @@ async function build(options) {
         log(`${done}: ${relative}`);
     };
 
-    let writeSchema = null;
-    const hiddenFields = async (entity) => {
-        if (!writeSchema) writeSchema = schemaScanner.scanProjectWriteSchema(inputDir, resolveInclude).catch(() => new Map());
-        return ssrData.hiddenFieldsOf(await writeSchema, entity, { showFiles: false });
+    const writeSchema = await readForms(inputDir, resolveInclude, warn);
+    const hiddenFields = async (entity) => ssrData.hiddenFieldsOf(writeSchema, entity);
+    // A name of mock-data.json that is not the entity of its data-t-source: what is hidden for one of the two is hidden
+    const hiddenOfMock = (name) => async (entity) => ssrData.joinHidden([await hiddenFields(name), await hiddenFields(entity)]);
+    // A page can show the data of mock-data.json without a data-t-source: each name counts as an entity
+    const withoutHidden = (value, entity) => {
+        const names = secretNames(ssrData.hiddenFieldsOf(writeSchema, entity).hide);
+        for (const record of [].concat(value)) names.strip(record);
+        return value;
     };
+    const pageMock = structuredClone(mockData);
+    for (const name of Object.keys(pageMock)) withoutHidden(pageMock[name], name);
 
     const { dbm, cleanup } = await openProjectData(inputDir, options.dataDir);
     // External feeds (#150): fetched again for every build; the project's cache (what the preview fetched) is only the
@@ -213,6 +235,7 @@ async function build(options) {
         const time = Bracify.sysTime(new Date(options.now ? options.now() : Date.now()), timeZone);
         const isMock = (name) => !!name && Object.prototype.hasOwnProperty.call(mockData, name);
         const feedWarned = new Set();
+        const notice = Bracify.relationNotices(warn);
         const renderPage = async (html, composed, relative) => {
             const skip = queryDependentSources(composed);
             const resolved = {};
@@ -223,18 +246,21 @@ async function build(options) {
             const fetcher = async (href, name) => {
                 if (noData) return [];
                 let value;
-                if (isMock(name)) value = Bracify.filterLocalData(structuredClone(mockData[name]), href, false, { timeZone });
+                const entity = isMock(name) && (ssrData.VALID_HREF.exec(href) || [])[4];
+                if (entity && !entity.startsWith('_') && Array.isArray(mockData[name])) value = await ssrData.fetchSource(href, { db: mockDb(mockData[name]), hiddenFields: hiddenOfMock(name), timeZone });
+                else if (isMock(name)) value = Bracify.filterLocalData(withoutHidden(structuredClone(pageMock[name]), entity), href, false, { timeZone });
                 else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds, failedEntities });
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
                 return value;
             };
-            const data = { ...(noData ? errorPage.emptySources(composed) : structuredClone(mockData)), ...EMPTY_SYS(time) };
-            const rendered = await processHTML(html, data, async (p) => resolveInclude(p), fetcher, null, {
-                stripAttributes: true, markBound: true, sources,
-                beforeSerialize: isErrorPage ? (document) => finishErrorPage(document, topName) : undefined
+            const data = { ...(noData ? errorPage.emptySources(composed) : structuredClone(pageMock)), ...EMPTY_SYS(time) };
+            const rendered = await processHTML(html, data, async (...p) => resolveInclude(...p), fetcher, null, {
+                stripAttributes: true, markBound: true, sources, notice,
+                beforeSerialize: (document) => {
+                    if (isErrorPage) finishErrorPage(document, topName);
+                    if (Object.keys(resolved).length) ssrData.appendToHead(document, ssrData.stateElement(resolved) + STATE_SCRIPT);
+                }
             });
-            let out = rendered;
-            if (Object.keys(resolved).length) out = ssrData.injectIntoHead(out, ssrData.stateElement(resolved) + STATE_SCRIPT);
             // Whether the page has the data it requires (#127). A source that depends on the URL has none at build time, so a
             // page that reads one is written out, unless something could not be read.
             const judge = async () => {
@@ -243,17 +269,23 @@ async function build(options) {
                 const byUrl = skip.size > 0 || sources.some(s => QUERY_DEPENDENT.test(s.rawHref));
                 return judged.result === 'missing' && byUrl ? { result: 'ok' } : judged;
             };
-            return { rendered, out, judge };
+            return { rendered, judge };
         };
 
         fs.mkdirSync(outputDir, { recursive: true });
-        const { files, links } = listFiles(inputDir);
+        const { files, links, leftOut } = listFiles(inputDir);
+        for (const name of leftOut) {
+            result.leftOut.push(name);
+            warn(`Not exported (the name starts with "."): ${name}${isHostingFile(name) ? '. If your host needs it, put it into the output folder yourself' : ''}`);
+            if (!options.writer && fs.existsSync(path.join(outputDir, name))) warn(`${name} is in the output folder. If an earlier version of Bracify exported it, delete it before you upload the folder`);
+        }
         for (const link of links) {
             const relative = rel(inputDir, link);
             result.links.push(relative);
             warn(`Skipped (a symbolic link, which is never exported): ${relative}`);
         }
         for (const file of files) {
+            if (options.beforeFile) await options.beforeFile();
             const relative = rel(inputDir, file);
             if (isPage(file)) {
                 let processed;
@@ -283,7 +315,7 @@ async function build(options) {
                         warn(`Skipped (no data for data-t-required): ${relative}`);
                         continue;
                     }
-                    processed = page.out;
+                    processed = page.rendered;
                 } catch (e) {
                     // The page could not be made (a missing or unreadable part...): no code, unlike a file that could not
                     // be read or written
@@ -340,4 +372,7 @@ async function warnings(projectDir) {
     return out;
 }
 
-module.exports = { build, warnings, readMockData };
+// The names that start with "." and are not exported (see listFiles)
+const leftOut = (projectDir) => listFiles(path.resolve(projectDir)).leftOut;
+
+module.exports = { build, warnings, leftOut, readMockData };

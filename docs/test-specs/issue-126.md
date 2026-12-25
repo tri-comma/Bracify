@@ -200,7 +200,7 @@ N の行は、`x` を `MARK126⏎**b**` にして 1 行を 1 ページで開く�
 | Q-03 | `<select><div>{ x \| lines }</div></select>` `<datalist><div>{ x \| markdown }</div></datalist>` | タグは作られず、文字は元の文章のまま |
 | Q-04 | データのファイルが無い状態で開く → ファイルを作り、`initializeBracify()` をもう一度呼ぶ | `{late.v \| markdown}` が残る → 変換される |
 | Q-05 | `Bracify.resolveValue('{x \| markdown}', …)` などを直接呼ぶ | 元の文章（文字列）が返る |
-| Q-06 | `Engine` の `processElement` が処理した要素を記録する | 変換で作った要素は、その回には処理されない |
+| Q-06 | `Engine` の `processNode` が処理した要素を記録する | 変換で作った要素は、その回には処理されない |
 | Q-07 | `engine.cjs` に後読みの正規表現（`(?<=`・`(?<!`）が無い | 無い（古い Safari でも動く） |
 
 ## 8. 処理の重さ（`load.cjs`）
@@ -446,7 +446,7 @@ main(async () => {
   }
   if (on('Q-05')) { const B = req('engine/lib/engine.cjs'), x = '# a\n<b> [c](d.html)'; for (const p of ['lines', 'markdown', 'markdown | lines']) { const v = B.resolveValue(`{x | ${p}}`, { x }); check('Q-05 ' + p, v === x, JSON.stringify(v), JSON.stringify(x)); } }
   if (on('Q-06')) {
-    const { Engine } = req('engine/lib/engine.cjs'), d = new JSDOM('<div>{x | markdown}<i>b</i></div>').window.document, e = new Engine({}), seen = [], run = e.processElement; e.processElement = function (el, ...a) { seen.push(el.localName); return run.call(this, el, ...a); };
+    const { Engine } = req('engine/lib/engine.cjs'), d = new JSDOM('<div>{x | markdown}<i>b</i></div>').window.document, e = new Engine({}), seen = [], run = e.processNode; e.processNode = function (el, ...a) { seen.push(el.localName); return run.call(this, el, ...a); };
     await e.processElement(d.body, { x: '# a\n\n- **b** [c](d.html)' }, {}); check('Q-06', seen.join() === 'body,div,i' && !!d.querySelector('div > h2'), seen + ' ' + d.body.innerHTML, 'body,div,i が処理され、h2 ができる');
   }
   if (on('Q-07')) check('Q-07', !/\(\?<[=!]/.test(engine()));

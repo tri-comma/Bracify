@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const H = require('../helpers/uploads.cjs');
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
 const { withUploadServer, PNG, pdf } = H;
@@ -124,7 +125,7 @@ test('#107 the bracket and nested forms of a dotted file field are caught (urlen
 // B3 / B4: the Studio server
 // ---------------------------------------------------------------------------------------------
 const ID1 = 'AAAAAAAAAAAAAAAAAAAAAA', ID2 = 'BBBBBBBBBBBBBBBBBBBBBB', ID3 = 'CCCCCCCCCCCCCCCCCCCCCC';
-test('#107 the Studio server answers 415 to a multipart Data API send, also without a project', async () => {
+test('#107 the Studio server answers 404 to a multipart Data API send (#129), also without a project', async () => {
     for (const withProject of [false, true]) {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bracify-uploads-studio415-'));
         const logs = [];
@@ -135,7 +136,7 @@ test('#107 the Studio server answers 415 to a multipart Data API send, also with
             const base = `http://127.0.0.1:${server.port}`;
             const r = await fetch(`${base}/_sys/data/projects.json`, { method: 'POST', body: H.formData([T('a', 'b'), F('f', Buffer.alloc(300000, 1), 'x.png', 'image/png')]), headers: { Origin: base, Accept: 'application/json', Connection: 'close' } });
             await r.arrayBuffer();
-            assert.strictEqual(r.status, 415, `project: ${withProject}`);
+            assert.strictEqual(r.status, 404, `project: ${withProject}`);
             assert.ok(!fs.existsSync(path.join(dir, '_sys', 'uploads')), 'nothing written');
         } finally { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
     }
@@ -162,7 +163,7 @@ async function withStudio(fn) {
     await server.start(); await server.setCurrentProjectPath(studioDir);
     const base = `http://127.0.0.1:${server.port}`;
     const form = (u, fields = {}) => fetch(base + u, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() });
-    await form('/_sys/data/projects.json', { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
+    await registerProject(server, { id: 'u', name: 'U', path: userDir, port: '0', status: 'stopped' });
     try { await fn({ base, form, userDir, up }); } finally { await server.stop(); for (let i = 0; i < 10; i++) { try { fs.rmSync(tmp, { recursive: true, force: true }); break; } catch { await sleep(200); } } }
 }
 
@@ -174,7 +175,7 @@ test('#107 Studio file route: the project\'s files, admin-only ones too; 404 for
         assert.match(ok.r.headers.get('content-type'), /^application\/octet-stream/);
         assert.match(ok.r.headers.get('content-disposition'), /^attachment; filename="[^"\\\r\n]*"; filename\*=UTF-8''%E8%A6%8B%E7%A9%8D\.pdf$/);
         assert.strictEqual(ok.r.headers.get('x-content-type-options'), 'nosniff');
-        assert.strictEqual(ok.r.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+        assert.strictEqual(ok.r.headers.get('content-security-policy'), "default-src 'none'; sandbox; frame-ancestors 'none'");
         const img = await get(`/_sys/studio/files/${ID2}?project=u`);
         assert.strictEqual(img.r.status, 200);
         assert.match(img.r.headers.get('content-type'), /^image\/png/);

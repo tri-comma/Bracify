@@ -40,11 +40,11 @@ Bracify 追求极致的简洁：“仅通过标记即可构建应用”。
 
 从 [Releases](https://github.com/tri-comma/Bracify/releases) 下载适合您电脑的 `Bracify-Studio-…zip`，解压后启动（不需要 Node.js）。步骤见 [Install and Start](./docs/en/install.md)。请不要选择“Source code”，它不是 Studio。如果还没有以 `Bracify-Studio-` 开头的 zip，或者使用 Linux，请[从源码启动](./docs/en/deployment.md#development-flow)。
 
-Studio 启动后，选择一个新的工作目录。界面详情见 [Studio](./docs/en/studio.md)。
+Studio 启动后，点击“New project”创建新项目（会生成一个包含 `index.html` 的文件夹）。界面详情见 [Studio](./docs/en/studio.md)。
 
 ### 2. 创建 HTML
 
-创建一个名为 `index.html` 的文件，并写入以下内容：
+用你常用的编辑器打开生成的 `index.html`（Studio 的“Show files”会显示它的位置），将内容改为：
 
 ```html
 <!DOCTYPE html>
@@ -74,7 +74,7 @@ Studio 启动后，选择一个新的工作目录。界面详情见 [Studio](./d
 
 ### 4. 运行
 
-在 Studio 中点击 `Start Server` 按钮并访问 `localhost:3000`，即可看到 `Hello Bracify!`。
+在 Studio 中点击“Start preview”，再点击“Open preview”，即可在浏览器中看到 `Hello Bracify!`。
 服务器在启动时读取 `index.html` 和 `info.json`，在内存中解析 SSI（服务端包含），并返回响应。
 当您编辑并保存文件时，OS 级别的监控会立即更新内存中的模板。
 
@@ -185,7 +185,7 @@ Bracify 尚处于早期阶段，请在了解以下几点的前提下使用。
 | 文件 | 内容 |
 | --- | --- |
 | [`docs/en/README.md`](./docs/en/README.md) | 文档目录 |
-| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio（启动器、管理仪表盘、数据管理、脚手架） |
+| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio（项目列表、预览、数据管理、脚手架） |
 | [`docs/en/project-structure.md`](./docs/en/project-structure.md) | 项目结构、渲染方式（SSR / CSR / SPA）、客户端引擎的加载 |
 | [`docs/en/attributes.md`](./docs/en/attributes.md) | 自定义属性（`data-t-include`、`data-t-source`、`data-t-list`、`data-t-if` 等）、表单与数据保存 |
 | [`docs/en/pipes.md`](./docs/en/pipes.md) | 管道（过滤器）与内置过滤器 |

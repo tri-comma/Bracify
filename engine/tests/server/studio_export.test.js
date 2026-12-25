@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const staticBuild = require('../../server/static-build.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
@@ -138,8 +139,7 @@ after(async () => { if (ready) { try { await server.stop(); } catch { /* ignore 
 
 const addProject = async (id) => {
     const dir = makeProject(path.join(tmpRoot, 'proj-' + id));
-    const r = await post('/_sys/data/projects.json', { id, name: 'Proj ' + id, path: dir, port: '0', status: 'stopped' });
-    assert.ok(r.status === 302 || r.status === 303, 'project registered: ' + r.status);
+    await registerProject(server, { id, name: 'Proj ' + id, path: dir, port: '0', status: 'stopped' });
     return dir;
 };
 const record = async (id) => (await db.find('projects', { id }))[0];

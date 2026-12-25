@@ -40,11 +40,11 @@ Comencemos creando una página simple. Solo toma 4 pasos.
 
 Descarga de [Releases](https://github.com/tri-comma/Bracify/releases) el archivo `Bracify-Studio-…zip` para tu ordenador, extráelo e inicia Studio (no necesitas Node.js). Los pasos están en [Install and Start](./docs/en/install.md). No elijas «Source code»: no es Studio. Si todavía no hay ningún zip cuyo nombre empiece por `Bracify-Studio-`, o si usas Linux, [inícialo desde el código fuente](./docs/en/deployment.md#development-flow).
 
-Cuando Studio esté abierto, selecciona una nueva carpeta de trabajo. Consulta [Studio](./docs/en/studio.md) para más detalles sobre las pantallas.
+Cuando Studio esté abierto, crea un proyecto con "New project" (se crea una carpeta con un `index.html`). Consulta [Studio](./docs/en/studio.md) para más detalles sobre las pantallas.
 
 ### 2. Crear HTML
 
-Crea un archivo llamado `index.html` y escribe lo siguiente:
+Abre ese `index.html` en tu editor habitual ("Show files" en Studio muestra dónde está) y sustituye su contenido por lo siguiente:
 
 ```html
 <!DOCTYPE html>
@@ -74,7 +74,7 @@ Crea un archivo llamado `/_sys/data/info.json` y escribe lo siguiente:
 
 ### 4. Ejecutar
 
-Al presionar el botón `Start Server` en Studio y abrir `localhost:3000`, se mostrará `¡Hola Bracify!`.
+Pulsa "Start preview" en Studio y luego "Open preview": se mostrará `¡Hola Bracify!` en el navegador.
 El servidor lee `index.html` e `info.json` al iniciarse, resuelve SSI (Server Side Includes) en memoria y devuelve la respuesta.
 Al editar y guardar un archivo, el monitoreo a nivel de OS actualiza instantáneamente la plantilla en memoria.
 
@@ -185,7 +185,7 @@ La especificación detallada está en `docs/`. La referencia está disponible en
 | Archivo | Contenido |
 | --- | --- |
 | [`docs/en/README.md`](./docs/en/README.md) | Índice de la documentación |
-| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio (lanzador, panel de administración, gestor de datos, scaffold) |
+| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio (lista de proyectos, vista previa, gestor de datos, scaffold) |
 | [`docs/en/project-structure.md`](./docs/en/project-structure.md) | Estructura del proyecto, renderizado (SSR / CSR / SPA), carga del motor del lado del cliente |
 | [`docs/en/attributes.md`](./docs/en/attributes.md) | Atributos personalizados (`data-t-include`, `data-t-source`, `data-t-list`, `data-t-if`, ...), formularios y guardado |
 | [`docs/en/pipes.md`](./docs/en/pipes.md) | Pipes (filtros) y filtros incorporados |

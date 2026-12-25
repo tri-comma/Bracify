@@ -40,11 +40,11 @@ Let's start by creating a simple page. It only takes 4 steps.
 
 Download the `Bracify-Studio-…zip` for your computer from [Releases](https://github.com/tri-comma/Bracify/releases), extract it and start Studio (Node.js is not needed). The steps are in [Install and Start](./docs/en/install.md). Do not choose "Source code"; it is not Studio. If there is no zip whose name starts with `Bracify-Studio-` yet, or on Linux, [start from source](./docs/en/deployment.md#development-flow).
 
-Once Studio is running, select a new workspace folder. See [Studio](./docs/en/studio.md) for details of the screens.
+Once Studio is running, create a project with "New project" (this makes a folder with an `index.html`). See [Studio](./docs/en/studio.md) for details of the screens.
 
 ### 2. Create HTML
 
-Create a file named `index.html` and write the following:
+Open that `index.html` in your usual editor ("Show files" in Studio shows where it is) and replace its content with the following:
 
 ```html
 <!DOCTYPE html>
@@ -74,7 +74,7 @@ Create a file named `/_sys/data/info.json` and write the following:
 
 ### 4. Run
 
-When you press the `Start Server` button in Studio and open `localhost:3000`, `Hello Bracify!` will be displayed.
+Press "Start preview" in Studio, then "Open preview": `Hello Bracify!` appears in your browser.
 The server reads `index.html` and `info.json` on startup, resolves SSI (Server Side Includes) in memory, and returns the response.
 When you edit and save a file, OS-level monitoring immediately updates the template in memory.
 
@@ -185,7 +185,7 @@ The detailed specification is in `docs/`.
 | File | Contents |
 | --- | --- |
 | [`docs/en/README.md`](./docs/en/README.md) | Table of contents of the documentation |
-| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio (launcher, admin dashboard, data manager, scaffold) |
+| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio (project list, previews, data manager, scaffold) |
 | [`docs/en/project-structure.md`](./docs/en/project-structure.md) | Project structure, rendering (SSR / CSR / SPA), loading the client-side engine |
 | [`docs/en/attributes.md`](./docs/en/attributes.md) | Custom attributes (`data-t-include`, `data-t-source`, `data-t-list`, `data-t-if`, ...), forms and saving |
 | [`docs/en/pipes.md`](./docs/en/pipes.md) | Pipes (filters) and the built-in filters |

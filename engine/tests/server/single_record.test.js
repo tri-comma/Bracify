@@ -12,6 +12,7 @@ import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const BaseAdapter = require('../../server/db/drivers/base.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
 const db = require('../../server/db/index.cjs');
@@ -752,7 +753,7 @@ const withStudio = async (dir, fn) => {
             method: 'POST', redirect: 'manual', headers: { Connection: 'close', 'Content-Type': 'application/x-www-form-urlencoded', Referer: base + '/' },
             body: new URLSearchParams(fields).toString()
         })).status;
-        await post('/_sys/data/projects.json', { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
+        await registerProject(server, { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
         await fn({
             post,
             sync: () => server.studioData.fetch('_sys/studio/sync.json?project=p&entity=site'),

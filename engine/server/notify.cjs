@@ -12,6 +12,7 @@
 
 const messages = require('./messages.cjs');
 const { RECORD_META } = require('../lib/engine.cjs');
+const { secretNames } = require('./secret-names.cjs');
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -60,6 +61,8 @@ const DEFAULT_REPLY = {
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// The names in form.secret / form.files (see notifyPlan in index.cjs)
+const namesOf = (form, key) => Array.isArray(form && form[key]) ? form[key].map(String) : [];
 const getPath = (obj, dotted) => String(dotted).split('.').reduce((o, k) => (o !== null && typeof o === 'object' && own(o, k)) ? o[k] : undefined, obj);
 
 const defaultSend = async (message, cfg) => {
@@ -155,15 +158,16 @@ const createNotifier = (options = {}) => {
     const bodyLines = (record, form) => {
         const labels = form && isObj(form.labels) ? form.labels : {};
         // A file field (form.files) shows only the file name; every other password / file field is left out
-        const files = Array.isArray(form && form.files) ? form.files.map(String) : [];
-        const secret = (Array.isArray(form && form.secret) ? form.secret.map(String) : []).filter(s => !files.includes(s));
-        const hidden = (p) => p === 'id' || p === 'received_at' || RECORD_META.includes(p) || p.split('.')[0].startsWith('data-t-') || secret.some(s => p === s || p.startsWith(s + '.'));
+        const files = namesOf(form, 'files');
+        const fileNames = secretNames(files);
+        record = secretNames(namesOf(form, 'secret').filter(s => !files.includes(s))).strip(structuredClone(record));
+        const hidden = (p) => p === 'id' || p === 'received_at' || RECORD_META.includes(p) || p.split('.')[0].startsWith('data-t-');
         const lines = [];
         const seen = new Set();
         const text = (v) => Array.isArray(v) ? v.map(x => (x !== null && typeof x === 'object') ? JSON.stringify(x) : String(x)).join(', ') : String(v);
         const walk = (p, v) => {
             if (v === undefined || v === null || hidden(p) || seen.has(p)) return;
-            if (files.includes(p)) {
+            if (fileNames.kindOf(p) === 'secret') {
                 if (isObj(v) && typeof v.name === 'string' && v.name) { seen.add(p); lines.push(`${own(labels, p) && labels[p] ? labels[p] : p}: ${v.name}`); }
                 return;
             }
@@ -180,13 +184,7 @@ const createNotifier = (options = {}) => {
     const publicRecord = (record, form) => {
         let copy;
         try { copy = JSON.parse(JSON.stringify(record)); } catch (e) { return {}; }
-        for (const name of Array.isArray(form && form.secret) ? form.secret : []) {
-            const parts = String(name).split('.');
-            let o = copy;
-            for (let i = 0; i < parts.length - 1 && isObj(o); i++) o = o[parts[i]];
-            if (isObj(o)) delete o[parts[parts.length - 1]];
-        }
-        return copy;
+        return secretNames(namesOf(form, 'secret')).strip(copy);
     };
 
     const mailPart = async (j, ctx) => {

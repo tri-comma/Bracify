@@ -6,6 +6,8 @@ const fs = require('fs');
 const db = require('./db/index.cjs');
 const ProcessManager = require('./process-manager.cjs');
 const StudioData = require('./studio-data.cjs');
+const studioGuard = require('./studio-guard.cjs');
+const studioText = require('./studio-text.cjs');
 const Bracify = require('../lib/engine.cjs');
 const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
@@ -19,6 +21,8 @@ const { createFlashStore } = require('./flash.cjs');
 const { createNotifier } = require('./notify.cjs');
 const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
+const { isPublicPath, locate, readInclude } = require('./public-path.cjs');
+const { secretNames, normalName } = require('./secret-names.cjs');
 const qs = require('qs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
@@ -33,6 +37,8 @@ const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<
 const { hasAccessMeta } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
+const { watchTree } = require('./watch-tree.cjs');
+const { LiveReload, kindOf, isLocalHost } = require('./live-reload.cjs');
 
 // A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
 function localPath(value) {
@@ -42,7 +48,7 @@ function localPath(value) {
 }
 
 // Removes every error=... parameter from a path+query (a login error must never end up inside a "next" target)
-const stripError = (url) => String(url).replace(/([?&])error=[^&#]*&?/g, '$1').replace(/[?&](?=#|$)/, '');
+const stripError = (url) => String(url).replace(/([?&])(?:error=[^&#]*(?:&|(?=#|$)))+/g, '$1').replace(/[?&](?=#|$)/, '');
 
 // The login page Bracify serves when a protected page is requested and the project has no login.html
 function builtInLoginPage(next, error) {
@@ -78,7 +84,7 @@ function toBytes(value, fallback = 102400) {
 
 // Written by the server into public forms; never part of a record
 const PROTECTION_FIELDS = ['data-t-hp', 'data-t-ts'];
-const RESERVED_FIELDS = ['data-t-redirect', 'data-t-confirm', 'data-t-fields', ...PROTECTION_FIELDS];
+const RESERVED_FIELDS = ['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', ...PROTECTION_FIELDS];
 
 // Number of values in a record, counting every nested key and array element (iterative, stops early past the limit)
 function countFields(value) {
@@ -92,6 +98,24 @@ function countFields(value) {
         }
     }
     return n;
+}
+
+// Whether an update would replace a stored value with an empty one, in any field, or a list or a group of values with another one
+// (what goes with it cannot be told)
+function emptiesStored(stored, sent) {
+    const isGroup = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const holdsEmpty = (v) => v === '' || (v !== null && typeof v === 'object' && Object.values(v).some(holdsEmpty));
+    if (stored === undefined || stored === null || stored === '') return false;
+    if (isGroup(stored) && isGroup(sent)) return Object.entries(sent).some(([k, v]) => Object.prototype.hasOwnProperty.call(stored, k) && emptiesStored(stored[k], v));
+    if (typeof stored === 'object' && Object.keys(stored).length) return JSON.stringify(sent) !== JSON.stringify(stored);
+    return sent === '' || (typeof stored !== 'object' && holdsEmpty(sent));
+}
+
+// The names in data-t-shown (a JSON list written by injectShownNames)
+function shownNames(marker) {
+    let list = null;
+    try { list = JSON.parse(marker); } catch (e) { /* nothing was shown */ }
+    return new Set((Array.isArray(list) ? list : []).map(normalName));
 }
 
 class EngineServer {
@@ -114,7 +138,10 @@ class EngineServer {
         // The constructor default stays "dev" so code that builds a server without options keeps writing freely.
         this.dev = options.dev !== undefined ? !!options.dev : (options.watch !== false);
         this.dataDir = options.dataDir || null;
-        this.host = options.host || null;
+        // Studio answers this computer only (#129)
+        this.host = options.host || (options.manageProjects ? '127.0.0.1' : null);
+        // A preview started by Studio (start.cjs): every request must be made to localhost or an IP address
+        this.localOnly = options.localOnly === true;
 
         this.app = express();
         if (options.trustProxy) this.app.set('trust proxy', 'loopback');
@@ -127,6 +154,10 @@ class EngineServer {
         // Admin protection (writes, protected pages) is enforced on project servers in production only; Studio never enforces
         this.enforceAccess = !this.dev && !this.manageProjects;
         this.rateLimiter = auth.createRateLimiter();
+        // Wrong passwords in the conditions of the project's own login pages, counted apart from the administrator login
+        this.passwordLimiter = auth.createRateLimiter();
+        this.scanWarned = new Set(); // warnings of the form scan already logged
+        this.scanFailed = ''; // why the last form scan failed, already logged
         // Spam protection for forms anyone can send (#124): send limiter per client, refusal counters per data folder.
         // publicMinMs (tests only, not documented): the shortest time between rendering a form and sending it.
         this.publicMinMs = Number.isFinite(options.publicMinMs) && options.publicMinMs >= 0 ? options.publicMinMs : PUBLIC_MIN_MS;
@@ -138,6 +169,8 @@ class EngineServer {
         this.confirmWarned = new Set();
         // Feeds with a data-t-required that has no effect, already warned about (#127)
         this.feedWarned = new Set();
+        // Relations that find nothing (#57), told once; Studio's own pages are not the author's
+        this.relationNotice = this.manageProjects ? null : Bracify.relationNotices((line) => this.logger(line));
         // The time of the created / updated times, _sys.now and _sys.today (#122); options.now is a test seam like flashNow
         this.now = () => new Date(typeof options.now === 'function' ? options.now() : Date.now());
         // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
@@ -150,7 +183,8 @@ class EngineServer {
         if (this.manageProjects) {
             this.studioData = new StudioData(this);
             // Never leave orphaned children if the parent dies
-            process.on('exit', () => this.processManager.killAllSync());
+            this.onExit = () => this.processManager.killAllSync();
+            process.on('exit', this.onExit);
         }
 
         // Cache loaded renderer
@@ -158,11 +192,19 @@ class EngineServer {
 
         // On-memory template cache (resolved SSI)
         this.templateCache = new Map();
+        this.templateGen = 0; // counts the times the cache was dropped
         // Write-form schema per entity for Data API validation (Issue #53); dropped together with the template cache
         this.writeSchemaCache = null;
         // Client engine bytes + ETag served at /bracify.js, reloaded when the file's mtime changes (Issue #55)
         this.engineCache = null;
         this.watcher = null;
+        // The preview updates itself when something is saved (#132). Only start.cjs --dev passes liveReload; null everywhere else.
+        this.live = options.liveReload === true && this.dev && this.watch && !this.manageProjects ? new LiveReload({
+            hasProject: () => !!this.currentProjectPath,
+            isListening: () => !!this.server && this.server.listening,
+            dataVersion: () => db.dataVersion(),
+            logger: this.logger
+        }) : null;
 
         this.setup();
     }
@@ -179,14 +221,26 @@ class EngineServer {
     // The map also carries `publicAccess` (Map(entity -> Set of 'POST' | 'PUT' | 'DELETE')): the kinds opened by
     // data-t-access="public" forms (#106). Delete forms are scanned for that only; they are not validation forms.
     // Partials included inside a form (data-t-include) are expanded so their fields are seen.
-    // A failed scan is logged and NOT cached; callers then skip validation (fail open) rather than block every write.
+    // A failed scan (a file that could not be read) is logged and NOT cached; callers then skip validation (fail open) rather than
+    // block every write, and hand no data to pages (see hiddenFields).
     async getWriteSchema() {
         if (!this.currentProjectPath) return new Map();
         if (!this.writeSchemaCache) {
             const root = this.currentProjectPath;
-            const build = schemaScanner.scanProjectWriteSchema(root, (includePath) => this.resolveInclude(includePath));
+            const warn = (line) => {
+                if (this.scanWarned.has(line)) return;
+                this.scanWarned.add(line);
+                this.logger(line);
+            };
+            const build = schemaScanner.scanProjectWriteSchema(root, (includePath) => readInclude(root, includePath, null, console.warn), { warn });
             this.writeSchemaCache = build;
-            build.catch(() => { if (this.writeSchemaCache === build) this.writeSchemaCache = null; });
+            build.then(() => { this.scanFailed = ''; }, (e) => {
+                if (this.writeSchemaCache === build) this.writeSchemaCache = null;
+                // Which file it was, once per failure (every page asks again)
+                const reason = schemaScanner.scanFailure(e);
+                if (this.scanFailed !== reason) this.logger(`[Bracify] The forms of the project could not be read (${reason}), so the pages get no data until they can be`);
+                this.scanFailed = reason;
+            });
         }
         return this.writeSchemaCache;
     }
@@ -209,23 +263,7 @@ class EngineServer {
     // Returns { file, segments, root } (canonical path, its segments relative to the real project root, and that root),
     // false when the path escapes the project, null when it does not exist.
     locateProjectFile(relPath) {
-        const root = path.resolve(this.currentProjectPath);
-        const norm = (p) => process.platform === 'win32' ? p.toLowerCase() : p;
-        const within = (p, base) => norm(p).startsWith(norm(base + path.sep));
-        // A ":" never occurs in a legitimate project path; on Windows it opens NTFS alternate data streams
-        // ("page.html::$DATA" would serve the raw template), so refuse it on every platform
-        if (relPath.includes(':')) return null;
-        const file = path.resolve(root, relPath.replace(/^[\/\\]+/, ''));
-        if (!within(file, root)) return false;
-        if (!fs.existsSync(file)) return null;
-        try {
-            // .native yields the true on-disk case, so case variants of a request resolve to one canonical file
-            const real = fs.realpathSync.native(file);
-            const realRoot = fs.realpathSync.native(root);
-            if (!within(real, realRoot)) return false;
-            // Canonical path (8.3 names, trailing dots/spaces, ADS resolved) for segment checks
-            return { file: real, segments: path.relative(realRoot, real).split(path.sep), root: realRoot };
-        } catch (e) { return null; }
+        try { return locate(this.currentProjectPath, relPath); } catch (e) { return null; }
     }
 
     // Sends the client engine (the /bracify.js response). Bytes and ETag are cached by mtime.
@@ -251,22 +289,19 @@ class EngineServer {
 
     // Reads an include file confined to the project (no traversal, no _sys, no symlink escape).
     // Returns '' (empty include) for rejected paths, null when the file does not exist.
-    resolveInclude(includePath) {
-        const reject = () => {
-            console.warn(`[Bracify] Blocked unsafe include path: ${includePath}`);
-            return '';
-        };
-        if (!Bracify.isSafeIncludePath(includePath)) return reject();
-        const loc = this.locateProjectFile(includePath);
-        if (loc === false) return reject();
-        if (!loc) return null;
-        if (loc.segments.some(seg => seg.toLowerCase() === '_sys')) return reject();
-        try {
-            return fs.readFileSync(loc.file, 'utf-8');
-        } catch (e) { return null; }
+    resolveInclude(includePath, folder) {
+        try { return readInclude(this.currentProjectPath, includePath, folder, console.warn); } catch (e) { return null; }
     }
 
     setup() {
+        // Before anything reads the body (#129)
+        if (this.manageProjects) this.app.use(studioGuard(this));
+        if (this.localOnly) this.app.use((req, res, next) => {
+            if (isLocalHost(req.headers.host)) return next();
+            this.logger('[Security] Refused a request to the preview: Host');
+            res.status(403).send('Forbidden');
+        });
+
         // The real size of the body is recorded for the public write limit (#124): Content-Length is absent on chunked requests
         const measure = (req, res, buf) => { req.bodyBytes = (req.bodyBytes || 0) + buf.length; };
         this.app.use(bodyParser.json({ limit: this.bodyLimit, verify: measure }));
@@ -288,6 +323,8 @@ class EngineServer {
             next();
         });
 
+        // Before the logger (its requests would fill the log) and the underscore guard
+        if (this.live) this.live.register(this.app);
 
         // Logger middleware
         this.app.use((req, res, next) => {
@@ -351,7 +388,8 @@ class EngineServer {
 
         // --- Underscore Guard (Security Issue #7) ---
         this.app.use((req, res, next) => {
-            if (req.method === 'GET' && req.path.split('/').some(p => p.startsWith('_'))) {
+            // (.well-known is a public folder: what starts with "_" in it is answered as a file that is not there, see isPublicPath)
+            if (req.method === 'GET' && !req.path.startsWith('/.well-known/') && req.path.split('/').some(p => p.startsWith('_'))) {
                 this.logger(`[Security] Blocked direct GET access to system resource: ${req.url}`);
                 return res.status(403).send('Access Denied');
             }
@@ -370,6 +408,13 @@ class EngineServer {
         // --- Data API (Collection Support) ---
         // Route: /_sys/data/:entity.json
         // Supports GET (Find), POST (Create), PUT (Update), DELETE (Remove)
+
+        // Studio's own list is changed through /_sys/studio/projects/ only, where folders are checked (#129)
+        if (this.manageProjects) this.app.all('/_sys/data/:entity.json', async (req, res) => {
+            // The body is read to its end (and dropped) so that the answer reaches the client
+            if (!req.readableEnded) await new Promise((resolve) => { req.on('end', resolve); req.on('close', resolve); req.on('error', resolve); req.resume(); });
+            if (!res.headersSent) res.status(404).send('Not Found');
+        });
 
         this.app.all('/_sys/data/:entity.json', async (req, res) => {
             const entity = req.params.entity;
@@ -604,8 +649,8 @@ class EngineServer {
                         const pending = structuredClone(entry.values);
                         const checked = await validateWrite(pending, null, true);
                         // A password was never kept: its `required` cannot be met any more
-                        const never = new Set(entry.never);
-                        if ((checked.errors || []).some(e => !never.has(String(e.field).split(/[.[]/)[0]))) return backToConfirm(400, 'internal');
+                        const never = secretNames(entry.never);
+                        if ((checked.errors || []).some(e => never.kindOf(String(e.field)) !== 'secret')) return backToConfirm(400, 'internal');
                         let record = checked.errors ? pending : checked.body;
                         const notifyPlan = await this.notifyPlan(entity, req, entry.inputPage);
                         const now = this.now().toISOString(); // the time of this save, not of the input (#122)
@@ -733,19 +778,43 @@ class EngineServer {
                                 if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !Bracify.isRecordMeta(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
                             }
                         }
-                        // A file field is never rewritten from the list: without a new file the stored one stays (#107)
-                        for (let i = listed.length - 1; i >= 0; i--) if (fileInfo.names.has(listed[i])) listed.splice(i, 1);
-                        if (await fileRefusal(fileInfo)) return;
-                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB);
-                        const checked = await validateWrite(unflattenedBody, { listed });
-                        const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
-                        if (problems.length) return await refuseValidation(problems);
                         const found = (await db.find(entity, { id: updateId }))[0];
                         const existing = found || {};
+                        // A password field sent empty counts as not sent, unless the page showed its value (data-t-shown): the stored
+                        // value stays. Without knowing the password fields, no update may empty a stored value.
+                        const passwordNames = await this.passwordNames(entity);
+                        if (!passwordNames && emptiesStored(existing, unflattenedBody)) {
+                            this.logger(`[Engine] Refused an update of "${entity}": it empties a stored value, and the forms could not be read to tell whether that is a password`);
+                            return await refuse(500, 'internal');
+                        }
+                        const secret = secretNames(passwordNames || []);
+                        const neverSet = (await this.formFieldNames(entity)).filter(n => secret.kindOf(n) === 'secret' &&
+                            schemaScanner.getPath(unflattenedBody, n) === '' && ['', null, undefined].includes(schemaScanner.getPath(existing, n)));
+                        secret.dropBlank(unflattenedBody, shownNames(req.body['data-t-shown']), existing);
+                        // A file field is never rewritten from the list: without a new file the stored one stays (#107); nor is a password
+                        for (let i = listed.length - 1; i >= 0; i--) if (fileInfo.names.has(listed[i]) || secret.kindOf(listed[i])) listed.splice(i, 1);
+                        if (await fileRefusal(fileInfo)) return;
+                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB);
+                        // null clears a list of password fields (pins.0, pins.1) as a whole: checked as fields without a value
+                        const cleared = new Map(); // the list -> the fields in it
+                        for (const n of await this.formFieldNames(entity)) {
+                            const segs = n.split('.');
+                            const at = segs.findIndex((_, i) => i > 0 && schemaScanner.getPath(unflattenedBody, segs.slice(0, i).join('.')) === null);
+                            const list = segs.slice(0, at).join('.');
+                            if (at > 0 && secret.kindOf(list) === 'secret') cleared.set(list, [...(cleared.get(list) || []), n]);
+                        }
+                        for (const list of cleared.keys()) schemaScanner.deletePath(unflattenedBody, list);
+                        // (neverSet: a required password that has no stored value either is an error)
+                        const checked = await validateWrite(unflattenedBody, { listed: [...listed, ...neverSet, ...Array.from(cleared.values()).flat()] });
+                        const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
+                        if (problems.length) return await refuseValidation(problems);
                         // As for POST: a visitor may update that record, but not make it or give an empty one its first field (#149)
                         if (publicWrite && updateId === '__default__' && Object.keys(existing).every(k => k === 'id' || Bracify.RECORD_META.includes(k))) return await refuse(400, 'badId');
                         if (single) delete checked.body.id;
+                        for (const list of cleared.keys()) schemaScanner.setPath(checked.body, list, null);
                         const merged = this.deepMerge(structuredClone(existing), checked.body); // a clone: `existing` is compared with the result
+                        const choices = ssrData.choiceNamesOf(await this.getWriteSchema().catch(() => null), entity);
+                        if (!secret.refillLists(existing, merged, choices)) return await refuse(400, 'passwordList');
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
                         for (const n of listed) {
                             if (schemaScanner.getPath(checked.body, n) !== undefined || (checked.removed || []).includes(n)) continue;
@@ -774,8 +843,14 @@ class EngineServer {
                         if (Bracify.hasSearchKey(req.query)) return await refuse(400, 'deleteSearch');
                         // Refuse an unfiltered delete (it would wipe the whole entity); pagination/sort params are not filters.
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
-                        const deleteFilters = Bracify.expandDateFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k))), limits.timeZone);
+                        let deleteFilters = Bracify.expandDateFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k))), limits.timeZone);
                         if (Object.keys(deleteFilters).length === 0) return await refuse(400, 'deleteNoFilter');
+                        // A condition on a password field follows the rules of a data source: one that cannot be used deletes nothing, and
+                        // the answer is that of a condition that no record meets
+                        if (publicWrite) {
+                            deleteFilters = await ssrData.publicDeleteFilters(entity, deleteFilters, { db, hidden: await this.hiddenFields(entity), attempts: this.passwordAttempts(req) });
+                            if (!deleteFilters) return res.redirect(redirect);
+                        }
                         // The files of the records that go away (#107)
                         // (candidates only from the declared file fields; deleted after the DB operation, and only what no record refers to)
                         const doomed = [];
@@ -854,22 +929,21 @@ class EngineServer {
             const back = (error) => this.redirectBack(req, res, error);
             try {
                 const id = body.id;
-                if (!id) throw new UserError('Project id is required');
-                const records = await db.find('projects', { id });
-                const record = records && records[0];
-                if (!record) throw new UserError(`Project not found: ${id}`);
+                const projects = this.studioData.projects;
+                const record = await projects.findRecord(id);
                 if (action === 'start') {
                     const projectPath = record.path ? path.resolve(record.path) : '';
                     const info = await this.processManager.start(id, projectPath, record.port);
-                    await db.save('projects', id, { ...record, id, status: 'running', pid: info.pid, port: info.port });
+                    // A port saved while the preview was starting is the user's, for the next start
+                    await projects.update(id, (now) => ({ status: 'running', pid: info.pid, ...(String(now.port) === String(record.port) ? { port: info.port } : {}) }));
                 } else {
                     await this.processManager.stop(id);
-                    await db.save('projects', id, { ...record, id, status: 'stopped', pid: '' });
+                    await projects.update(id, { status: 'stopped', pid: '' });
                 }
                 back(null);
             } catch (e) {
                 this.logger(`[Engine] Server control error: ${e.message}`);
-                back(e.userSafe ? e.message : 'Internal Server Error');
+                back(e.userSafe ? e.message : (action === 'start' ? studioText.PREVIEW_FAILED : studioText.UNEXPECTED));
             }
         };
         this.app.post('/_sys/server/start', serverControl('start'));
@@ -877,20 +951,6 @@ class EngineServer {
 
         // --- Studio Data Manager (SSR forms, Issue #9) ---
         if (this.manageProjects) this.studioData.register(this.app);
-
-        // --- System API ---
-        // Studio only (#106): a published project server must not let anyone close or switch its project
-        if (this.manageProjects) {
-            this.app.post('/_sys/api/open-project', (req, res) => {
-                if (this.openProjectHandler) this.openProjectHandler(req, res);
-                else res.status(501).json({ error: 'Handler not configured' });
-            });
-
-            this.app.post('/_sys/api/close-project', async (req, res) => {
-                await this.setCurrentProjectPath(null);
-                res.json({ ok: true });
-            });
-        }
 
         // --- Admin login / logout (#106, project servers only) ---
         if (!this.manageProjects) {
@@ -918,6 +978,7 @@ class EngineServer {
                 this.logger(`[Security] Blocked link to system resource: ${req.url}`);
                 return next();
             }
+            if (!isPublicPath(loc.segments)) return next(); // the answer of a file that is not there
             // Every alias of the root bracify.js (/./, //, %62..., case) is the engine, never a project file (Issue #55)
             if (loc.segments.length === 1 && loc.segments[0].toLowerCase() === 'bracify.js') return this.serveEngine(req, res, next);
             const filePath = loc.file;
@@ -993,7 +1054,7 @@ class EngineServer {
                     this.logger(`[Bracify] SSR Start: ${req.url}`);
 
                     const sources = [], failedEntities = new Set();
-                    let { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities });
+                    const { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities, protectedPage });
 
                     // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
                     // decide before anything is sent
@@ -1016,8 +1077,6 @@ class EngineServer {
                         return await this.serverError(req, res, { page: true });
                     }
 
-                    processed = this.withState(processed, data);
-
                     this.logger(`[Bracify] SSR Done: ${req.url} (Data keys: ${Object.keys(data).filter(k => k !== '_sys')})`);
                     res.vary('Cookie');
                     if (hasProtectedForm) res.set('Cache-Control', 'no-cache');
@@ -1030,9 +1089,9 @@ class EngineServer {
                 }
             } else {
                 // Static file (images, css, etc.)
-                // Relative to the real root so dotfile checks ignore dot-directories above the project (Issue #41)
+                // Relative to the real root (Issue #41). Names that start with "." were judged above: .well-known is public
                 // Express's sendFile encodes the path itself, so the decoded names are passed as-is (Issue #86)
-                res.sendFile(loc.segments.join('/'), { root: loc.root });
+                res.sendFile(loc.segments.join('/'), { root: loc.root, dotfiles: 'allow' });
             }
         });
 
@@ -1061,6 +1120,7 @@ class EngineServer {
             return { html: cached, composed: cached };
         }
         // Load and resolve SSI for the first time
+        const gen = this.templateGen;
         const html = fs.readFileSync(filePath, 'utf-8');
         this.logger(`[Bracify] SSR Cache Miss: ${reqPath}`);
         // Resolve the includes / layouts once (no data, no bindings) and cache the result (avoid binding current
@@ -1068,8 +1128,9 @@ class EngineServer {
         // rendered or fetched before that decision. The first render still starts from the raw file.
         try {
             const renderer = await this.getRenderer();
-            const composed = await renderer.processHTML(html, { _sys: { query: {}, params: {} } }, async (includePath) => this.resolveInclude(includePath), async () => null, null, { processBindings: false });
-            this.templateCache.set(filePath, composed);
+            const composed = await renderer.processHTML(html, { _sys: { query: {}, params: {} } }, async (...include) => this.resolveInclude(...include), async () => null, null, { processBindings: false });
+            // Not when a file was saved meanwhile (#132): the old content would stay
+            if (gen === this.templateGen) this.templateCache.set(filePath, composed);
             return { html, composed };
         } catch (e) {
             this.logger(`[Bracify] Cache Warning Error: ${e.message}`);
@@ -1096,19 +1157,44 @@ class EngineServer {
     }
 
     // Renders a page with the project's data (added to `data`): { html, hasProtectedForm }. fetcher: replaces the data
-    // access; finish(document): changes the finished document; sources / failedEntities: see ssrData.judgeRequired (#127)
-    async renderPage(req, html, data, { fetcher, finish, sources, failedEntities } = {}) {
+    // access; finish(document): changes the finished document; sources / failedEntities: see ssrData.judgeRequired (#127);
+    // protectedPage: only the administrator can see the page (known before the rendering), so it gets the password fields;
+    // state: what the page state holds (all of `data` when it is not given)
+    async renderPage(req, html, data, { fetcher, finish, sources, failedEntities, protectedPage = false, state = data } = {}) {
         // Spam protection (#124): runs on every render, after the cached composed template was used, so no token is ever cached
         let hasProtectedForm = false;
         const beforeSerialize = (document) => {
             if (!this.manageProjects) hasProtectedForm = this.injectProtectionFields(document);
             if (finish) finish(document);
+            this.injectShownNames(document, passwordsOf, protectedPage);
+            if (this.live) this.live.addTag(document, req, data._sys);
+            this.addState(document, state);
         };
+        // The forms of the project: null when they could not be read (or on the Studio server)
+        const schema = this.manageProjects ? null : await this.getWriteSchema().catch(() => null);
+        // The password fields of an entity (null: not known), looked up once per render: a page may hold many forms
+        const passwords = new Map();
+        const passwordsOf = (entity) => {
+            if (schema && !passwords.has(entity)) passwords.set(entity, secretNames(ssrData.fieldNamesOf(schema, entity).passwords));
+            return passwords.get(entity) || null;
+        };
+        // The controls that never get a value from the URL: the password fields of the entity that the form writes, by name
+        const notFromUrl = (el, name) => {
+            if (this.manageProjects) return false;
+            const form = this.formOf(el);
+            const entity = form && schemaScanner.formKind(form) && schemaScanner.entityFromHref(form.getAttribute('action'));
+            if (form && !entity) return false;
+            if (!schema) return !!form;
+            // A control that is not in the page yet (a list item being made) may belong to any form
+            const entities = form ? [entity] : el.isConnected ? [] : Array.from(schema.nameForms.keys());
+            return entities.some(e => passwordsOf(e).kindOf(name) === 'secret');
+        };
+        const withheld = (el, data, config) => this.copiesWithheld(el, data, config.scopeValue, passwordsOf);
         const { timeZone } = settings.effective(this.currentProjectPath);
         const renderer = await this.getRenderer();
-        const rendered = await renderer.processHTML(html, data, async (includePath) => {
+        const rendered = await renderer.processHTML(html, data, async (...include) => {
             // Built files already have includes resolved, but just in case
-            return this.resolveInclude(includePath);
+            return this.resolveInclude(...include);
         }, fetcher || (async (href) => {
             // Data fetcher for SSR
             // Studio Data Manager virtual sources (system server only)
@@ -1122,24 +1208,25 @@ class EngineServer {
                 db,
                 // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
                 maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
-                hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!req.bracifyUser || this.dev }),
+                hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!req.bracifyUser || this.dev, protectedPage }),
+                attempts: this.passwordAttempts(req),
                 timeZone,
                 feeds: this.feeds(),
                 failedEntities,
                 logger: this.logger
             });
-        }), this.logger, { beforeSerialize, sources });
+        }), this.logger, { beforeSerialize, sources, notFromUrl, withheld, notice: this.relationNotice });
         return { html: rendered, hasProtectedForm };
     }
 
     // Inject Client State Script: the state element (window._sys context and the pre-fetched sources, so the
     // client does not fetch them again; read with JSON.parse, also from a fetched page on SPA navigation) and
     // a small script that publishes it as window._sys / window.__BRACIFY_DATA__ for page scripts.
-    withState(html, data) {
+    addState(document, data) {
         const { _sys, ...stateData } = data; // _sys travels once, as `sys`
         const stateScript = ssrData.stateElement(stateData, _sys) +
             `<script>(function () { var s = JSON.parse(document.getElementById('__bracify_state__').textContent); window._sys = s.sys; window.__BRACIFY_SSR__ = true; var d = window.__BRACIFY_DATA__ = s.data, t = s.totals; for (var k in t) if (d[k] && typeof d[k] === 'object') Object.defineProperty(d[k], '_total', { value: t[k], writable: true, configurable: true }); })();</script>`;
-        return ssrData.injectIntoHead(html, stateScript);
+        ssrData.appendToHead(document, stateScript);
     }
 
     // --- Error pages (#127, docs/ja/project-structure.md "エラーページ") ---
@@ -1176,6 +1263,7 @@ class EngineServer {
             const { html } = await this.renderPage(req, page.html, data, {
                 // Empty lists, not null: {site.name} becomes empty instead of staying as it is written
                 fetcher: noData ? async () => [] : undefined,
+                state: noData ? { _sys: data._sys } : data,
                 finish: (document) => {
                     if (noData) errorPage.removeSources(document);
                     errorPage.addNoindex(document);
@@ -1184,7 +1272,7 @@ class EngineServer {
             });
             // A part chosen by the data can be protected too, like on any page
             if (!hasAccessMeta(page.composed) && !allowed(html)) return { denied: true };
-            return { html: this.withState(html, noData ? { _sys: data._sys } : data) };
+            return { html };
         } catch (e) {
             this.logger(`[Bracify] ${name} could not be shown: ${e.message}`);
             return {};
@@ -1194,6 +1282,7 @@ class EngineServer {
     sendError(res, status, body) {
         res.set('Cache-Control', 'no-store');
         res.vary('Cookie');
+        if (this.live && !body.startsWith('<') && this.isPageRequest(res.req)) body = this.live.textPage(res.req, body);
         res.status(status).send(body);
     }
 
@@ -1314,6 +1403,99 @@ class EngineServer {
             changed = true;
         }
         return changed;
+    }
+
+    // The form a control belongs to, null when there is none
+    formOf(el) {
+        const owner = el.getAttribute('form');
+        return owner !== null ? el.ownerDocument.getElementById(owner) : el.closest('form');
+    }
+
+    // Whether a control of an update form copies a password that the page does not get into another field: value="{user.password}".
+    // The records say what was taken out of them (WITHHELD), so a "{ }" is followed in the data of the page, never judged by its name.
+    // scopeValue: the record of the data-t-scope around the control; passwordsOf: see injectShownNames
+    copiesWithheld(el, data, scopeValue, passwordsOf) {
+        const control = el.tagName === 'OPTION' ? el.closest('select') : el;
+        const name = control && control.getAttribute('name');
+        if (!name || !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'OPTION'].includes(el.tagName)) return false;
+        const asText = el.tagName === 'TEXTAREA' || (el.tagName === 'OPTION' && !el.hasAttribute('value'));
+        const text = asText ? el.textContent : el.getAttribute('value') || '';
+        if (!text.includes('{')) return false;
+        const form = this.formOf(control);
+        const entity = form && schemaScanner.formKind(form) === 'PUT' && schemaScanner.entityFromHref(form.getAttribute('action'));
+        const passwords = entity && passwordsOf(entity);
+        if (!passwords || passwords.kindOf(name) === 'secret') return false;
+        // A password field, a group or a list that holds one ({user | json}), or the whole record (no field). A text is never a group,
+        // even where the forms have a password field inside it.
+        const isWithheld = (record, field) => {
+            if (!record || !record[ssrData.WITHHELD]) return false;
+            const kind = field ? record[ssrData.WITHHELD].kindOf(field) : 'secret';
+            if (kind !== 'parent') return kind === 'secret';
+            const value = Bracify.getNestedValue(record, field, false, true);
+            return value !== null && typeof value === 'object';
+        };
+        return Array.from(text.matchAll(/\{\s*([^{}|]+?)\s*(?:\|[^{}]*)?\}/g)).some(([, path]) => {
+            // {password} in a data-t-scope, unless the path finds a value of the page that is not in the record of the scope
+            const found = Bracify.getNestedValue(data, path);
+            if ((found === undefined || found === Bracify.getNestedValue(scopeValue, path)) && isWithheld(scopeValue, path)) return true;
+            const segs = path.split('.');
+            return segs.some((_, i) => {
+                const at = Bracify.getNestedValue(data, segs.slice(0, i + 1).join('.'));
+                const field = segs.slice(i + 1).join('.');
+                // A field of a list is that of its only record; without a field, all the records are meant
+                return Array.isArray(at) && (at.length === 1 || !field) ? at.some(record => isWithheld(record, field)) : isWithheld(at, field);
+            });
+        });
+    }
+
+    // Password fields of update forms (docs/ja/data-api.md "パスワードの項目"): a field without a value is no longer `required` (the
+    // stored value stays), and data-t-shown lists the fields that got a value, because only those can be emptied. A name on
+    // several controls is listed when all of them have a value. passwordsOf(entity): the names of its password fields (secretNames),
+    // null when they are not known. getsPasswords: whether the page may show their values.
+    injectShownNames(document, passwordsOf, getsPasswords) {
+        if (this.manageProjects) return;
+        const controls = new Map(); // form -> its controls
+        for (const el of Array.from(document.querySelectorAll('input[name], select[name], textarea[name]'))) {
+            const form = this.formOf(el);
+            if (controls.has(form)) controls.get(form).push(el); else controls.set(form, [el]);
+        }
+        const isChoice = (el) => ['checkbox', 'radio'].includes(String(el.getAttribute('type') || '').toLowerCase());
+        const valueOf = (el) => {
+            if (el.tagName === 'TEXTAREA') return el.textContent;
+            if (el.tagName === 'SELECT') return Array.from(el.querySelectorAll('option[selected]'), o => o.hasAttribute('value') ? o.getAttribute('value') : o.textContent).join('');
+            if (isChoice(el) && !el.hasAttribute('checked')) return '';
+            return el.getAttribute('value') || '';
+        };
+        for (const form of Array.from(document.querySelectorAll('form'))) {
+            const own = controls.get(form) || [];
+            for (const el of own) if (el.getAttribute('name') === 'data-t-shown') el.remove(); // only the server writes it
+            const entity = schemaScanner.formKind(form) === 'PUT' && schemaScanner.entityFromHref(form.getAttribute('action'));
+            const secret = entity && passwordsOf(entity);
+            if (!secret) continue;
+            const shown = new Map(); // normal name -> whether every control has a value
+            for (const el of own) {
+                const name = el.getAttribute('name').replace(/\\([\\{}])/g, '$1'); // as the browser reads it (escapeBound in engine.cjs)
+                if (secret.kindOf(name) !== 'secret') continue;
+                const filled = valueOf(el) !== '';
+                if (!filled) el.removeAttribute('required');
+                const key = normalName(name);
+                const chosen = String(el.getAttribute('type') || '').toLowerCase() === 'radio';
+                shown.set(key, !shown.has(key) ? filled : chosen ? shown.get(key) || filled : shown.get(key) && filled);
+            }
+            // Going back in the browser puts what was typed back into the inputs, but never a password: a row that was moved would then
+            // stand with the password of another one
+            if (getsPasswords && shown.size) {
+                const typed = own.filter(c => c.hasAttribute('autocomplete') && String(c.getAttribute('type') || '').toLowerCase() !== 'password');
+                for (const el of [form, ...typed]) el.setAttribute('autocomplete', 'off');
+            }
+            const names = Array.from(shown.keys()).filter(n => shown.get(n));
+            if (!names.length) continue;
+            const marker = document.createElement('input');
+            // Braces and backslashes would be read as a placeholder in the browser
+            const value = JSON.stringify(names).replace(/\\\\/g, '\\u005c').replace(/\{/g, '\\u007b').replace(/\}/g, '\\u007d');
+            for (const [k, v] of [['type', 'hidden'], ['name', 'data-t-shown'], ['value', value]]) marker.setAttribute(k, v);
+            form.insertBefore(marker, form.firstChild);
+        }
     }
 
     hasCookieName(header, name) {
@@ -1445,7 +1627,8 @@ class EngineServer {
         };
         const parse = (v, b) => { try { return new URL(v, b); } catch { return null; } };
         const referer = opts.noReferer ? undefined : req.header('Referer');
-        const refUrl = typeof referer === 'string' && referer ? parse(referer, origin) : null;
+        // Without the ?error= of a refusal before: the page would go on saying that nothing was saved (withError puts a new one)
+        const refUrl = typeof referer === 'string' && referer ? parse(stripError(referer), origin) : null;
         const refPath = refUrl ? toPath(refUrl) : null;
         if (typeof value === 'string' && value && !/[\x00-\x1f\x7f\\]/.test(value)) {
             const u = parse(value, refUrl && refPath ? refUrl : origin + '/');
@@ -1471,11 +1654,13 @@ class EngineServer {
 
     // The language, labels and messages of the form a refusal belongs to (#120): among the forms writing this entity with this
     // kind (POST / PUT / DELETE), the one on the Referer's page, else the first one; English and the field names without any.
-    // `never`: names that are a password or file field in any form of the entity (their values are never kept).
+    // `never`: the names of the password and file fields of the entity (their values are never kept).
     async refusalContext(entity, kind, req) {
-        let forms = [];
+        // Without a known form nothing is kept (fail closed)
+        let forms = [], never = [];
         try {
             const schema = await this.getWriteSchema();
+            never = ssrData.fieldNamesOf(schema, entity).all;
             forms = (schema.allForms && schema.allForms.get(entity)) || [];
         } catch (e) { /* no scan: English, field names */ }
         const ofKind = forms.filter(f => f.kind === kind);
@@ -1487,10 +1672,6 @@ class EngineServer {
             if (refPage === '/') refPage = '/index.html';
         }
         const chosen = (refPage && pool.find(f => f.page === refPage)) || pool[0] || null;
-        // First path segments of every password / file control of any form of the entity (a.b, c[d] -> a, c): whatever sits
-        // under such a key is never kept. Without a known form nothing is kept (fail closed).
-        const never = new Set();
-        for (const f of forms) for (const name of f.secret || []) never.add(name.split(/[.[]/)[0]);
         return {
             known: forms.length > 0,
             form: chosen,
@@ -1571,7 +1752,7 @@ class EngineServer {
         res.set('Content-Type', image ? meta.type : uploads.OCTET);
         res.set('Content-Length', String(st.size));
         res.set('X-Content-Type-Options', 'nosniff');
-        res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.set('Content-Security-Policy', "default-src 'none'; sandbox" + (this.manageProjects ? "; frame-ancestors 'none'" : ''));
         res.set('Cache-Control', adminOnly ? 'private, no-store' : 'no-cache');
         if (adminOnly) res.vary('Cookie');
         if (!image) res.set('Content-Disposition', uploads.contentDisposition(meta.name));
@@ -1599,22 +1780,34 @@ class EngineServer {
         const form = (refPage && pool.find(f => f.page === refPage)) || pool[0];
         const autoreplyForm = form.autoreply ? form : (notifyForms.find(f => f.autoreply) || null);
         // secret: password and file fields (never in the webhook); files: the file fields, which the mail shows by their name (#107)
-        const secret = new Set(), files = new Set();
-        for (const f of (schema.allForms && schema.allForms.get(entity)) || forms) {
-            for (const n of f.secret || []) { secret.add(n); if (f.types && f.types[n] === 'file') files.add(n); }
-        }
-        return { form: { ...form, secret: Array.from(secret), files: Array.from(files) }, autoreplyForm };
+        const { all, files } = ssrData.fieldNamesOf(schema, entity);
+        return { form: { ...form, secret: all, files }, autoreplyForm };
     }
 
-    // Password field names of the forms writing an entity that has a data-t-notify form (else none): never handed to a page.
-    // File fields (#107) are handed over only when `showFiles` (the logged-in administrator, or dev mode).
-    // Returns { hide: names to delete, files: file field names handed over (checked per record by the caller),
-    // secret: names a keyword search never looks at, null when they are not known (#125) }.
-    async hiddenFields(entity, { showFiles = false } = {}) {
-        if (this.manageProjects || !this.currentProjectPath) return { hide: [], files: [], secret: [] };
-        try {
-            return ssrData.hiddenFieldsOf(await this.getWriteSchema(), entity, { showFiles });
-        } catch (e) { return { hide: [], files: [], secret: null }; }
+    // The fields of an entity that a page does not get: see hiddenFieldsOf in ssr-data.cjs (`secret` is null when the forms could
+    // not be read). options: showFiles (the logged-in administrator, or dev mode, #107), protectedPage.
+    async hiddenFields(entity, options = {}) {
+        if (this.manageProjects || !this.currentProjectPath) return { hide: [], files: [], secret: [], passwords: [] };
+        return ssrData.hiddenFieldsOf(await this.getWriteSchema().catch(() => null), entity, options);
+    }
+
+    // The names of the password inputs in the forms of an entity, null when the forms could not be read
+    async passwordNames(entity) {
+        if (this.manageProjects) return [];
+        const names = ssrData.fieldNamesOf(await this.getWriteSchema().catch(() => null), entity);
+        return names && names.passwords;
+    }
+
+    // The names of the fields that the forms of an entity check
+    async formFieldNames(entity) {
+        const schema = await this.getWriteSchema().catch(() => null);
+        return Array.from(new Set(((schema && schema.get(entity)) || []).flatMap(f => Array.from(f.fields.keys()))));
+    }
+
+    // The limit on wrong passwords in conditions, for one request (see passwordsMatch in ssr-data.cjs)
+    passwordAttempts(req) {
+        if (!req.passwordAttempts) req.passwordAttempts = { limiter: this.passwordLimiter, key: auth.clientKey(req.ip), seen: new Set() };
+        return req.passwordAttempts;
     }
 
     // Hands a saved record to the notifier. Never throws, never logs a value.
@@ -1641,19 +1834,18 @@ class EngineServer {
     // Puts the submitted values and the per-field errors of a refused form send into the one-time store (#120).
     // Returns the id for the cookie, or null when there is nothing to keep (no values left and no errors).
     keepFlash(req, entity, kind, target, errors, ctx) {
-        const values = Object.create(null);
-        let count = 0;
+        const values = {};
         for (const [name, value] of Object.entries(Bracify.stripRecordMeta(req.body || {}))) {
             const parts = name.split(/[.[]/);
-            if (!ctx.known || parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p)) || ctx.never.has(parts[0])) continue;
-            values[name] = value;
-            count++;
+            if (!ctx.known || parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p))) continue;
+            values[name] = structuredClone(value);
         }
+        const count = Object.keys(secretNames(ctx.never).strip(values)).length;
         const hasErrors = !!errors && Object.keys(errors).length > 0;
         if (!count && !hasErrors) return null;
         let pathname;
         try { pathname = new URL(target, 'http://bracify-internal.local').pathname; } catch (e) { return null; }
-        return this.flash.put({ path: pathname, entity, kind, values: count ? { ...values } : null, errors: hasErrors ? { ...errors } : {} });
+        return this.flash.put({ path: pathname, entity, kind, values: count ? values : null, errors: hasErrors ? { ...errors } : {} });
     }
 
     // Keeps the validated, converted input of a form with data-t-confirm until the confirmation page saves it (#121).
@@ -1669,13 +1861,15 @@ class EngineServer {
             return {};
         }
         const values = structuredClone(converted);
-        for (const name of ctx.never) schemaScanner.deletePath(values, name);
-        const raw = Object.create(null);
+        const never = secretNames(ctx.never);
+        never.strip(values);
+        const raw = {};
         for (const [name, value] of Object.entries(Bracify.stripRecordMeta(req.body || {}))) {
             const parts = name.split(/[.[]/);
-            if (parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p)) || ctx.never.has(parts[0])) continue;
-            raw[name] = value;
+            if (parts[0].startsWith('data-t-') || name === '_method' || parts.some(p => PROTO_SEGMENTS.has(p))) continue;
+            raw[name] = structuredClone(value);
         }
+        never.strip(raw);
         // The confirmation page: resolved like data-t-redirect (same site only, relative to the page of the form), else the input page
         const location = this.safeRedirectTarget(req, req.body['data-t-confirm']) || '/';
         const inputRef = this.safeRedirectTarget(req, undefined);
@@ -1683,9 +1877,9 @@ class EngineServer {
         let inputPath = inputRef ? pathOf(inputRef) : null;
         if (inputPath && /^\/_sys(?:\/|$)/i.test(inputPath)) inputPath = null;
         const entry = {
-            entity, values, raw: { ...raw },
+            entity, values, raw,
             labels: buildFormLabels(values, ctx.form, ctx.lang, schemaScanner.setPath, schemaScanner.getPath),
-            never: Array.from(ctx.never),
+            never: ctx.never,
             confirmPath: pathOf(location), inputPath, inputPage: this.refererPage(req),
             redirect, lang: ctx.lang, access: publicWrite ? 'public' : 'admin', done: false
         };
@@ -1749,21 +1943,19 @@ class EngineServer {
         return url + hash;
     }
 
-    setOpenProjectHandler(handler) {
-        this.openProjectHandler = handler;
-    }
-
-    // The desktop app's folder dialog for the static export (#147): an async () => absolute path, or null when cancelled
+    // The desktop app's folder dialog (#147, #129): an async ({ title, buttonLabel }) => absolute path, or null when cancelled
     setChooseFolderHandler(handler) {
         this.chooseFolderHandler = handler;
     }
 
+    // Shows a file or folder in the file manager of the desktop (#129): (absolute path) => void
+    setShowFolderHandler(handler) {
+        this.showFolderHandler = handler;
+    }
+
     async markProjectStopped(id) {
         try {
-            const records = await db.find('projects', { id });
-            if (records && records[0]) {
-                await db.save('projects', id, { ...records[0], id, status: 'stopped', pid: '' });
-            }
+            await this.studioData.projects.update(id, { status: 'stopped', pid: '' });
         } catch (e) {
             this.logger(`[Engine] Failed to mark project stopped: ${e.message}`);
         }
@@ -1787,6 +1979,7 @@ class EngineServer {
     async setCurrentProjectPath(projectPath) {
         this.currentProjectPath = projectPath;
         this.logger(`[Bracify] Setting project: ${projectPath}`);
+        if (this.live) this.live.close(); // until the project below is ready
 
         // Stop previous watcher
         if (this.watcher) {
@@ -1796,28 +1989,22 @@ class EngineServer {
 
         // Clear cache
         this.templateCache.clear();
+        this.templateGen++;
         clearTimeout(this.writeSchemaTimer);
         this.writeSchemaCache = null;
 
         // Re-init DB
         if (projectPath) {
-            await db.init(projectPath, { dataDir: this.dataDir });
+            await db.init(projectPath, { dataDir: this.dataDir, seeds: !this.manageProjects });
             await this.reconcileProjects();
             // Temp files of a send that never finished (a crash) are removed after an hour (#107)
             if (!this.manageProjects) await uploads.sweepTmp(this.uploadsDir());
 
-            // Start watcher for hot-reload of cache (Windows-friendly recursive watch); off in production mode
-            if (this.watch) try {
-                this.watcher = fs.watch(projectPath, { recursive: true }, (eventType, filename) => {
-                    if (filename && (/\.html$/i.test(filename) || filename.includes('_parts'))) {
-                        // this.logger(`[Bracify] File changed: ${filename}. Clearing cache.`);
-                        this.templateCache.clear();
-                        this.invalidateWriteSchema();
-                    }
-                });
-            } catch (e) {
-                this.logger(`[Bracify] Watch error: ${e.message}`);
+            // Start watcher for hot-reload of cache; off in production mode
+            if (this.watch) {
+                this.watcher = watchTree(projectPath, (file) => this.fileChanged(file), (e) => this.logger(`[Bracify] Watch error: ${e.message}`));
             }
+            if (this.live) await this.live.reset(projectPath);
             this.warmWriteSchema();
             this.warnNoAdminPassword();
         } else {
@@ -1825,9 +2012,22 @@ class EngineServer {
         }
     }
 
+    // A file of the project changed (relative path; null: the system does not say which one)
+    fileChanged(file) {
+        if (file === null || /\.html?$/i.test(file) || file.includes('_parts') || kindOf(file) === 'page') {
+            this.templateCache.clear();
+            this.templateGen++;
+            this.invalidateWriteSchema();
+        }
+        if (this.live) this.live.fileChanged(file);
+    }
+
     start() {
         return new Promise((resolve, reject) => {
             if (this.server) return resolve(this.port);
+            this.processManager.closed = false;
+            if (this.studioData) this.studioData.exporter.open();
+            if (this.onExit && !process.listeners('exit').includes(this.onExit)) process.on('exit', this.onExit);
 
             const onListening = (err) => {
                 // Express 5 passes listen errors (e.g. EADDRINUSE) to the callback
@@ -1840,18 +2040,28 @@ class EngineServer {
             };
             this.server = (this.host ? this.app.listen(this.port, this.host, onListening) : this.app.listen(this.port, onListening))
                 .on('error', (e) => reject(e));
+            // Connections that never sent a request (browsers open some in advance): server.close() would wait for them (#132)
+            const unused = this.unusedSockets = new Set();
+            this.server.on('connection', (socket) => {
+                unused.add(socket);
+                socket.once('close', () => unused.delete(socket));
+            });
+            this.server.on('request', (req) => unused.delete(req.socket));
         });
     }
 
     async stop() {
         clearTimeout(this.writeSchemaTimer);
-        await this.processManager.stopAll();
+        // A running export records what it wrote, for which it needs the database
+        await Promise.all([this.processManager.stopAll(), this.studioData && this.studioData.exporter.stop()]);
+        if (this.onExit) process.off('exit', this.onExit);
         return new Promise((resolve, reject) => {
             if (this.watcher) {
                 this.watcher.close();
                 this.watcher = null;
             }
 
+            if (this.live) this.live.close();
             if (!this.server) return resolve();
             this.server.close(async (err) => {
                 if (err) return reject(err);
@@ -1860,6 +2070,9 @@ class EngineServer {
                 this.logger('[Bracify] Server stopped');
                 resolve();
             });
+            for (const socket of this.unusedSockets) socket.destroy(); // requests being answered are not cut off
+            // Studio's window keeps its connection open, and quitting must not wait for it
+            if (this.manageProjects) this.server.closeAllConnections();
         });
     }
 }

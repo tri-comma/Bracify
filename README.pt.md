@@ -40,11 +40,11 @@ Vamos começar criando uma página simples. Leva apenas 4 passos.
 
 Baixe em [Releases](https://github.com/tri-comma/Bracify/releases) o arquivo `Bracify-Studio-…zip` para o seu computador, extraia-o e inicie o Studio (não é preciso ter Node.js). Os passos estão em [Install and Start](./docs/en/install.md). Não escolha "Source code": não é o Studio. Se ainda não houver um zip cujo nome comece com `Bracify-Studio-`, ou no Linux, [inicie a partir do código-fonte](./docs/en/deployment.md#development-flow).
 
-Com o Studio aberto, selecione uma nova pasta de trabalho. Veja [Studio](./docs/en/studio.md) para mais detalhes sobre as telas.
+Com o Studio aberto, crie um projeto com "New project" (isso cria uma pasta com um `index.html`). Veja [Studio](./docs/en/studio.md) para mais detalhes sobre as telas.
 
 ### 2. Criar o HTML
 
-Crie um arquivo chamado `index.html` e escreva o seguinte:
+Abra esse `index.html` no seu editor habitual ("Show files" no Studio mostra onde ele está) e substitua o conteúdo pelo seguinte:
 
 ```html
 <!DOCTYPE html>
@@ -74,7 +74,7 @@ Crie um arquivo chamado `/_sys/data/info.json` e escreva o seguinte:
 
 ### 4. Executar
 
-Pressione o botão `Start Server` no Studio e abra `localhost:3000`. Você verá `Olá Bracify!`.
+Pressione "Start preview" no Studio e depois "Open preview". Você verá `Olá Bracify!` no navegador.
 O servidor lê o `index.html` e o `info.json` ao iniciar, resolve o SSI (Server Side Includes) em memória e retorna a resposta.
 Ao editar e salvar um arquivo, o monitoramento a nível de sistema operacional atualiza instantaneamente o template na memória.
 
@@ -185,7 +185,7 @@ A especificação detalhada está em `docs/`. A referência está disponível em
 | Arquivo | Conteúdo |
 | --- | --- |
 | [`docs/en/README.md`](./docs/en/README.md) | Índice da documentação |
-| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio (launcher, painel de administração, gerenciador de dados, scaffold) |
+| [`docs/en/studio.md`](./docs/en/studio.md) | Bracify Studio (lista de projetos, pré-visualização, gerenciador de dados, scaffold) |
 | [`docs/en/project-structure.md`](./docs/en/project-structure.md) | Estrutura do projeto, renderização (SSR / CSR / SPA), carregamento do motor do lado do cliente |
 | [`docs/en/attributes.md`](./docs/en/attributes.md) | Atributos personalizados (`data-t-include`, `data-t-source`, `data-t-list`, `data-t-if`, ...), formulários e gravação |
 | [`docs/en/pipes.md`](./docs/en/pipes.md) | Pipes (filtros) e filtros embutidos |

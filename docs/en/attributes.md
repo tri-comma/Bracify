@@ -87,7 +87,7 @@ The include path can contain the placeholder `{ }`, so you can switch the file t
 ```
 
 - If the value is empty (e.g. the parameter is not specified) or loading is rejected by the restrictions below, nothing is expanded and the element's original content is left as is (the same applies when a circular include, the nesting limit, or the per-render include limit is hit).
-- **Path restrictions**: The expanded path must stay inside the project. Paths containing `..`, paths containing the `_sys` directory, paths containing `:` (such as `C:` or `http:`), and paths starting with `\` are not loaded (same for SSR and CSR). Nothing is expanded if the specified file does not exist, either.
+- **Path restrictions**: The expanded path must stay inside the project. Paths containing `..`, paths containing the `_sys` directory, paths containing `:` (such as `C:` or `http:`), and paths starting with `\` are not loaded (same for SSR and CSR). When the name comes from the value of a `{ }`, names starting with `.` (such as `.env`) and the `mock-data.json` at the top are not loaded either. Nothing is expanded if the specified file does not exist, either.
 - **Security note**: If you use a URL parameter directly as the path, visitors can insert any HTML in the project (including parts in `_parts/`). If the possible targets are known, we recommend using `data-t-if` to output a fixed-path include for each candidate.
 
   ```html
@@ -226,14 +226,56 @@ You can display data by writing `{datasource_name.item_name}` in the HTML text o
   </ul>
   ```
 
-  - The source name is tried as `X + s`, `X + es`, (for names ending in `y`) `ies`, and finally `X` itself; the first one that exists is used.
-  - `id` values are compared as strings. If no record matches, it behaves like any other undefined value.
+  The reverse direction (the books of an author) and parents and children within the same data work the same way.
+
+  ```html
+  <link data-t-source="authors" href="_sys/data/authors.json">
+  <link data-t-source="books" href="_sys/data/books.json">
+  <link data-t-source="categories" href="_sys/data/categories.json">
+
+  <!-- authors: [{ "id": 1, "name": "Mori" }] -->
+  <!-- books: [{ "id": 1, "title": "Lighthouse", "author_id": 1 }] -->
+  <div data-t-list="authors">
+    <h2>{authors.name} ({authors.books._length} books)</h2>
+    <ul>
+      <li data-t-list="authors.books">{authors.books.title}</li>
+    </ul>
+  </div>
+
+  <!-- categories: [{ "id": 1, "name": "Books" }, { "id": 2, "name": "Novels", "parent_id": 1 }] -->
+  <ul>
+    <li data-t-list="categories">{categories.name} (parent: {categories.parent.name}, children: {categories.children._length})</li>
+  </ul>
+  ```
+
+  | You write | It means |
+  | :--- | :--- |
+  | `books.author` | The author whose `id` equals the `author_id` of the book |
+  | `authors.books` | The list of books whose `author_id` equals the `id` of the author (an empty list when there are none, with a `_length` of `0`) |
+  | `categories.parent` | The record of the same data whose `id` equals the `parent_id` |
+  | `categories.children` | The list of the records of the same data whose `parent_id` equals the `id` |
+
+  **How names are matched**: it works when the names match and the data is loaded without conditions (`<link data-t-source="authors" href="_sys/data/authors.json">` for `author_id`).
+
+  - From the `author` of `author_id`, the data source names `authors` (`s`), `es`, (for names ending in `y`) `ies`, and finally `author` itself are tried in this order; the first one that exists is used, and later candidates are not tried even if it has no matching record. The reverse direction is the opposite.
+  - The foreign key is named `author_id` or `authorId`. It is compared with `id` as a string. In the reverse direction and for parents and children, empty values and arrays saved by a multiple choice are linked to nothing.
   - A real `category` property on the object always takes precedence.
-  - Chains such as `article.category.parent.name` work too.
-  - `article.category` itself resolves to the whole related record, so it can be used with `data-t-scope="article.category"` or `data-t-if="article.category"`.
+
+  **Notes**
+
+  - **Only the loaded data is counted**: if the `books` data source has conditions or a `_limit`, `{authors.books._length}` is the number among those. When you write `_fields`, include `author_id`. The loaded records are [in the page source](./security.md) even when only the number is shown.
+  - A list is not displayed by `{authors.books}`. Use `_length` or `data-t-list`.
+  - Start `authors.books` and `categories.parent` from the name of the row. Inside `data-t-scope="author"` too, write `{author.books._length}` (`{books._length}` is the number of all `books`).
+  - Chains such as `article.category.section.name` work, and the whole related record can be used in `data-t-scope="article.category"` or `data-t-if="article.category"`. It works in `{ }`, `data-t-if`, `data-t-list`, `data-t-scope` and attribute bindings, identically in SSR and CSR.
   - Form auto-binding (prefilling inputs by `name`) does NOT follow relations; use the foreign key field instead (e.g. `name="category_id"`).
-  - The first existing source name is used even if it has no matching record; later candidates are not tried.
-  - It works in `{ }`, `data-t-if`, `data-t-list`, `data-t-scope` and attribute bindings (`href="/cat.html?id={article.category.id}"`), identically in SSR and CSR.
+  - **When nothing is shown**: check that the related data is loaded before the place that uses it. The result is also empty, not `0`, when there are books but none of them has an `author_id` field (the same goes for `children` when no record has a `parent_id` field). The reason appears in the server log (in Studio, "Help" > "Show log" in the menu), in the export warnings, and in the browser console in local mode.
+
+  **Loading under another name, and two foreign keys**
+
+  - When no data source has a matching name, the data name in the `href` is used (`books` for `_sys/data/books.json`). Only a data source that is not narrowed down (no conditions, or only `_sort` / `_order`) is used this way. To use `{book.author.books._length}` in a `book.html` that loads a single record, load `books` without conditions too. When there are records that must not be seen, such as drafts, keep the conditions and load them under the name `books` (`books.json?status=published`).
+  - `parent` and `children` do not look in a data source with `id`, `_limit` or `_offset`. On a page that has data named `children`, `categories.children` means that data.
+  - The row itself may have any name and conditions (`{countryFilter.books._length}` if the authors are loaded as `countryFilter`). To use narrowed-down books, write the name of that data source (`{authors.newBooks._length}`).
+  - With two foreign keys, `author_id` and `editor_id`, add `<link data-t-source="editors" href="_sys/data/authors.json">`. `{books.editor.name}` and `{editors.books._length}` use `editor_id` (while no book has an `editor_id` field at all, `editors.books` uses `author_id`). For a key such as `manager_id` that points to the same data, load it as `managers`.
 
 - **Numeric Calculations (Arithmetic)**:
   You can perform arithmetic operations (`+`, `-`, `*`, `/`, `%`) and use parentheses `()` inside placeholders `{ }` to calculate numeric values without writing JavaScript. Combine data values and numeric literals, and pass the result to subsequent pipes (`|`).
@@ -330,8 +372,8 @@ If a `name` attribute is specified for `input`, `select`, or `textarea` elements
 
 - **Priority for Automatic Binding**:
     1. **Values of a refused send**: after a form send is refused and the visitor comes back, the values sent are filled in, the first time only (not `type="password"` or `type="file"`; [showing input errors](data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
-    2. **Current data context**: Sets the value from the properties of data specified by `data-t-scope`, etc.
-    3. **URL Parameters (`_sys.query`)**: If there is an item with the same name as `name` in the page URL's query parameters, that value is set. If a parameter is repeated (`?tag=a&tag=b`), the last value is used (in both SSR and CSR).
+    2. **Current data context**: Sets the value from the properties of data specified by `data-t-scope`, etc. (`type="password"` inputs are empty except on pages only the administrator can see; [password fields](data-api.md#password-fields)).
+    3. **URL Parameters (`_sys.query`)**: If there is an item with the same name as `name` in the page URL's query parameters, that value is set. If a parameter is repeated (`?tag=a&tag=b`), the last value is used (in both SSR and CSR). Password inputs are never filled from the URL.
 
 - **Specifying Data with `data-t-scope`**:
     By writing `data-t-scope="article"` on a container element (`div`, `form`, etc.), you can specify the "default data source" within that element. As a result, the internal `name="title"` will automatically refer to `article.title`.

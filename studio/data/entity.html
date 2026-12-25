@@ -52,6 +52,10 @@
                 "Use the file" replaces the data with the file: {sync.removed} records that are not in the file are deleted, and
                 {sync.replaced} records change to what the file says.
             </p>
+            <p data-t-if="sync.password" style="font-size: 0.85rem; color: #f59e0b;">
+                Passwords that are not in the file are removed from the data too, and cannot be brought back. To change the data
+                and keep them, use "Edit" below or a form on a page of the project.
+            </p>
             <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
                 "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
                 If you put the file in Git or publish it, check first that it holds no personal information.
@@ -85,6 +89,10 @@
             <p style="font-size: 0.85rem; color: var(--text-muted);">
                 "Use the file" replaces the data with the file: {sync.removed} records that are not in the file are deleted, and
                 {sync.replaced} records change to what the file says.
+            </p>
+            <p data-t-if="sync.password" style="font-size: 0.85rem; color: #f59e0b;">
+                Passwords that are not in the file are removed from the data too, and cannot be brought back. To change the data
+                and keep them, use "Edit" below or a form on a page of the project.
             </p>
             <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
                 "Save to the file" rewrites the file with the current data. Data received from forms goes into the file too.
@@ -187,6 +195,7 @@
                                         <input data-t-if="records.cells.isChecked" type="checkbox" name="{records.cells.name}" checked>
                                         <input data-t-if="records.cells.isUnchecked" type="checkbox" name="{records.cells.name}">
                                         <textarea data-t-if="records.cells.isTextarea" name="{records.cells.name}">{records.cells.value}</textarea>
+                                        <p data-t-if="records.cells.isFixed" style="font-size: 0.85rem; color: var(--text-muted);">{records.cells.value}<br>A list or a group of values cannot be edited here. Saving keeps it as it is. Edit it with a form on a page of the project.</p>
                                         <input data-t-if="records.cells.isPlain" type="{records.cells.inputType}" name="{records.cells.name}" value="{records.cells.value}">
                                     </div>
                                     <button type="submit" class="btn-primary">Save</button>
@@ -217,6 +226,7 @@
                     </select>
                     <input data-t-if="schema.fields.isCheckbox" type="checkbox" name="{schema.fields.name}">
                     <textarea data-t-if="schema.fields.isTextarea" name="{schema.fields.name}"></textarea>
+                    <p data-t-if="schema.fields.isFixed" style="font-size: 0.85rem; color: var(--text-muted);">A list or a group of values cannot be entered here. Add it with a form on a page of the project.</p>
                     <input data-t-if="schema.fields.isPlain" type="{schema.fields.inputType}" name="{schema.fields.name}">
                 </div>
                 <button type="submit" class="btn-primary">Create</button>

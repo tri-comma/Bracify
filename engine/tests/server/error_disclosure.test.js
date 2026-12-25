@@ -99,7 +99,7 @@ test('malformed JSON -> 400 with no disclosure', async () => {
 
 test('malformed JSON on system API -> 400 with no disclosure', async () => {
     await withServer(async ({ base, dir }) => {
-        const res = await req(base, '/_sys/api/close-project', { method: 'POST', headers: JSON_H, body: '{nope' });
+        const res = await req(base, '/_sys/studio/projects/open', { method: 'POST', headers: JSON_H, body: '{nope' });
         const text = await res.text();
         assert.strictEqual(res.status, 400, text.slice(0, 300));
         assertNoLeak(text, { dir });
@@ -152,7 +152,7 @@ test('DELETE method with no body removes by query id (no 500)', async () => {
 
 test('system API POST with no body does not 500 / leak', async () => {
     await withServer(async ({ base, dir }) => {
-        const res = await req(base, '/_sys/api/close-project', { method: 'POST' });
+        const res = await req(base, '/_sys/studio/projects/open', { method: 'POST' });
         const text = await res.text();
         assert.ok(res.status < 500, `status ${res.status}: ${text.slice(0, 300)}`);
         assertNoLeak(text, { dir });

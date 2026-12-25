@@ -16,6 +16,7 @@ const require = createRequire(import.meta.url);
 const feedsLib = require('../../server/feeds.cjs');
 const { Feeds, parseFeed, fetchText, isPublicAddress, splitHref } = feedsLib;
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const staticBuild = require('../../server/static-build.cjs');
 const { csr } = require('../core/helpers.cjs');
 const sqlite3 = require('sqlite3');
@@ -383,8 +384,8 @@ test('#150 Studio: feeds listed read-only, feed.json, Refresh now, and the Feed 
         const post = (url, fields = {}, headers = {}) => fetch(base + url, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: base + '/', ...headers }, body: new URLSearchParams(fields).toString() });
         const dir = path.join(tmpRoot, 'proj');
         write(dir, 'index.html', SITE_PAGE(`${origin}/note.xml?_limit=3`));
-        let r = await post('/_sys/data/projects.json', { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
-        assert.ok(r.status === 302 || r.status === 303);
+        let r;
+        await registerProject(server, { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
 
         let list = await server.studioData.fetch('_sys/studio/entities.json?project=p');
         const row = list.find(e => e.entity === 'videos');
@@ -690,8 +691,7 @@ test('#150 Studio: one row per feed URL, even when two feeds share a name or a f
         write(dir, 'index.html', `<!DOCTYPE html><html><head><link data-t-source="videos" href="${yt}?_limit=1"><link data-t-source="videos" href="${yt}?_limit=2">
 <link data-t-source="posts" href="_sys/data/posts.json"><script src="bracify.js"></script></head><body><ul><li data-t-list="posts">{posts.title}</li></ul></body></html>`);
         write(dir, 'news.html', `<!DOCTYPE html><html><head><link data-t-source="videos" href="${note}"><link data-t-source="posts" href="${origin}/echo.xml?channel_id=a&amp;b=1"></head><body></body></html>`);
-        const r = await post('/_sys/data/projects.json', { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
-        assert.ok(r.status === 302 || r.status === 303);
+        await registerProject(server, { id: 'p', name: 'p', path: dir, port: '0', status: 'stopped' });
         const list = await server.studioData.fetch('_sys/studio/entities.json?project=p');
         const feedRows = list.filter(e => e.isFeed).map(e => [e.entity, e.url]);
         const echo = `${origin}/echo.xml?channel_id=a&b=1`;

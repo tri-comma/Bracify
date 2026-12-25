@@ -18,18 +18,26 @@ class ProcessManager {
     constructor(logger, options = {}) {
         this.logger = logger || (() => { });
         this.onUnexpectedExit = options.onUnexpectedExit || null;
-        this.starting = new Set(); // ids with a start() in flight
+        this.starting = new Map(); // id -> promise of the start() in flight
+        this.closed = false; // stopAll() was called: a start still looking for a port must not make a process any more
         this.processes = new Map(); // id -> { id, pid, port, path, startedAt, child }
         this.reservedPorts = new Set(); // ports handed out but not yet listening
     }
 
-    isPortFree(port) {
-        return new Promise((resolve) => {
-            const srv = net.createServer();
-            srv.once('error', () => resolve(false));
-            srv.once('listening', () => srv.close(() => resolve(true)));
-            srv.listen(port);
-        });
+    // Each address on its own: on macOS and Windows a port that another program uses on one address can still be taken on
+    // another one, and the browser could then open that program
+    async isPortFree(port) {
+        for (const address of ['::', '0.0.0.0', '127.0.0.1', '::1']) {
+            const error = await new Promise((resolve) => {
+                const srv = net.createServer();
+                srv.once('error', resolve);
+                srv.once('listening', () => srv.close(() => resolve(null)));
+                srv.listen(port, address);
+            });
+            // Other errors of an IPv6 address: this computer has no IPv6
+            if (error && (!address.includes(':') || error.code === 'EADDRINUSE' || error.code === 'EACCES')) return false;
+        }
+        return true;
     }
 
     async findFreePort(preferred) {
@@ -59,17 +67,25 @@ class ProcessManager {
         projectId = String(projectId);
         // Synchronous guard: check + set before any await
         if (this.processes.has(projectId)) {
-            throw new UserError(`Project "${projectId}" is already running (port ${this.processes.get(projectId).port})`);
+            throw new UserError(`The preview is already running (port ${this.processes.get(projectId).port}).`);
         }
         if (this.starting.has(projectId)) {
-            throw new UserError(`Project "${projectId}" is already starting`);
+            throw new UserError('The preview is already starting.');
         }
-        this.starting.add(projectId);
+        const job = this.doStart(projectId, projectPath, port);
+        this.starting.set(projectId, job);
         try {
-            return await this.doStart(projectId, projectPath, port);
+            return await job;
         } finally {
             this.starting.delete(projectId);
         }
+    }
+
+    // Stop a project that may still be starting (between two attempts a starting one has no process to stop)
+    async stopWhenStarted(id) {
+        const job = this.starting.get(String(id));
+        if (job) await job.catch(() => { });
+        return this.stop(id);
     }
 
     async doStart(projectId, projectPath, port) {
@@ -85,6 +101,7 @@ class ProcessManager {
         for (let attempt = 0; ; attempt++) {
             const actualPort = await this.findFreePort(candidate); // reserves the port
             try {
+                if (this.closed) throw new Error('The server is stopping');
                 return await this.spawnChild(projectId, resolved, actualPort);
             } catch (e) {
                 if (attempt < 5 && e.code === 'EADDRINUSE') { candidate = actualPort + 1; continue; }
@@ -101,9 +118,12 @@ class ProcessManager {
             // preview servers (BRACIFY_DATA_DIR would make every project share one data.db)
             const env = { ...process.env };
             for (const k of ['PORT', 'BRACIFY_DATA_DIR', 'BRACIFY_HOST', 'BRACIFY_TRUST_PROXY']) delete env[k];
-            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev'], {
+            // Inside the desktop app execPath is Electron: without this the child would open as another app
+            if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+            // ipc: start.cjs ends when this channel closes, so a crash of Studio leaves no preview behind
+            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev', '--studio-preview'], {
                 env,
-                stdio: ['ignore', 'pipe', 'pipe'],
+                stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
                 windowsHide: true
             });
             const info = { id, pid: child.pid, port, path: projectPath, startedAt: new Date().toISOString(), child };
@@ -181,6 +201,7 @@ class ProcessManager {
 
     // Synchronous best-effort kill, for process 'exit' handlers
     killAllSync() {
+        this.closed = true;
         for (const info of this.processes.values()) {
             const pid = info.child.pid;
             if (pid === undefined) continue;
@@ -205,6 +226,7 @@ class ProcessManager {
     }
 
     async stopAll() {
+        this.closed = true;
         await Promise.all([...this.processes.keys()].map(id => this.stop(id)));
     }
 }

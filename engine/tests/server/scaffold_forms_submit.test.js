@@ -14,6 +14,7 @@ import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
 const EngineServer = require('../../server/index.cjs');
+const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -109,7 +110,7 @@ before(async () => {
     await studio.start();
     await studio.setCurrentProjectPath(studioDir);
     studioBase = `http://localhost:${studio.port}`;
-    await studioPost('/_sys/data/projects.json', { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
+    await registerProject(studio, { id: 'u', name: 'User Proj', path: userDir, port: '0', status: 'stopped' });
     const r = await studioPost('/_sys/studio/scaffold?project=u&entity=posts', { 'data-t-redirect': '/data/index.html?project=u&scaffolded=posts' });
     assert.strictEqual(r.status, 303);
     assert.ok(fs.existsSync(path.join(userDir, 'posts', 'index.html')), 'scaffold wrote posts/index.html');

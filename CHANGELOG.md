@@ -10,6 +10,36 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 
 ### English
 
+#### What you need to do: passwords and files starting with `.`
+
+This version stops passwords and files starting with `.` (such as `.env`) from getting into published pages and folders. If
+you have no form with a password input (`type="password"`) and have never published a static export, this
+change needs nothing from you. Otherwise check these in order. The other changes that may need something from you are under
+"Breaking changes" below.
+
+1. **You published a static export made with an earlier version**: files starting with `.` may have been published with it.
+   1. Turn on the display of hidden files, and look in the export folder and in the folder on your hosting for names that
+      start with `.`, such as `.env` or `.git`.
+   2. Delete those you did not put there on purpose. Keep the ones you need, such as `.htaccess`.
+   3. If a deleted file had passwords or keys in it, change them.
+2. **You published pages that load data with a password field** (`data-t-source`), as a site or a static export: the
+   passwords may have been in the page source.
+   1. Update Bracify, then publish or export again, and replace the published files.
+   2. Open such a page, show its source in the browser, and check that no password is there.
+   3. Have the passwords in that data changed.
+3. **An admin page shows or edits passwords**: write `<meta name="bracify-access" content="admin">` in the `<head>` of the
+   page or its layout. Open the page in the Studio preview and check that the value appears (it does not for entities with
+   `data-t-notify`).
+4. **A page checks a password in a condition** (`?email={?email}&password={?password}`): try it with a right and a wrong
+   password. It works when the other conditions leave exactly one record and the password is exactly the same. After 10
+   wrong ones within 15 minutes, that visitor has to wait.
+5. **An update form edits a list with passwords** (`members.0.password`): number the rows.
+   1. Add an input such as `<input name="members.0.id">` to each row of the form.
+   2. Open the page, enter a different number for each row (1, 2 and so on), and save without changing anything else.
+   3. From then on, rows can be reordered, added, removed and edited in one save. Give a row you add an unused number.
+6. **You use `.htaccess` or `.nojekyll` with a static export**: put the file into the export folder yourself. The Studio
+   export keeps the ones already there.
+
 #### Breaking changes
 
 - In production mode (`node engine/start.cjs` without `--dev`, and every site published from Studio), Data API writes
@@ -18,7 +48,12 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   2. Set an admin password on the Studio settings screen, and add a login page (`/_sys/auth/login`) for admin pages.
   3. Protect admin pages with `<meta name="bracify-access" content="admin">`.
   Development mode (`--dev`, the Studio preview) only logs a warning.
-- `/_sys/api/open-project` and `/_sys/api/close-project` exist only on the Studio server; elsewhere they are 404 (#106).
+- Starting Studio now shows your project list in the Studio window. The Launcher and the dashboard at `localhost:3000` are
+  gone (#129).
+- Studio and its previews can be opened only on that computer. A preview can no longer be seen from a phone on the same
+  Wi-Fi. To check on a phone, publish the site first and open it there (#129).
+- `/_sys/api/open-project`, `/_sys/api/close-project` and Data API writes on the Studio server were removed (#129).
+- Closing the window quits Studio and stops the previews, on macOS too (#129).
 - A refused Data API form send (a validation error and so on) goes back to the page it was sent from (the `Referer`)
   instead of `data-t-redirect`, which is now used only on success (#120). To migrate, show `{_sys.query.error}` on
   the form's page instead of the `data-t-redirect` page. The messages changed too: they use the field's `<label>` text
@@ -60,9 +95,29 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
     instead of all of them. `tags=red` no longer matches a list with that one item; use `_q=red&_q_in=tags`.
   - Without `_sort`, the order is still that of the file. A static site made with `mock-data.json` follows these rules
     once you export it again.
+- Names that were empty until now can show related records (#57). What already shows a value does not change.
+  - `{authors.books._length}` and `data-t-list="authors.books"` work when both are loaded and the books have `author_id`.
+    `data-t-if="!authors.books"` can change too. If only some records have a field with the name of loaded data, the
+    others now show the related records.
+  - `{x.parent.name}` and `{x.children._length}` show a value for data with `parent_id`.
+  - `{books.author.name}` also works when `authors.json` is loaded without conditions under another name.
+  - The Studio Data screen no longer lists the names of relations as fields.
 - `404.html` and `500.html` at the top of a project are now error pages (#127). If you already have such a file, it is
   shown for missing pages or internal errors, and opening `/404.html` directly answers 404 instead of 200. Without a
   `404.html`, a missing page shows `Not Found` instead of `Cannot GET /...` (other methods too).
+- Files and folders starting with `.` are no longer public. The server answers 404 (`.html` files too), and static exports
+  (the Studio export and the CLI build) leave them out. The one exception is `.well-known` at the top of the project, which
+  the server and publishing from Studio now deliver too. The server no longer delivers the `mock-data.json` at the top.
+- The values of password fields (`type="password"` in a form) are handed only to pages with
+  `<meta name="bracify-access" content="admin">`, in the Studio preview too. For entities with `data-t-notify` no page gets
+  them, as before. `_sort` by a password field is ignored, and a condition on one works only as in step 4 above.
+- Saving an update form with the password input empty keeps the stored password. With JSON, send `null` to remove it.
+- After an input error, the password inputs of an update form come back empty, also on admin pages. Enter a new password again.
+  When you go back in the browser to an update form that showed a password, what you typed is not kept.
+- An update that would lose a stored password is refused with a message, and nothing is saved: for example, when rows of a
+  list without an `id` are reordered, added or removed and also edited in one save,
+  or when a row that was emptied earlier is filled in again without a password. Emptying a row does not remove it.
+- When the forms of the project cannot be read (a locked file, for example), a static export stops and says why.
 - Starting Studio from source now needs Node.js 22.12 or later, and Windows 10 or later or macOS 13 or later (#116).
   Studio now runs on Electron 45. Electron itself is downloaded the first time you run `npm start`, so that start needs
   an internet connection and takes a while. The Node.js version needed on the server you publish to does not change.
@@ -119,6 +174,11 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   the fields `_fields` leaves out. A `DELETE` with `_q` or `_q_in` is refused.
 - Long texts (#126): `{ contact.message | lines }` shows the line breaks of a text, and `{ article.body | markdown }` shows
   headings, lists, bold and links written with simple marks. HTML in the text is shown as text and never runs.
+- Relations the other way round (#57): `{authors.books._length}` counts the books of each author, and
+  `data-t-list="authors.books"` lists them, by the same `author_id`. In data with `parent_id`, `{categories.parent.name}`
+  is the parent and `categories.children` the list of children. There is nothing new to write or set. Only the loaded
+  records are counted. When nothing shows, the reason is in the server's log, the warnings of a static build, or the
+  browser's console in local mode.
 - Local mode and `mock-data.json` support `*` and nested fields (`meta.isbn=...`) in conditions and `_sort` (#125).
 - Your own error pages (#127): `404.html` at the top of the project is shown, with status 404, for pages that do not
   exist. Layouts, parts and data sources work in it, also for URLs in subfolders. `500.html` is shown for internal
@@ -127,6 +187,15 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   engines as empty pages (#127). If data of the page cannot be read (a database that is down, a broken data file), the
   answer is 500, not 404. Static builds do not write out pages whose required data is missing; pages that depend on the
   URL (`?id=...`) cannot answer 404 on a static host.
+- Studio's project list (#129): "New project" creates a folder with the minimum files. "Open project" lets you choose a
+  folder instead of typing a path. "Remove from list" never deletes the folder or its files. "Show files" shows the
+  folder, and "Change folder" points a project to another folder, such as one you moved.
+- The project list is stored in `.bracify/studio/data.db` in your home folder (#129). The earlier list and the Launcher's
+  history are brought over on the first start, and anything that could not be read is tried again on the next start. The
+  original files are not changed.
+- The Studio preview updates by itself when you save (#132): pages, parts, CSS, JavaScript, images,
+  `_sys/data/*.json`, and changes made on Studio's data screens. A CSS change keeps what you have typed, and while you
+  are filling in a form you choose when to update. Published sites are not affected.
 - Studio for Windows and Mac can be downloaded as a zip: extract it and start it, without Node.js (#116). The downloads
   are not signed, so a warning appears the first time. See [Install and Start](./docs/en/install.md). On Linux, start
   Studio from source as before.
@@ -174,10 +243,59 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - In local mode, sorting by a field that some records do not have no longer mixes up the whole list (#125).
 - Requests that match nothing and do not get the `404.html` now all answer `Not Found`, whatever the method or the kind
   of file (#127).
+- In local mode, data that only the previous page had loaded is no longer used after a link is followed (#57).
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
+- Studio did not start when "Start Server" was pressed in the Launcher (#129).
+- If you quit Studio during an export, the files written so far are recorded, and you can export to the same folder again
+  (#129).
+- Stronger checks keep Studio's operations from being called from outside its own screens (#129).
+- Security: password fields with a name such as `user[password]`, or placed outside the form with `form="..."`, are
+  recognized everywhere: in pages, notification mail, the webhook and the input kept after an input error. For entities
+  with `data-t-notify`, file fields not handed to a page cannot be used in its conditions or sorting either.
+- Security: whether Studio may write an entity to its data file is now decided by the same rule for password fields as in
+  pages. When a page cannot be read, the file is not written.
+- "Edit" in Studio no longer removes the rows of a list, and the fields of a row, that are not on the screen. A field that holds a
+  whole list or a group of values is only shown there: it no longer turns into text. Change it with a form on your site.
+- Fields hidden by `data-t-if`, and disabled ones, always keep their stored value when an update form is saved, also when they are
+  outside the form (`form="..."`). Inside a row of a list they do not: a list is replaced as a whole.
+- Security: password inputs are never filled from the URL, and a path in `data-t-include` that comes from a `{ }` value
+  cannot load names starting with `.`.
+- After a refused form is corrected and saved, the page no longer keeps showing the earlier error message.
+- Data containing `$` followed by certain characters no longer breaks the page.
+- In development mode on Linux, the second and later saves from some editors were not picked up (#132).
+- Stopping a preview could take a long time while a browser was still connected to it (#132).
 
 ### 日本語
+
+#### する必要があること: パスワードと「.」で始まるファイル
+
+この版から、パスワードと「.」で始まるファイル（`.env` など）が、公開したページやフォルダに入らなくなります。パスワードの欄
+（`type="password"`）のあるフォームが無く、静的な書き出しを公開したことも無ければ、この変更についてすることは
+ありません。それ以外のときは、次を順に確かめてください。ほかに対応が要る変更は、下の「互換性のない変更」にあります。
+
+1. **以前の版で書き出した静的サイトを公開しているとき**: 「.」で始まるファイルも公開されている可能性があります。
+   1. 隠しファイルを表示する設定にして、書き出し先のフォルダと公開先のフォルダに、`.env` や `.git` など「.」で始まる名前が無いか
+      見ます。
+   2. 自分で入れた覚えの無いものを消します。`.htaccess` など、必要なものは残します。
+   3. 消したファイルにパスワードや鍵が書いてあれば、変えます。
+2. **パスワードの項目があるデータを読み込むページ**（`data-t-source`）**を、サイトや静的な書き出しで公開しているとき**: パスワードが
+   ページのソースに入っていた可能性があります。
+   1. Bracify を更新してから、公開か書き出しをやり直し、公開先のファイルを置き換えます。
+   2. そのページを開き、ブラウザでソースを表示して、パスワードが無いことを確かめます。
+   3. そのデータのパスワードを、変えてもらいます。
+3. **管理画面でパスワードを表示・編集しているとき**: ページかレイアウトの `<head>` に
+   `<meta name="bracify-access" content="admin">` を書きます。Studio のプレビューでページを開き、値が出ることを確かめます
+   （`data-t-notify` のエンティティでは出ません）。
+4. **パスワードを条件に書いたページがあるとき**（`?email={?email}&password={?password}`）: 正しいパスワードと間違ったパスワードで
+   試します。ほかの条件だけで 1 件に決まり、パスワードが完全に同じときに使えます。15 分間に 10 回間違えると、その人は
+   しばらく使えません。
+5. **パスワードのある一覧を更新フォームで直しているとき**（`members.0.password`）: 行に番号を付けます。
+   1. フォームの行ごとに、`<input name="members.0.id">` のような欄を足します。
+   2. ページを開き、行ごとに違う番号（1、2 など）を入れて、ほかは変えずに保存します。
+   3. 次からは、並べ替え・追加・削除と内容の変更を 1 回で保存できます。足す行には、使っていない番号を入れます。
+6. **静的な書き出しで `.htaccess` や `.nojekyll` を使っているとき**: 書き出し先のフォルダに自分で入れます。Studio の書き出しでは、
+   すでにあるものは残します。
 
 #### 互換性のない変更
 
@@ -187,7 +305,12 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   2. Studio の設定画面で管理者パスワードを設定し、管理用のページのためにログイン画面（`/_sys/auth/login`）を用意します。
   3. 管理用のページを `<meta name="bracify-access" content="admin">` で保護します。
   開発モード（`--dev`、Studio のプレビュー）では警告をログに出すだけです。
-- `/_sys/api/open-project` と `/_sys/api/close-project` は Studio のサーバーだけにあり、それ以外では 404 になります（#106）。
+- Studio を起動すると、プロジェクトの一覧がそのまま Studio のウィンドウに出ます。Launcher の画面と、`localhost:3000` の管理画面は
+  無くなりました（#129）。
+- Studio とプレビューは、その PC の中からだけ開けます。同じ Wi-Fi のスマートフォンからプレビューを見られなくなりました。
+  スマートフォンで確かめるときは、公開してから、そのサイトを開いてください（#129）。
+- `/_sys/api/open-project`・`/_sys/api/close-project` と、Studio のサーバーでの Data API の書き込みを廃止しました（#129）。
+- ウィンドウを閉じると、macOS でも Studio が終わり、プレビューも止まります（#129）。
 - Data API へのフォームの送信が拒否されたとき（入力エラーなど）は、`data-t-redirect` ではなく送信したページ（`Referer`）に
   戻ります。`data-t-redirect` は成功したときだけ使います（#120）。移行手順: `{_sys.query.error}` の表示を、`data-t-redirect` の
   ページからフォームのページへ移してください。メッセージの文も変わり、項目名には `<label>` の文字列を使い、ページの
@@ -224,9 +347,28 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   - `_` で始まる知らない名前の条件を無視しなくなりました。`_limt=5` のような書き間違いは、全件ではなく 0 件になります。`tags=red` は、
     要素が 1 つの一覧にも一致しなくなりました。`_q=red&_q_in=tags` を使ってください。
   - `_sort` を書かないときの順は、今までどおりファイルの順です。`mock-data.json` を使う静的サイトは、書き出し直すとこの動作になります。
+- 今まで空だった書き方に、関連するデータが表示されることがあります（#57）。すでに表示されている値は変わりません。
+  - `{authors.books._length}` や `data-t-list="authors.books"` は、両方を読み込んでいて本に `author_id` があれば動きます。
+    `data-t-if="!authors.books"` の結果も変わることがあります。読み込んだデータと同じ名前の項目が一部のレコードにだけあるときは、
+    項目の無いレコードに関連するデータが出ます。
+  - `{x.parent.name}` と `{x.children._length}` は、`parent_id` のあるデータで値が出ます。
+  - `{books.author.name}` は、`authors.json` を別の名前で条件なしに読み込んでいるときも表示されます。
+  - Studio の Data 画面では、関連の名前が項目として出なくなりました。
 - プロジェクト直下の `404.html` と `500.html` が、エラーページになります（#127）。すでに同じ名前のファイルがあると、見つからない
   ページや内部エラーのときに表示され、`/404.html` を直接開いたときは 200 ではなく 404 になります。`404.html` が無いときの表示は、
   `Cannot GET /...` から `Not Found` に変わります（GET 以外のメソッドも同じ）。
+- 「.」で始まるファイルとフォルダを公開しなくなります。サーバーは 404 を返し（`.html` も同じ）、静的な書き出し（Studio の Export と
+  CLI ビルド）にも含めません。例外はプロジェクト直下の `.well-known` だけで、サーバーと Studio からの公開でも届くようになります。
+  直下の `mock-data.json` も、サーバーは返さなくなります。
+- パスワードの項目（フォームで `type="password"` にした項目）の値は、`<meta name="bracify-access" content="admin">` のあるページに
+  だけ渡します。Studio のプレビューでも同じです。`data-t-notify` のエンティティでは、今までどおり、どのページにも渡しません。
+  パスワードの項目の `_sort` は無視し、条件は上の 4 の形だけが使えます。
+- 更新フォームのパスワードの欄を空のまま保存すると、保存済みのパスワードが残ります。JSON で消すときは `null` を送ります。
+- 入力エラーで戻った更新フォームでは、管理画面でもパスワードの欄が空になります。新しいパスワードは入れ直してください。
+  パスワードを表示した更新フォームにブラウザの「戻る」で戻ると、入力した内容は残りません。
+- 保存済みのパスワードが失われる更新は、何も保存せずに、理由を表示して断ります。`id` の無い一覧で、行の並べ替え・追加・削除と、
+  内容の変更を 1 回で保存したときや、前に空にした行に、パスワードを入れずに新しい内容を入れたときなどです。欄を空にしても、行は消えません。
+- プロジェクトのフォームを読み取れないとき（ほかのプログラムがファイルを開いているなど）は、静的な書き出しを中止して理由を表示します。
 - ソースから Studio を起動するには、Node.js 22.12 以上が必要になりました（#116）。Windows は 10 以降、macOS は 13 以降が
   必要です。Studio は Electron 45 で動くようになりました。Electron 本体は最初の `npm start` のときにダウンロードするため、
   その 1 回はインターネット接続が必要で、時間がかかります。公開先のサーバーに必要な Node.js の版は変わりません。
@@ -279,6 +421,10 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   `DELETE` は拒否します。
 - 長い文章の表示（#126）: `{ contact.message | lines }` で文章の改行をそのまま、`{ article.body | markdown }` で簡単な記号で書いた
   見出し・箇条書き・太字・リンクを表示できます。文章の中の HTML は文字として表示し、実行しません。
+- 逆向きの関連（#57）: 今までと同じ `author_id` から、`{authors.books._length}` で著者ごとの本の数を、`data-t-list="authors.books"` で
+  その一覧を表示できます。`parent_id` のあるデータでは、`{categories.parent.name}` が親、`categories.children` が子の一覧です。
+  新しい属性や設定はありません。数えるのは読み込んだデータだけです。何も表示されないときの理由は、サーバーのログ、静的な書き出しの警告、
+  ローカルモードではブラウザのコンソールに出ます。
 - ローカルモードと `mock-data.json` で、条件の `*` と、入れ子の項目（`meta.isbn=...`。`_sort` も）が使えるようになりました（#125）。
 - 独自のエラーページ（#127）: プロジェクトの直下に `404.html` を置くと、見つからないページで、その内容を 404 で表示します。レイアウト・
   部品・データソースを使え、サブフォルダの URL でも崩れません。`500.html` は内部エラーのときに、データを読まずに表示します。
@@ -286,6 +432,14 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   検索エンジンに空のページとして残りません。ページのデータを読めないとき（データベースの障害、壊れたデータのファイルなど）は、404 では
   なく 500 です。静的な書き出しでは、必要なデータが無いページを出力しません。URL の値で決まるページ（`?id=...`）は、静的な
   ホスティングでは 404 にできません。
+- Studio のプロジェクトの一覧（#129）: 「New project」でフォルダと最小限のファイルを作れます。「Open project」はフォルダを選ぶだけで、
+  パスの入力は要りません。「Remove from list」はフォルダとファイルを消しません。「Show files」でフォルダを表示できます。プロジェクトの
+  フォルダは、移動したときなどに「Change folder」で選び直せます。
+- プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存します（#129）。以前の一覧と Launcher の履歴は、最初の起動で自動で
+  取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
+- Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
+  データ管理での変更が対象です。CSS だけなら入力中の内容は消えません。フォームに入力中は、更新するかどうかを選べます。公開したサイトには
+  影響しません。
 - Windows と Mac 向けの Studio を zip でダウンロードし、展開するだけで起動できるようになりました。Node.js は要りません
   （#116）。署名が付いていないため、初めて起動するときに警告が出ます。手順は
   [インストールと起動](./docs/ja/install.md)にあります。Linux では、これまでどおりソースから起動します。
@@ -330,8 +484,27 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - 内容の変わらない更新は保存しなくなりました。データのファイルを書き直すことも、「変更あり」になることもありません（#122）。
 - ローカルモードで、値の無いレコードがある項目で並べ替えると、一覧全体の順が崩れることがあったのを直しました（#125）。
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
+- ローカルモードで、リンクで次のページに進んだとき、前のページだけが読み込んだデータを使わなくなりました（#57）。
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
+- Launcher で「Start Server」を押しても Studio が起動しなかった不具合を直しました（#129）。
+- 書き出しの途中で Studio を終了しても、それまでに書いたファイルを記録し、同じフォルダにもう一度書き出せるようにしました（#129）。
+- Studio の操作を、Studio の画面以外から呼び出せないようにする確認を強めました（#129）。
+- セキュリティ: `user[password]` のような名前の欄と、`form="..."` でフォームの外に置いた欄も、ページ・通知メール・Webhook・入力エラーで
+  戻ったページのすべてで、パスワードの項目として扱います。`data-t-notify` のエンティティでは、ページに渡さないファイルの項目を、条件や
+  並び替えにも使えなくなります。
+- セキュリティ: Studio がデータのファイルに書かない判定を、ページと同じ、パスワードの項目の見分け方にそろえました。読み取れないページが
+  あるときも、ファイルに書きません。
+- Studio の「Edit」で保存しても、画面に無い一覧の行と、行の中の項目が消えなくなりました。一覧や入れ子をまとめて持つ項目は表示だけに
+  なり、文字に変わらなくなりました。サイトのフォームで直してください。
+- 更新フォームで、`data-t-if` で表示しなかった項目と使えない状態（`disabled`）の項目の値が、いつも残るようになりました。フォームの外に
+  置いた欄（`form="..."`）も同じです。一覧の行の中では残りません（一覧は丸ごと置き換えます）。
+- セキュリティ: パスワードの欄に URL の値を入れなくなります。`data-t-include` のパスのうち、`{ }` の値で決まる「.」で始まる名前も
+  読み込まなくなります。
+- 断られたフォームを直して保存できたあとに、前のエラーの文が残って表示されることがあったのを直しました。
+- データに `$` と特定の文字の並びがあると、ページが壊れることがあったのを直しました。
+- Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
+- ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。
 
 ## [0.2.0] - 2026-10-30
 
