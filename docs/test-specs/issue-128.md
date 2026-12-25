@@ -28,15 +28,15 @@ run terms; wait                                 # ほかの動かし方が残し
 tail -qn 1 "$W"/*.log; grep -h -A2 '^NG' "$W"/*.log || true
 ```
 
-どの行も `flow ja: 460 / 460 OK` の形で、2 つの数が同じになり、下の表の件数以上であること（少なければ、動いていない項目がある）。`NG` の行には、項目の ID、実際、期待が出る。全体で 2 分ほど。すべて終わったら `rm -rf "$W"`。
+どの行も `flow ja: 511 / 511 OK` の形で、2 つの数が同じになり、下の表の件数以上であること（少なければ、動いていない項目がある）。`NG` の行には、項目の ID、実際、期待が出る。全体で 2 分ほど。すべて終わったら `rm -rf "$W"`。
 
 | 動かし方 | 確かめるもの | 3 節 | 件数 |
 |---|---|---|---|
-| `screens` | 全画面を、日本語と英語、幅 375px・480px・1280px で開く | S | 1738 |
-| `flow ja`・`flow en` | 利用者の動線を、用語表の名前だけで押して最後まで | F・K | 460 ずつ |
+| `screens` | 全画面を、日本語と英語、幅 375px・480px・1280px で開く | S | 1932 |
+| `flow ja`・`flow en` | 利用者の動線を、用語表の名前だけで押して最後まで | F・K | 511 ずつ |
 | `electron ja`・`electron en` | 実際の Studio（`ja`・`en` は PC の言語） | E | 70・75 |
-| `count` | 0・1・2・1,234 件の表示 | N | 678 |
-| `value` | 値のエスケープ、URL の文、言語の POST の保護 | V・U・P | 426 |
+| `count` | 0・1・2・1,234 件の表示 | N | 750 |
+| `value` | 値のエスケープ、URL の文、言語の POST の保護 | V・U・P | 450 |
 | `scaffold` | 雛形 | C | 29 |
 | `same` | サイト・プレビュー・CLI を基点と比べる | B | 137 |
 | `number` / `git` | 数字の検証 / `.gitignore` | D / G | 53 / 14 |
@@ -55,7 +55,7 @@ tail -qn 1 "$W"/*.log; grep -h -A2 '^NG' "$W"/*.log || true
 | A-03 | `{ }` の残り | 見える文・`placeholder`・`title`・`aria-label` に `{...}` が無い |
 | A-04 | 切り替えの入口 | 「Language / 言語」のリンクが、どの画面にも同じ文字で見えている |
 | A-05 | 幅 | 横にはみ出す要素（表の中のスクロールは除く）と、途中で切れたボタン・見出しが無い |
-| A-06 | 折り返し | 4 文字以上のボタン・見出し・表の文が、1 文字ずつの縦の並びにならない |
+| A-06 | 折り返し | 4 文字以上のボタン・見出し・表の文が、1 文字ずつの縦の並びにならない。上部メニューの項目は、日本語の表示ではどれも 1 行に収まり、英語の表示では語の途中で折れない |
 | A-07 | スクリプト | 値に入れたスクリプトが動かない |
 
 ## 3. 項目
@@ -213,12 +213,13 @@ const look = async (p, id, own = /$^/g) => {
     const wide = [...document.querySelectorAll('body *')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth + 1).filter((e) => { for (let x = e; x; x = x.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(x).overflowX)) return false; return true; }).map((e) => e.tagName + ' ' + e.textContent.trim().slice(0, 30));
     const cut = [...document.querySelectorAll('button, .btn-primary, .btn-secondary, nav a, label, th')].filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.trim());
     const tall = [...document.querySelectorAll('button, .btn-primary, .btn-secondary, th, td > span, label')].filter((e) => e.checkVisibility()).map((e) => { const g = document.createRange(); g.selectNodeContents(e); const b = g.getBoundingClientRect(), f = parseFloat(getComputedStyle(e).fontSize); return [e.textContent.trim(), b.width / f, b.height / f]; }).filter(([x, w, h]) => x.length > 3 && w < 2 && h > 5).map(([x]) => x);
-    return { out, wide, cut, tall, lang: document.documentElement.lang, link: [...document.querySelectorAll('a[href="/language.html"]')].some((a) => a.checkVisibility() && a.textContent === 'Language / 言語'), x: window.__x || 0 }; });
+    const nav = [...document.querySelectorAll('nav a')].flatMap((e) => [...e.firstChild.data.matchAll(document.documentElement.lang === 'ja' ? /.+/g : /\S+/g)].filter((m) => { const g = document.createRange(); g.setStart(e.firstChild, m.index); g.setEnd(e.firstChild, m.index + m[0].length); return new Set([...g.getClientRects()].map((b) => Math.round(b.top))).size !== 1; }).map((m) => m[0]));
+    return { out, wide, cut, tall, nav, lang: document.documentElement.lang, link: [...document.querySelectorAll('a[href="/language.html"]')].some((a) => a.checkVisibility() && a.textContent === 'Language / 言語'), x: window.__x || 0 }; });
   const text = v.out.join('\n'), rest = [own, ...OWN].reduce((s, re) => s.replace(re, '|'), text), at = `${id} ${lang} ${p.viewportSize().width}px`;
   same(`${at} lang`, v.lang, lang); ok(`${at} 切り替えのリンク`, v.link); same(`${at} 実行されたもの`, v.x, 0);
   ok(`${at} { } の残り`, !/\{[^}\n]*\}/.test(text.replace(own, '|')), /.*\{[^}\n]*\}.*/.exec(text));
   const other = lang === 'ja' ? /[A-Za-z']{2,}(?:[,;]? [A-Za-z']{2,}){2,}/.exec(rest) : /.*[ぁ-んァ-ヶ一-龠]{2,}.*/.exec(rest);
-  const names = v.out.filter((s) => OTHER_NAMES[lang].has(s)); ok(`${at} もう一方の言語の文`, !other && !names.length, other || names.join(' | ')); ok(`${at} 横のはみ出し`, !v.wide.length, v.wide.slice(0, 4).join(' | ')); ok(`${at} 切れた文字`, !v.cut.length, v.cut.join(' | ')); ok(`${at} 1 文字ずつの折り返し`, !v.tall.length, v.tall.join(' | '));
+  const names = v.out.filter((s) => OTHER_NAMES[lang].has(s)); ok(`${at} もう一方の言語の文`, !other && !names.length, other || names.join(' | ')); ok(`${at} 横のはみ出し`, !v.wide.length, v.wide.slice(0, 4).join(' | ')); ok(`${at} 切れた文字`, !v.cut.length, v.cut.join(' | ')); ok(`${at} 1 文字ずつの折り返し`, !v.tall.length, v.tall.join(' | ')); ok(`${at} 上部メニューの折り返し`, !v.nav.length, v.nav.join(' | '));
   v.out.forEach((s) => seen[lang].add(s)); return text; };
 const press = async (p, ja, kind) => { const name = T(ja), hit = (k) => p.getByRole(k, { name, exact: true }).locator('visible=true').first(), b = kind ? hit(kind) : hit('button').or(hit('link')).first(); await b.click({ timeout: 8000 }); await p.waitForLoadState('load'); await p.waitForTimeout(150); };
 const error = (p) => p.locator('.message-error, [style*="ef4444"]').locator('visible=true').allInnerTexts().then((a) => a.join('\n'));
