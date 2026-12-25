@@ -181,7 +181,7 @@ First stop the preview, close other programs that have the project open, and ope
 
 **"The data of this project cannot be opened right now."**: the data is not necessarily damaged. Do not move or delete the files in `_sys`. Restart the computer, and check that the project folder is connected (if it is a shared folder or an external disk) and that you may write to it. If it still cannot be opened, quit Studio, make a copy of the whole project folder, and try to open that copy with "Open project".
 
-**"The data file of this project is damaged."**: with a usable backup, you can go back with these steps. The message disappears once you begin, so write the steps down first.
+**"The data file of this project is damaged."**: to protect the data that is left, records cannot be added, edited or deleted, and nothing can be imported, backed up or restored, until this is solved. With a usable backup, you can go back with these steps. The message disappears once you begin, so write the steps down first.
 
 1. Entities that show a number of records can still be read. Save them with "Export JSON".
 2. Quit Studio. In the `_sys` folder of the project, move `data.db`, and every file whose name starts with `data.db-`, to another folder. Keep them; do not delete them. Do not move the **folder** called `data`.
@@ -198,7 +198,7 @@ The screen of an entity shows 50 records at a time.
 
 - **Search**: enter words (up to 200 characters) in "Search" to show only the records that contain them. It works like the [keyword search](./data-api.md#keyword-search-_q-_q_in). Password and file fields are not searched.
 - **Sorting**: press the name of a column to sort by that field. Press it again for the reverse order. You cannot sort by a password field.
-- **Fields that cannot be edited**: fields whose name has characters other than A-Z, a-z, 0-9, `_`, `-` and `.` (such as `電話番号`) are in the list, but not in "Edit". Saving with "Edit" keeps their values. To change them, [edit an exported table and put it back](#editing-an-exported-table-and-putting-it-back). When such a name looks like a password (`暗証番号`, for example), "Hidden" is shown instead of the value, and the field is neither searched nor sorted. When a value has such a name inside it, only that part is left out (all of it is in exported files).
+- **Fields that cannot be edited**: fields whose name has characters other than A-Z, a-z, 0-9, `_`, `-` and `.` (such as `電話番号`) are in the list, but not in "Edit". Saving with "Edit" keeps their values. To change them, [edit an exported table and put it back](#editing-an-exported-table-and-putting-it-back). When such a name looks like a password (`暗証番号`, for example), "Hidden" is shown instead of the value, and the field is neither searched nor sorted. When a value has such a name inside it, only that part is shown as "Hidden", and you cannot sort by that column (all of it is in exported files).
 - **When the password fields are not known**: when a page of the project cannot be read, so that it is not known which fields are passwords, nothing is searched, and all records and the reason are shown. An import stops with the reason too.
 - **Pages**: "Previous" and "Next" go to the pages before and after.
 
