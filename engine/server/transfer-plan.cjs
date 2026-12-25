@@ -84,9 +84,9 @@ function mapColumns(header, chosen, info) {
     const columns = header.map((h, i) => {
         const column = { index: i, header: h, name: null, locked: false, invalid: false, isNew: false };
         const label = Array.from(info.labels.get(h.replace(/\s+/g, ' ').trim().toLowerCase()) || []);
-        // A column that may be a password or a file is never read, whatever else it may be
-        if (barred(h) || label.some(barred)) return { ...column, locked: true };
+        // A column that may be a password or a file is never read. The name of another field is that field, whatever the labels are.
         const exists = info.tops.includes(h) && !UNSAFE_NAMES.has(h);
+        if (barred(h) || (!exists && !targets.includes(h) && label.some(barred))) return { ...column, locked: true };
         column.invalid = !exists && !targets.includes(h) && badName(h);
         const found = exists || targets.includes(h) ? [h] : byName.get(plain(h)) || label.filter(n => targets.includes(n) || !badName(n));
         const choice = chosen[i];
@@ -162,7 +162,7 @@ function convertCell(cell, column, stored, info, options) {
         if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(digits)) return problem('must be a number');
         const n = Number(digits);
         if (!Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n))) return problem('is a number that is too large');
-        return { value: n === 0 ? 0 : n };
+        return { value: n === 0 ? 0 : n, rounded: digitsOf(digits) !== digitsOf(String(n)) };
     }
     if (kind === 'checkbox') {
         const v = { true: true, 1: true, false: false, 0: false }[trimmed.toLowerCase()];
@@ -174,6 +174,13 @@ function convertCell(cell, column, stored, info, options) {
     if (value === null || typeof value !== 'object') return problem(kind === 'multi' ? 'must be one value or a list such as ["red","blue"]' : 'must be a list or a group of values written as JSON');
     const wrong = checkNested(value, stored);
     return wrong ? problem(wrong) : { value };
+}
+
+// A decimal number as its digits and the place of its point: 1.50, 0.15e1 and 1.5 are the same
+function digitsOf(text) {
+    const [, whole, part = '', exp = '0'] = /^[+-]?(\d*)\.?(\d*)(?:e([+-]?\d+))?$/i.exec(text);
+    const all = (whole + part).replace(/^0+/, ''), digits = all.replace(/0+$/, '');
+    return digits ? `${digits}e${Number(exp) - part.length + all.length - digits.length}` : '0';
 }
 
 // Puts a value at a path; false when something that is not a group is in the way
@@ -287,7 +294,8 @@ async function planImport(file, info, stored, single, options) {
         if (!idColumn) return undefined;
         const cell = row.cells[idColumn.index];
         // An id with a broken number would come back as a new record
-        return stored.has(cell) ? cell : unguard(cell) === cell && EXPONENT.test(cell) ? null : unguard(cell);
+        const id = unguard(cell);
+        return stored.has(id) ? id : stored.has(cell) ? cell : id === cell && EXPONENT.test(cell) ? null : id;
     };
     if (mode === 'update' && !single && !(file.single && !stored.size) && file.rows.every(r => { const id = rawId(r); return id === undefined || id === ''; })) {
         fail(`The file has no id${idColumn || !isCsv ? 's' : ' column'}, so it is not known which records to update. Export the data to get a file with the ids, or choose "Add new records".`);
@@ -350,6 +358,7 @@ async function planImport(file, info, stored, single, options) {
                     if (typeof now === 'string' && /^0\d+$/.test(now) && value === now.replace(/^0+/, '')) notes.add(`${short(column.name)} may have lost the 0 at its start in the spreadsheet.`, line);
                     else if (unguard(cell) === cell && EXPONENT.test(value) && /e\+/i.test(value)) notes.add(`${short(column.name)} may have lost digits in the spreadsheet (such as 1.23E+11).`, line);
                 }
+                if (r.rounded) notes.add(`${short(column.name)} has more digits than can be kept, so the last ones change.`, line);
                 if (typeof value === 'number' && !column.inForm && /^'?0\d/.test(cell)) notes.add(`${short(column.name)} is a number in this data, so the 0 at its start is not kept.`, line);
             }
             for (const c of metaColumns) times[c.name] = unguard(row.cells[c.index]);

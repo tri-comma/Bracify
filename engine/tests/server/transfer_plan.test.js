@@ -195,3 +195,42 @@ test('what a spreadsheet may have broken is pointed out', async () => {
     assert.match((await e.plan('id,code\n1,123', { mode: 'update' })).warnings.join(), /Row 2: code may have lost the 0 at its start/);
     assert.match((await e.plan('id,code\n1,1.23E+11', { mode: 'update' })).warnings.join(), /Row 2: code may have lost digits/);
 });
+
+test('a group with a stored password in it cannot become null', async () => {
+    const e = await entityOf('<input name="title"><input name="who.name"><input type="password" name="who.pw"><input name="m.0.n"><input type="password" name="m.0.in.pw">',
+        [{ id: '1', title: 'A', who: { name: 'N', pw: 'P1' }, m: [{ n: 'x', in: { pw: 'P2' } }] }]);
+    const base = { id: '1', title: 'Z', who: { name: 'N' }, m: [{ n: 'x', in: {} }] };
+    for (const mode of ['update', 'replace']) {
+        for (const change of [{ who: null }, { m: [{ n: 'x', in: null }] }]) assert.match((await e.plan(JSON.stringify([{ ...base, ...change }]), { mode })).errors.join(), /a stored password or file would be lost/, mode + JSON.stringify(change));
+        const { records: [r] } = await e.plan(JSON.stringify([base]), { mode });
+        assert.deepStrictEqual([r.title, r.who.pw, r.m[0].in.pw], ['Z', 'P1', 'P2'], mode);
+    }
+});
+
+test('the name of a field comes before the label of a password or a file; a password is still never read', async () => {
+    const photo = { url: `/_sys/files/${'a'.repeat(22)}`, name: 'cv.pdf' };
+    const e = await entityOf('<label>Resume<input type="file" name="cv"></label><textarea name="resume"></textarea><label>note<input type="password" name="pw"></label><input name="note"><label>PIN<input type="password" name="PIN2"></label>', [{ id: '1', cv: photo, resume: 'old', pw: 'OLDPW', note: 'n' }]);
+    const p = await e.plan(e.csv().replace('old', 'new'), { mode: 'update' });
+    assert.deepStrictEqual([p.records[0].resume, p.records[0].cv, p.records[0].pw], ['new', photo, 'OLDPW']);
+    const same = await e.plan(e.csv(), { mode: 'replace' });
+    assert.deepStrictEqual([same.counts.unchanged, same.warnings.join().includes('removed from every record')], [1, false]);
+    const read = await e.plan('id,note,pw,Resume,PIN,cv\n1,x,SENT,SENT,SENT,SENT', { mode: 'update', mapping: [undefined, undefined, 'new', 'new', { name: 'note' }, 'new'] });
+    assert.deepStrictEqual(read.columns.map(c => c.locked), [false, false, true, true, true, true]);
+    assert.ok(!JSON.stringify(read).includes('SENT'));
+    assert.deepStrictEqual([read.records[0].note, read.records[0].pw], ['x', 'OLDPW']);
+});
+
+test('the ids 05 and \'05 are two records', async () => {
+    const e = await entityOf('<input name="title">', [{ id: '05', title: 'A' }, { id: "'05", title: 'B' }]);
+    assert.deepStrictEqual((await e.plan(e.csv(), { mode: 'update' })).counts.unchanged, 2);
+    assert.deepStrictEqual((await e.plan("id,title\n''05,X", { mode: 'update' })).records.map(r => [r.id, r.title]), [["'05", 'X']]);
+    assert.deepStrictEqual((await e.plan("id,title\n'05,X", { mode: 'update' })).records.map(r => [r.id, r.title]), [['05', 'X']]);
+    assert.deepStrictEqual((await e.plan('id,title\n05,X', { mode: 'update' })).records.map(r => [r.id, r.title]), [['05', 'X']]);
+});
+
+test('decimal places that cannot be kept are pointed out', async () => {
+    const e = await entityOf('<input type="number" name="n">');
+    const warned = async (n) => (await e.plan(csvLine(['n']) + csvLine([n]))).warnings.join().includes('Row 2: n has more digits than can be kept, so the last ones change.');
+    for (const n of ['12345678901234.5678', '0.12345678901234567890', "'0.300000000000000001"]) assert.strictEqual(await warned(n), true, n);
+    for (const n of ['1.50', '-0.10', '1,200.50', "'0.30000000000000004", "'1.5e-7", '5.', '.5', '0', '0.000', '100', '-12.340']) assert.strictEqual(await warned(n), false, n);
+});

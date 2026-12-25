@@ -183,14 +183,15 @@ class SQLiteAdapter extends BaseAdapter {
         return this._queue(() => this._transaction('BEGIN IMMEDIATE', fn));
     }
 
+    // An error with `unchanged` is one after which the data is surely as before
     async _transaction(begin, fn) {
-        await this._run(begin);
+        await this._run(begin).catch(e => { throw Object.assign(e, { unchanged: true }); });
         try {
             const result = await fn();
             await this._run('COMMIT');
             return result;
         } catch (e) {
-            await this._run('ROLLBACK').catch(() => { });
+            await this._run('ROLLBACK').then(() => { e.unchanged = true; }, () => { });
             throw e;
         }
     }
@@ -622,7 +623,7 @@ class SQLiteAdapter extends BaseAdapter {
     async restoreFrom(file, entities, { check, current }) {
         return this._queue(async () => {
             await this._run('PRAGMA trusted_schema = OFF');
-            await this._run('ATTACH ? AS bk', [file]); // not possible inside a transaction
+            await this._run('ATTACH ? AS bk', [file]).catch(e => { throw Object.assign(e, { unchanged: true }); }); // not possible inside a transaction
             try {
                 return await this._transaction('BEGIN IMMEDIATE', async () => {
                     if (!(await current())) return false;

@@ -29,6 +29,7 @@ class StudioTransfer {
     constructor(studio) {
         this.studio = studio;
         this.waiting = new Map(); // mark -> the file, in memory only (oldest use first)
+        this.waitMs = WAITING.ms;
     }
 
     // --- What is known about the entity ---
@@ -90,7 +91,11 @@ class StudioTransfer {
         const write = async () => {
             const more = res.write(block);
             block = '';
-            if (!more && !res.destroyed) await new Promise(resolve => { res.once('drain', resolve); res.once('close', resolve); });
+            if (!more && !res.destroyed) await new Promise(resolve => {
+                const go = () => { res.off('drain', go); res.off('close', go); resolve(); };
+                res.on('drain', go);
+                res.on('close', go);
+            });
             else await new Promise(resolve => setImmediate(resolve));
         };
         for (const part of parts()) {
@@ -133,30 +138,44 @@ class StudioTransfer {
 
     put(item) {
         const others = () => Array.from(this.waiting).filter(([, i]) => i.state !== 'running');
-        for (const [mark, i] of others()) if (this.isOver(i) || (i.projectId === item.projectId && i.entity === item.entity)) this.waiting.delete(mark);
-        while (this.waiting.size >= WAITING.files && others().length) this.waiting.delete(others()[0][0]);
+        for (const [mark, i] of others()) if (this.isOver(i) || (i.projectId === item.projectId && i.entity === item.entity)) this.drop(mark);
+        while (this.waiting.size >= WAITING.files && others().length) this.drop(others()[0][0]);
         const mark = crypto.randomBytes(16).toString('base64url');
-        this.waiting.set(mark, { ...item, at: this.studio.server.now().getTime(), state: 'waiting', notice: '' });
+        this.touch(mark, { ...item, state: 'waiting', notice: '' });
         return mark;
     }
 
+    // Each use starts the time again. The content does not stay in memory after it, even when nothing is asked for any more.
+    touch(mark, item) {
+        this.drop(mark);
+        item.at = this.studio.server.now().getTime();
+        item.timer = setTimeout(() => { if (item.state !== 'running') this.drop(mark); }, this.waitMs);
+        item.timer.unref();
+        this.waiting.set(mark, item);
+    }
+
+    drop(mark) {
+        const item = this.waiting.get(mark);
+        if (item) clearTimeout(item.timer);
+        this.waiting.delete(mark);
+    }
+
     isOver(item) {
-        return item.state !== 'running' && this.studio.server.now().getTime() - item.at > WAITING.ms;
+        return item.state !== 'running' && this.studio.server.now().getTime() - item.at > this.waitMs;
     }
 
     // The file of a mark, only for the project and the entity it was chosen for; null when there is none
     take(mark, projectId, entity) {
         const item = typeof mark === 'string' ? this.waiting.get(mark) : undefined;
         if (!item || item.projectId !== projectId || item.entity !== entity) return null;
-        this.waiting.delete(mark);
-        if (this.isOver(item)) return null;
-        item.at = this.studio.server.now().getTime();
-        this.waiting.set(mark, item);
+        if (this.isOver(item)) { this.drop(mark); return null; }
+        this.touch(mark, item);
         return item;
     }
 
     // --- The plan ---
     // What the import of a waiting file would do with the data as it is now, and the fingerprint of all it was made from
+    // item: a copy (copyOf). Another request may change the choices while this waits or works.
     async plan(item, dbm, projectPath) {
         if (projectPath !== item.projectPath) throw new UserError(EXPIRED);
         if (!dbm.isBuiltIn(item.entity)) throw new UserError('This data is in an external database, so nothing can be imported.');
@@ -179,11 +198,16 @@ class StudioTransfer {
         return plan;
     }
 
+    copyOf(item) {
+        return { ...item, mapping: [...(item.mapping || [])] };
+    }
+
     // import.json: everything the screen shows. The values of columns that are not imported are not in it: the whole of it is in the
     // source of the page.
     async forScreen(projectId, entity, mark) {
-        const item = this.take(mark, projectId, entity);
-        if (!item) return { isEnded: true };
+        const kept = this.take(mark, projectId, entity);
+        if (!kept) return { isEnded: true };
+        const item = this.copyOf(kept);
         const base = { fileName: item.fileName, notice: item.notice, isWaiting: item.state === 'waiting', isRunning: item.state === 'running', isDone: item.state === 'done', result: item.result };
         if (!base.isWaiting) return base;
         const encodings = choicesOf(format.ENCODINGS, item.encoding);
@@ -195,18 +219,15 @@ class StudioTransfer {
             return { ...base, encodings, problem: e.userSafe ? e.message : isBusy(e) ? BUSY : 'The file could not be checked. Try again.' };
         }
         const targets = plan.targets.map((name, i) => ({ name, value: String(i) }));
-        item.targets = plan.targets;
+        if (kept.state !== 'done') kept.targets = plan.targets;
         const used = new Set(plan.columns.map(c => c.name));
-        const free = targets.filter(t => !used.has(t.name));
+        const freeOptions = targets.filter(t => !used.has(t.name)).map(t => ({ value: t.value, label: short(t.name) }));
         const columns = plan.columns.map(c => {
             const own = targets.find(t => t.name === c.name);
-            const options = c.locked ? [] : [
-                { value: 'skip', label: 'Do not import', isSelected: c.name === null },
-                ...(c.invalid ? [] : [{ value: 'new', label: 'New field', isSelected: c.isNew }]),
-                ...(own ? [{ value: own.value, label: short(own.name), isSelected: true }] : []),
-                ...free.map(t => ({ value: t.value, label: short(t.name), isSelected: false }))
-            ].map(o => ({ ...o, isOther: !o.isSelected }));
-            return { header: short(c.header), field: `col${c.index}`, isLocked: c.locked, isInvalid: c.invalid, canChoose: !c.locked, options };
+            const skip = { value: 'skip', label: 'Do not import' }, fresh = { value: 'new', label: 'New field' };
+            const chosen = own ? { value: own.value, label: short(own.name) } : c.isNew ? fresh : skip;
+            const others = c.locked ? [] : [...[skip, ...(c.invalid ? [] : [fresh])].filter(o => o !== chosen), ...freeOptions];
+            return { header: short(c.header), field: `col${c.index}`, isLocked: c.locked, isInvalid: c.invalid, canChoose: !c.locked, chosen, others };
         });
         const { counts } = plan;
         const number = (n) => n.toLocaleString('en-US');
@@ -291,24 +312,25 @@ class StudioTransfer {
             }
             toImport();
         });
-        route('import/run', async ({ item, body, toImport }) => {
+        route('import/run', async ({ item, mark, body, toImport }) => {
             if (item && item.state === 'waiting') {
                 // Before anything is awaited: a second press finds it running, or done
                 item.state = 'running';
                 item.notice = '';
                 try {
-                    const result = await this.run(item, body.expect);
+                    const result = await this.run(this.copyOf(item), body.expect);
                     Object.assign(item, { state: 'done', result, bytes: null, mapping: null, targets: null });
                 } catch (e) {
                     this.studio.logger(`[Studio] import/run: ${e.userSafe ? 'refused' : 'failed'}`);
                     item.notice = e.userSafe ? e.message : isBusy(e) ? BUSY : noSpace(e) ? 'There is not enough free space on the disk. Nothing was changed.' : 'The import did not work, and nothing was changed. Try again.';
                     item.state = 'waiting';
                 }
+                this.touch(mark, item);
             }
             toImport();
         });
         route('import/cancel', async ({ item, mark, go }) => {
-            if (item && item.state !== 'running') this.waiting.delete(mark);
+            if (item && item.state !== 'running') this.drop(mark);
             go('entity');
         });
     }

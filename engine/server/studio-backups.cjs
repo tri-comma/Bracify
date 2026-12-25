@@ -155,7 +155,7 @@ class StudioBackups {
             await this.checkSpace(projectPath, dataFile, refuse);
             await fsp.mkdir(this.dir(projectPath), { recursive: true, mode: 0o700 }).catch(e => { if (e.code !== 'EEXIST') throw e; });
             const dir = await this.folder(projectPath);
-            await fsp.writeFile(path.join(dir, '.gitignore'), '*\n', { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
+            await this.keepFromGit(path.join(dir, '.gitignore'));
             // What a crash left: one backup is made at a time, so none of these is in use
             for (const n of await fsp.readdir(dir)) if (/^\..*\.partial(?:-journal)?$/.test(n)) await fsp.rm(path.join(dir, n), { force: true });
 
@@ -183,6 +183,14 @@ class StudioBackups {
             if (isBusy(e)) throw refuse('the data is being used by another program. Try again.');
             throw refuse('the folder _sys/backups of the project could not be written. Check that you may write to it, and try again.');
         }
+    }
+
+    // Git must take none of the backups. A file with something else in it is the user's: it is not changed, and no backup is made.
+    async keepFromGit(file) {
+        const st = await fsp.lstat(file).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+        const lines = st && st.isFile() ? (await fsp.readFile(file, 'utf8')).split('\n').map(l => l.replace(/ +$/, '')) : [];
+        if (!st || (st.isFile() && lines.every(l => !l.trim()))) return fsp.writeFile(file, '*\n');
+        if (!lines.includes('*') || lines.some(l => l.startsWith('!'))) throw new UserError('the file _sys/backups/.gitignore in the project does not keep the backups, which hold passwords and personal data, out of Git. Remove it, and try again.');
     }
 
     async checkSpace(projectPath, dataFile, refuse) {
@@ -216,13 +224,18 @@ class StudioBackups {
     }
 
     // fn({ dbm, projectPath, backup }) as one operation of the project; `backup` makes the automatic backup before the data changes, and
-    // the old ones go when fn is done. fn resolves false when it changed nothing: the backup is not needed then.
+    // the old ones go when fn is done. The backup is not needed when nothing was changed: fn resolves false, or fails and that is sure.
     async guarded(projectId, { kind, entities }, fn) {
         const projectPath = await this.studio.resolveProjectPath(projectId);
         return this.serial(projectPath, () => this.studio.withProjectDb(projectId, async (dbm) => {
             const now = this.studio.server.now();
             let name = null;
-            const result = await fn({ dbm, projectPath, now, backup: async (more = {}) => { name = await this.create(dbm, projectPath, { kind, entities, now, ...more }); } });
+            const backup = async (more = {}) => { name = await this.create(dbm, projectPath, { kind, entities, now, ...more }); };
+            const result = await fn({ dbm, projectPath, now, backup }).catch(async (e) => {
+                if (name && (e.unchanged || e.userSafe)) await this.drop(projectPath, name);
+                else if (name) await this.prune(projectPath, [name], now);
+                throw e;
+            });
             if (name && result === false) await this.drop(projectPath, name);
             else if (name) await this.prune(projectPath, [name, result && result.used], now);
             return result;

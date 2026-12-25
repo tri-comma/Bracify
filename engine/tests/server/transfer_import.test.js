@@ -150,7 +150,7 @@ test('the choice of columns: an old list of fields is not applied', async () => 
     const p = await s.project(PAGE, { items: [{ id: '1', title: 'A', memo: 'x' }] });
     const c = await p.check('items', 'title,text\nB,y');
     let shown = await c.screen();
-    const memo = shown.columns[1].options.find(o => o.label === 'memo').value;
+    const memo = shown.columns[1].others.find(o => o.label === 'memo').value;
     await c.options({ targets: shown.targetsKey, col1: memo });
     shown = await c.screen();
     assert.deepStrictEqual(shown.added[0].fields, [{ name: 'title', value: 'B' }, { name: 'memo', value: 'y' }]);
@@ -162,11 +162,133 @@ test('the choice of columns: an old list of fields is not applied', async () => 
     assert.deepStrictEqual((await c.screen()).added[0].fields, [{ name: 'title', value: 'B' }]);
 });
 
+test('a choice of the mode or of the columns makes the fingerprint of an earlier screen invalid', async () => {
+    const p = await s.project(PAGE, ITEMS);
+    const before = await p.raw('items');
+    const c = await p.check('items', 'id,title,note\n1,X,n\n3,C,n');
+    const add = await c.screen();
+    await c.options({ mode: 'replace' });
+    const replace = await c.screen();
+    assert.deepStrictEqual([add.canImport, replace.canImport, replace.counts.removed], [true, true, '1']);
+    await c.run(add.expect);
+    assert.match((await c.screen()).notice, /^The data changed after this screen was shown/);
+    await c.options({ mode: 'replace', targets: replace.targetsKey, col2: 'skip' });
+    assert.strictEqual((await c.screen()).canImport, true);
+    await c.run(replace.expect);
+    assert.match((await c.screen()).notice, /^The data changed after this screen was shown/);
+    assert.deepStrictEqual([await p.raw('items'), p.backups()], [before, []]);
+});
+
+test('the choices change in another tab while the screen is worked out: its numbers and its fingerprint belong together', async (t) => {
+    const p = await s.project({ 'a.html': FORM('items', '<input name="title"><input type="date" name="day">') }, { items: [{ id: '1', title: 'A' }, { id: '2', title: 'B' }] });
+    const before = await p.raw('items');
+    for (const [change, stay] of [[{ mode: 'replace' }, { mode: 'add' }], [{ dates: 'mdy' }, { dates: 'ymd' }], [{ col0: 'skip' }, {}]]) {
+        const c = await p.check('items', 'title,day\n' + 'C,2026-01-05\n'.repeat(3000), stay);
+        const first = await c.screen();
+        // The change arrives when the data has been read and the plan is not made yet
+        let changed = false;
+        const back = swap(t, SQLiteAdapter.prototype, 'singleId', async function (real, ...args) {
+            const r = await real.apply(this, args);
+            if (!changed) { changed = true; await c.options('col0' in change ? { ...change, targets: first.targetsKey } : change); }
+            return r;
+        });
+        const shown = await c.screen();
+        back();
+        assert.ok(changed);
+        assert.deepStrictEqual([shown.counts, shown.expect, shown.modes, shown.dates, shown.columns], [first.counts, first.expect, first.modes, first.dates, first.columns]);
+        await c.run(shown.expect);
+        assert.match((await c.screen()).notice, /^The data changed after this screen was shown/, JSON.stringify(change));
+        assert.notStrictEqual((await c.screen()).expect, shown.expect);
+        await c.cancel();
+    }
+    assert.deepStrictEqual(await p.raw('items'), before);
+});
+
+test('data with a password field is not written into its data file by an import', async () => {
+    const p = await s.project({ 'a.html': FORM('users', '<input name="name"><input type="password" name="pw">'), '_sys/data/users.json': [{ id: '1', name: 'A' }] });
+    await p.all('users');
+    const file = path.join(p.dir, '_sys', 'data', 'users.json'), before = fs.readFileSync(file, 'utf8');
+    assert.strictEqual((await p.source('sync', '&entity=users')).dataChanged, false);
+    assert.strictEqual((await p.importFile('users', 'name\nB')).after.result.text, '1 added, 0 updated');
+    assert.deepStrictEqual([fs.readFileSync(file, 'utf8'), (await p.source('sync', '&entity=users')).dataChanged], [before, true]);
+});
+
+test('the data or the file changes between the import and the writing of the file: the file is left alone', async (t) => {
+    for (const what of ['a form', 'the file']) {
+        const p = await s.project({ ...PAGE, '_sys/data/items.json': [{ id: 1, title: 'A', price: 1 }] });
+        await p.all('items');
+        const before = fs.readFileSync(seedOf(p), 'utf8');
+        const edited = JSON.stringify([{ id: 1, title: 'by hand' }]);
+        const c = await p.check('items', 'title\nB');
+        const { expect } = await c.screen();
+        let importing = false, commits = 0;
+        const back1 = swap(t, SQLiteAdapter.prototype, 'importRecords', async function (real, ...args) { await this.syncSeed('items'); importing = this; try { return await real.apply(this, args); } finally { importing = false; } });
+        const back2 = swap(t, SQLiteAdapter.prototype, '_run', async function (real, q, ...rest) {
+            const r = await real.call(this, q, ...rest);
+            if (importing === this && q === 'COMMIT' && ++commits === 1) {
+                if (what === 'the file') fs.writeFileSync(seedOf(p), edited);
+                else await p.put('items', [{ id: 'v', title: 'visitor' }]);
+            }
+            return r;
+        });
+        await c.run(expect);
+        back1(); back2();
+        assert.ok(commits >= 1);
+        assert.strictEqual(fs.readFileSync(seedOf(p), 'utf8'), what === 'the file' ? edited : before, what);
+        assert.match((await c.screen()).result.fileNotice, /changed at the same moment/, what);
+        assert.strictEqual((await p.all('items')).some(r => r.title === 'B'), true, what);
+    }
+});
+
+test('a second press while the first is writing does nothing', async (t) => {
+    const p = await s.project(PAGE, ITEMS);
+    const c = await p.check('items', 'title\nnew');
+    const { expect } = await c.screen();
+    let calls = 0, go, arrived;
+    const held = new Promise(resolve => { go = resolve; }), there = new Promise(resolve => { arrived = resolve; });
+    const real = s.server.studioData.transfer.run;
+    s.server.studioData.transfer.run = async function (...args) { calls++; arrived(); await held; return real.apply(this, args); };
+    t.after(() => { s.server.studioData.transfer.run = real; });
+    const first = c.run(expect);
+    await there;
+    assert.strictEqual((await c.screen()).isRunning, true);
+    await c.options({ mode: 'replace' });
+    await c.cancel();
+    const second = c.run(expect);
+    await Promise.race([second, new Promise(resolve => setTimeout(resolve, 500))]);
+    assert.strictEqual(calls, 1);
+    go();
+    await Promise.all([first, second]);
+    assert.strictEqual((await c.screen()).result.text, '1 added, 0 updated');
+    assert.strictEqual((await p.all('items')).length, 3);
+});
+
+test('the content of a waiting file leaves the memory after its time, without another request', async (t) => {
+    const { transfer } = s.server.studioData;
+    const real = transfer.waitMs;
+    t.after(() => { transfer.waitMs = real; });
+    const p = await s.project(PAGE, ITEMS);
+    transfer.waitMs = 150;
+    const c = await p.check('items', 'title\nC');
+    assert.ok(transfer.waiting.has(c.mark));
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.ok(!transfer.waiting.has(c.mark));
+    assert.deepStrictEqual(await c.screen(), { isEnded: true });
+});
+
+test('a slow reader of an export: no listener stays behind', async () => {
+    const { EventEmitter } = require('events');
+    const { transfer } = s.server.studioData;
+    const res = Object.assign(new EventEmitter(), { set() { }, end() { this.ended = true; }, write() { setImmediate(() => this.emit('drain')); return false; } });
+    await transfer.send(res, { name: 'a.csv', type: 'text/csv', parts: function* () { for (let i = 0; i < 30; i++) yield 'x'.repeat(70000); } });
+    assert.deepStrictEqual([res.ended, res.listenerCount('close'), res.listenerCount('drain')], [true, 0, 0]);
+});
+
 test('pressing "Import" twice imports once', async () => {
     const p = await s.project(PAGE, ITEMS);
     const c = await p.check('items', 'title\nnew');
     const { expect } = await c.screen();
-    await Promise.all([c.run(expect), c.run(expect), c.run(expect)]);
+    for (const r of await Promise.all([c.run(expect), c.run(expect), c.run(expect)])) assert.deepStrictEqual([r.page, r.error], ['/data/import.html', null]);
     await c.run(expect);
     assert.strictEqual((await c.screen()).result.text, '1 added, 0 updated');
     assert.deepStrictEqual([(await p.all('items')).length, p.backups().length], [3, 1]);
@@ -214,6 +336,7 @@ test('COMMIT fails: the data and the file are as before, and the file can be imp
         assert.deepStrictEqual([await p.raw('items'), fs.readFileSync(seedOf(p), 'utf8')], [before, file]);
         assert.strictEqual((await p.source('sync', '&entity=items')).dataChanged, false);
         assert.strictEqual(shown.isWaiting, true);
+        assert.deepStrictEqual(p.backups(), [], 'the backup is not needed: nothing was changed');
     }
     assert.ok(!s.logs.join('\n').includes('SECRET disk'));
 });

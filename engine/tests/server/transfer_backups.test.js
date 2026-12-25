@@ -228,6 +228,68 @@ test('a restore that fails, or data that changed, leaves the data as it is', asy
     assert.deepStrictEqual(fs.readdirSync(folder(p)).filter(n => n.includes('partial')), []);
 });
 
+test('the data changes after the restore screen is shown: nothing is restored', async () => {
+    const p = await s.project(PAGE, ITEMS);
+    const { name } = await p.backup();
+    await p.put('items', [{ id: '1', title: 'now' }]);
+    const { expect } = await p.source('restore', `&backup=${name}`);
+    await p.put('items', [{ id: '9', title: 'sent by a visitor' }]);
+    const before = await p.raw('items'), backups = p.backups();
+    const r = await s.post(p.url('backups/restore'), { backup: name, expect, entity: 'items' });
+    assert.match(r.error, /^The data changed after this screen was shown/);
+    assert.deepStrictEqual([await p.raw('items'), p.backups()], [before, backups]);
+});
+
+test('a backup holds neither the data of an external database nor names that cannot be used', async () => {
+    const p = await s.project(PAGE, { items: ITEMS.items, routed: [{ id: 'x', a: 1 }], '../bad': [{ id: 'y', a: 1 }] });
+    await p.own(m => m.projectDB.saveConfig('db', [{ target_entity: 'routed', engine: 'sqlite', option: { storage: path.join(tempDir('bracify-external-'), 'x.db') } }]));
+    const { name } = await p.backup();
+    const entities = await new Promise((resolve, reject) => { const d = new sqlite3.Database(path.join(folder(p), name), sqlite3.OPEN_READONLY, () => d.all('SELECT DISTINCT entity FROM data_records', (e, rows) => d.close(() => (e ? reject(e) : resolve(rows.map(r => r.entity)))))); });
+    assert.deepStrictEqual(entities, ['items']);
+});
+
+test('the backup breaks after the check of the screen, or not every record is copied', async (t) => {
+    const p = await s.project(PAGE, ITEMS);
+    const { name } = await p.backup();
+    await p.put('items', [{ id: '1', title: 'now' }]);
+    const before = await p.raw('items');
+    const back = swap(t, SQLiteAdapter.prototype, 'restoreFrom', async function (real, file, ...rest) { await sql(file, "UPDATE data_records SET value = '{oops' WHERE id = '2'"); return real.call(this, file, ...rest); });
+    assert.match((await p.restore(name)).error, /nothing was changed/);
+    back();
+    assert.deepStrictEqual([await p.raw('items'), p.backups()], [before, [name]], 'the backup before it is not needed either');
+    const back2 = swap(t, SQLiteAdapter.prototype, 'copyTo', async function (real, ...args) { return (await real.apply(this, args)) + 1; });
+    assert.match((await p.backup()).error, /The backup could not be made/);
+    back2();
+    assert.deepStrictEqual(p.backups(), [name]);
+});
+
+test('a failure that may have changed the data keeps its backup', async (t) => {
+    const p = await s.project(PAGE, ITEMS);
+    const c = await p.check('items', 'title\nX');
+    const { expect } = await c.screen();
+    const back = swap(t, SQLiteAdapter.prototype, 'importRecords', async () => { throw new Error('unclear'); });
+    await c.run(expect);
+    back();
+    assert.strictEqual(p.backups().length, 1);
+});
+
+test('the .gitignore of the folder: one that does not keep the backups out of Git stops them, and stays as it is', async () => {
+    const p = await s.project(PAGE, ITEMS);
+    const file = path.join(folder(p), '.gitignore');
+    fs.mkdirSync(folder(p), { recursive: true });
+    for (const text of ['*.log\n', '*\r\n', '*\n!*.db\n', '# *\n']) {
+        fs.writeFileSync(file, text);
+        assert.match((await p.backup()).error, /_sys\/backups\/\.gitignore in the project does not keep the backups/, text);
+        assert.deepStrictEqual([fs.readFileSync(file, 'utf8'), p.backups()], [text, []]);
+    }
+    fs.writeFileSync(file, '# mine\n*\n');
+    assert.ok((await p.backup()).name);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# mine\n*\n');
+    fs.writeFileSync(file, '');
+    assert.ok((await p.backup()).name);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '*\n');
+});
+
 test('no space, and what a crash left behind', async (t) => {
     const p = await s.project(PAGE, ITEMS);
     t.mock.method(fs.promises, 'statfs', async () => ({ bavail: 1, bsize: 1 }));

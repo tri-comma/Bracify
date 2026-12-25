@@ -175,8 +175,8 @@
                                 <td class="wrap">{check.columns.header}</td>
                                 <td>
                                     <select data-t-if="check.columns.canChoose" name="{check.columns.field}" aria-label="{check.columns.header}">
-                                        <option data-t-list="check.columns.options" data-t-if="check.columns.options.isSelected" value="{check.columns.options.value}" selected>{check.columns.options.label}</option>
-                                        <option data-t-list="check.columns.options" data-t-if="check.columns.options.isOther" value="{check.columns.options.value}">{check.columns.options.label}</option>
+                                        <option value="{check.columns.chosen.value}" selected>{check.columns.chosen.label}</option>
+                                        <option data-t-list="check.columns.others" value="{check.columns.others.value}">{check.columns.others.label}</option>
                                     </select>
                                     <span data-t-if="check.columns.isLocked" class="hint">Not imported (a password or a file)</span>
                                     <span data-t-if="check.columns.isInvalid" class="hint">This name cannot be used for a new field.</span>
