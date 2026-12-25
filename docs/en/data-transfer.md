@@ -37,7 +37,7 @@ All records of the entity are exported, even while you are searching or sorting.
 - There are also columns for `id` (the value that tells records apart) and for the created and updated times (`_created_at`, `_updated_at`). They are used when you import the edited table again, so do not delete or change the `id` column.
 - A nested field such as `meta.isbn` becomes the column `meta.isbn`.
 - Several values (a multiple choice, for example) go into one cell, as `["red","blue"]`.
-- A cell without a value is empty.
+- A cell without a value is empty. When there is no record at all, the file has only the first line.
 
 #### Cells that start with "'"
 
@@ -46,7 +46,7 @@ The following values are exported with a `'` in front. The import takes this `'`
 - Texts that start with `=`, `+`, `-`, `@` and the like: so that a spreadsheet does not run them as a formula. A text sent through a form may hold a malicious formula.
 - Texts that read as a number, a date or a time as a whole (such as `09012345678`, `1.10`, `1-2-3`, `2026-12` or `true`), and numbers longer than 11 characters: so that a spreadsheet does not drop the leading `0`, turn them into another date or round them.
 
-Sentences, addresses, postal codes such as `100-0001`, and values of number fields such as `-5` do not get it. Neither do the fields that are a date or a time in your forms (`type="date"` and so on), so Excel can sort them as dates.
+Sentences, addresses, postal codes such as `100-0001`, short numbers such as `42` that stay the same when they are read as a number, and values of number fields such as `-5` do not get it. Neither do the fields that are a date or a time in your forms (`type="date"` and so on), so Excel can sort them as dates.
 
 ## Editing an exported table and putting it back
 
@@ -72,7 +72,7 @@ Sentences, addresses, postal codes such as `100-0001`, and values of number fiel
    - Errors and warnings
 3. If all is well, press "Import". To stop, press "Cancel".
 
-An import is done **completely or not at all**. If it fails on the way, no part of it stays. Also, a [backup](#backups-and-restore) is made automatically just before the import. If the backup cannot be made, nothing is imported.
+An import is done **completely or not at all**. If it fails on the way, no part of it stays. Also, a [backup](#backups-and-restore) is made automatically just before the import. If the backup cannot be made, nothing is imported. When an import fails and nothing changed, the backup made for it is removed.
 
 If the data changes while the check screen is open (a form was sent, for example), nothing is imported and the result is shown anew. The check screen stops working after 30 minutes without use, or when you quit Studio. Choose the file again.
 
@@ -80,7 +80,7 @@ If the data changes while the check screen is open (a form was sent, for example
 
 | Choice | What it does |
 |---|---|
-| **Add new records** (selected at first) | Adds the records of the file. Rows whose `id` is already in the data are skipped. Existing records do not change |
+| **Add new records** (selected at first) | Adds the records of the file. Rows whose `id` is already in the data are skipped (their values are not checked either). Existing records do not change |
 | **Update records with the same id** | Updates records that have the same `id` with the content of the file. Fields without a column in the file keep their value. Rows with an empty `id`, or with an `id` that is not in the data, are added. A file without an `id` column, or whose `id`s are all empty, is an error, because every record would be added a second time |
 | **Replace all records** | Makes the data exactly what is in the file. **Records that are not in the file are removed.** Values of fields without a column are removed too |
 
@@ -109,12 +109,12 @@ Everything in a CSV file is text, so values are converted to suit the forms of t
 
 - **A cell left as it was exported does not change the value**: for a record with the same `id`, a field whose cell is the same as in an export keeps its current value. If you import an exported CSV as it is with "Update records with the same id", every record is "unchanged".
 - **Empty cells**: in an added record, the field is left out. When updating, emptying a cell that has a value now clears the value (a checkbox is unchecked).
-- **Checks**: values that do not fit the `required`, `maxlength`, `min`, `max`, choices and so on of your forms are shown as errors with the row number. Emptying a required field is an error too. While there is any error, you cannot press "Import". Correct the file and choose it again.
+- **Checks**: values that do not fit the `required`, `maxlength`, `min`, `max`, choices and so on of your forms are shown as errors with the row number. Emptying a required field is an error too (one that was empty already is not). A decimal with too many digits to be stored as it is is rounded at the end, with a warning. While there is any error, you cannot press "Import". Correct the file and choose it again.
 - **An empty field and a field without a value** cannot be told apart in CSV. If the difference matters, or a field mixes numbers and text and you move it to another project, use JSON.
 
 ### Size of a file to import
 
-A file can have up to 10 MB, 50,000 records, 200 columns (in JSON, 200 fields per record) and 1,000,000 cells in all. Split a larger one and import the parts with "Add new records".
+A file can have up to 10 MB, 50,000 records, 200 columns (in JSON, 200 fields per record) and 1,000,000 cells in all (the first line with the names is not counted). Split a larger one and import the parts with "Add new records".
 
 ### One-record data (site settings and the like)
 
@@ -138,7 +138,7 @@ A backup is also made automatically:
 - just before "Use the file" replaces the data with the content of the file ("Before using the file")
 - just before a restore ("Before a restore")
 
-Of the automatic ones, the newest 20 and those of the last 30 days are kept; older ones are deleted. The ones you made stay until you press "Delete". The list shows the size of each and the total; when they take too much space, remove some with "Delete" (automatic ones too). No backup is made when the disk does not have enough free space.
+Of the automatic ones, the newest 20 and those of the last 30 days are kept; older ones are deleted. The ones you made stay until you press "Delete". The list shows the size of each and the total; when they take too much space, remove some with "Delete" (automatic ones too). No backup is made when the free space on the disk is less than twice the size of the data (`_sys/data.db`).
 
 Editing or deleting single records, and editing a data file (`_sys/data/*.json`) directly, make no automatic backup. Make one yourself before large changes.
 
@@ -178,6 +178,7 @@ The screen of an entity shows 50 records at a time.
 
 - **Search**: enter words in "Search" to show only the records that contain them. It works like the [keyword search](./data-api.md#keyword-search-_q-_q_in). Password and file fields are not searched.
 - **Sorting**: press the name of a column to sort by that field. Press it again for the reverse order. You cannot sort by a password field.
+- **When the password fields are not known**: when a page of the project cannot be read, so that it is not known which fields are passwords, nothing is searched, and all records and the reason are shown. An import stops with the reason too.
 - **Pages**: "Previous" and "Next" go to the pages before and after.
 
 ## With an external database (advanced)
