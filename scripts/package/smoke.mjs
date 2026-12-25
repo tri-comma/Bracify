@@ -1,10 +1,12 @@
 // Starts what is in a built zip and uses it (Issue #116): node scripts/package/smoke.mjs [zip]
 // Node.js is not on the PATH, the folder has spaces and Japanese in its name, and the home folder is a temporary one.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { listFiles } from './rules.mjs';
 import { folderName, headVersion, hostTarget, isMain, layout, main, makeTemp, removeTemp, unpackZip, zipToCheck } from './common.mjs';
 
 const SEED = 'A value from the JSON file';
@@ -12,6 +14,7 @@ const SAVED = 'A value saved by the form';
 const SERVER_TIMEOUT = 30000;
 const WINDOW_TIMEOUT = 60000;
 const WINDOW_STAYS = 5000;
+const QUIT_TIMEOUT = 30000;
 
 const PAGE = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Smoke</title>
@@ -145,9 +148,9 @@ async function checkEngine(executable, engine, work, env) {
         const to = res.headers.get('location') || '';
         if (res.status < 300 || res.status > 399 || /error=/.test(to)) throw new Error(`The form answered ${res.status} ${to}`);
     });
-    console.log('Smoke 1/4: the engine shows data from JSON');
+    console.log('Smoke 1/6: the engine shows data from JSON');
     await withServer(executable, script, project, env, (url) => expectText(url, [SEED, SAVED]));
-    console.log('Smoke 2/4: a saved form is still there after a restart');
+    console.log('Smoke 2/6: a saved form is still there after a restart');
 
     const probe = path.join(work, 'probe.cjs');
     const out = path.join(work, 'export');
@@ -155,7 +158,8 @@ async function checkEngine(executable, engine, work, env) {
     fs.mkdirSync(out);
     const r = spawnSync(executable, [probe, engine, project, out, env.HOME || env.USERPROFILE], { env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: SERVER_TIMEOUT });
     if (r.status !== 0 || !r.stdout.includes('probe ok')) throw new Error(`SSH key, publishing or static export failed (${r.signal || r.status})\n${r.stdout}${r.stderr}`);
-    console.log('Smoke 3/4: SSH key, files to publish, static export');
+    console.log('Smoke 3/6: SSH key, files to publish, static export');
+    return project;
 }
 
 const badOutput = (text) => text.match(/Uncaught Exception|Cannot find module|Failed to load URL/)?.[0];
@@ -168,10 +172,70 @@ async function openPages(port) {
     } catch { return []; }
 }
 
-async function checkWindow(executable, target, work, env) {
+// One command of the DevTools protocol; undefined when the connection ends without an answer
+async function devtools(url, method, params = {}) {
+    const ws = new WebSocket(url);
+    let timer;
+    try {
+        return await new Promise((resolve) => {
+            timer = setTimeout(resolve, 5000);
+            ws.onopen = () => ws.send(JSON.stringify({ id: 1, method, params }));
+            ws.onerror = ws.onclose = () => resolve();
+            ws.onmessage = ({ data }) => {
+                const answer = JSON.parse(data);
+                if (answer.id === 1) resolve(answer.result);
+            };
+        });
+    } finally {
+        clearTimeout(timer);
+        ws.close();
+    }
+}
+
+// The value of a JavaScript expression in the page, or undefined while the page is being replaced by the next one
+async function evaluate(port, expression) {
+    const [page] = await openPages(port);
+    if (!page) return undefined;
+    const answer = await devtools(page.webSocketDebuggerUrl, 'Runtime.evaluate', { expression, returnByValue: true });
+    const problem = answer?.exceptionDetails;
+    if (problem) throw new Error(`In the screen of Studio: ${problem.exception?.description || problem.text}`);
+    return answer?.result?.value;
+}
+
+const answers = async (url) => {
+    try { await fetch(url, { signal: AbortSignal.timeout(2000) }); return true; } catch (e) { return e.name === 'TimeoutError'; }
+};
+
+// Opens the project from the list of Studio and starts its preview, as a user does. Returns the URL of the preview.
+// Nothing here depends on the words of the screens.
+async function startPreview(port, wait) {
+    const START = 'form[action="/_sys/server/start"]';
+    await wait('The project in the list of Studio', () => evaluate(port, `(() => {
+        const link = document.querySelector('a[href*="project.html?id="]');
+        if (link) link.click();
+        return !!link;
+    })()`));
+    await wait('The button that starts the preview', () => evaluate(port, `(() => {
+        const button = location.pathname === '/project.html' && document.readyState === 'complete' && document.querySelector('${START} button');
+        if (button) button.click();
+        return !!button;
+    })()`));
+    return wait('The preview', () => evaluate(port, `(() => {
+        const error = new URLSearchParams(location.search).get('error');
+        if (error) throw new Error(error);
+        if (document.querySelector('${START}') || !document.querySelector('form[action="/_sys/server/stop"]')) return '';
+        return [...document.querySelectorAll('a')].find(a => /^(localhost|127\\.0\\.0\\.1)$/.test(a.hostname) && a.origin !== location.origin)?.href || '';
+    })()`));
+}
+
+async function checkWindow(executable, target, project, work, env) {
     const port = await freePort();
+    const userData = path.join(work, 'user-data');
+    // The list of an earlier version, which Studio takes over: a project without the dialog that chooses a folder
+    fs.mkdirSync(userData);
+    fs.writeFileSync(path.join(userData, 'history.json'), JSON.stringify([project]));
     let cmd = executable;
-    let args = [`--user-data-dir=${path.join(work, 'user-data')}`, `--remote-debugging-port=${port}`];
+    let args = [`--user-data-dir=${userData}`, `--remote-debugging-port=${port}`];
     let outerEnv = env;
     if (target.platform === 'linux') {
         // A virtual screen. The sandbox cannot be used by an unpacked app on Linux, which is why Linux is not
@@ -186,20 +250,52 @@ async function checkWindow(executable, target, work, env) {
         if (bad) throw new Error(`Studio printed "${bad}"\n${studio.output}`);
         if (studio.ended) throw new Error(`Studio ${studio.ended}\n${studio.output}`);
     };
+    const wait = (what, test) => until(what, WINDOW_TIMEOUT, studio, async () => { const value = await test(); fine(); return value; });
     try {
-        await until('The window of Studio', WINDOW_TIMEOUT, studio, async () => {
-            const pages = await openPages(port);
-            fine();
-            return pages.length;
-        });
+        await wait('The window of Studio', async () => (await openPages(port)).length);
         const end = Date.now() + WINDOW_STAYS;
         while (Date.now() < end) { fine(); await sleep(200); }
         if (!(await openPages(port)).length) throw new Error(`The window of Studio is gone\n${studio.output}`);
         fine();
+        console.log('Smoke 4/6: Studio opens its window and stays open');
+
+        const url = await startPreview(port, wait);
+        await expectText(url, [SEED, SAVED]);
+        fine();
+        // Quits Studio the way its menu does, on every system
+        const browser = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+        await devtools(browser.webSocketDebuggerUrl, 'Browser.close');
+        const limit = Date.now() + QUIT_TIMEOUT;
+        while (!studio.ended && Date.now() < limit) await sleep(200);
+        if (!studio.ended) throw new Error(`Studio is still running ${QUIT_TIMEOUT / 1000} seconds after it was told to quit\n${studio.output}`);
+        if (studio.ended !== 'ended (0)') throw new Error(`Studio did not end normally: ${studio.ended}\n${studio.output}`);
+        const gone = Date.now() + 3000;
+        while (await answers(url)) {
+            if (Date.now() > gone) throw new Error(`The preview ${url} is still running after Studio has ended`);
+            await sleep(200);
+        }
+        console.log('Smoke 5/6: a preview started from the screen shows the data, and ends with Studio');
     } finally {
         await studio.stop();
     }
-    console.log('Smoke 4/4: Studio opens its window and stays open');
+}
+
+// Every file, link and folder with its content
+export function snapshot(top) {
+    const found = new Map();
+    const skip = (rel) => { if (fs.lstatSync(path.join(top, rel)).isDirectory()) found.set(rel, 'folder'); return false; };
+    for (const { rel, abs, link } of listFiles(top, skip)) {
+        found.set(rel, link ? `link ${fs.readlinkSync(abs)}` : crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex'));
+    }
+    return found;
+}
+
+export function changes(before, after) {
+    return [
+        ...[...after.keys()].filter(rel => !before.has(rel)).map(rel => `added: ${rel}`),
+        ...[...before.keys()].filter(rel => !after.has(rel)).map(rel => `removed: ${rel}`),
+        ...[...before.keys()].filter(rel => after.has(rel) && after.get(rel) !== before.get(rel)).map(rel => `changed: ${rel}`)
+    ];
 }
 
 async function smoke() {
@@ -212,10 +308,14 @@ async function smoke() {
         fs.mkdirSync(dir);
         unpackZip(zipFile, dir);
         const { resources, executable } = layout(path.join(dir, folderName(version)), target);
+        const before = snapshot(dir);
         const env = cleanEnv(work, target);
         assertNoNode(env, target);
-        await checkEngine(executable, path.join(resources, 'node_modules', '@bracify', 'engine'), work, env);
-        await checkWindow(executable, target, work, env);
+        const project = await checkEngine(executable, path.join(resources, 'node_modules', '@bracify', 'engine'), work, env);
+        await checkWindow(executable, target, project, work, env);
+        const written = changes(before, snapshot(dir));
+        if (written.length) throw new Error(`Studio wrote into its own folder:\n${written.map(c => `  - ${c}`).join('\n')}`);
+        console.log('Smoke 6/6: nothing was written into the unpacked folder');
         console.log(`Smoke test passed: ${path.basename(zipFile)}`);
     } finally {
         removeTemp(work);
