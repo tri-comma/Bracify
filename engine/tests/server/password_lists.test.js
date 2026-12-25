@@ -87,6 +87,50 @@ test('a list with ids', () => check([
     ['the same id twice', [id('1', A), id('2', B)], [id('2', n('A')), id('2', n('B'))], REFUSED]
 ], ['m.0.pw']));
 
+test('a row that was emptied and is filled in again needs its own password', () => {
+    const E = { n: '', kind: 'x', ok: true, pw: 'b' }, plain = { n: 'A', kind: 'x', ok: false, pw: 'a' };
+    const cases = [
+        ['left empty', [{ ...plain, pw: '' }, { ...E, pw: '' }], [plain, E]],
+        ['the other row edited', [{ ...plain, n: 'X', pw: '' }, { ...E, pw: '' }], [{ ...plain, n: 'X' }, E]],
+        ['only the choices changed', [{ ...plain, pw: '' }, { ...E, kind: 'y', pw: '' }], [plain, { ...E, kind: 'y' }]],
+        ['filled in', [{ ...plain, pw: '' }, { ...E, n: 'N', pw: '' }], REFUSED],
+        ['filled in with a password', [{ ...plain, pw: '' }, { ...E, n: 'N', pw: 'new' }], [plain, { ...E, n: 'N', pw: 'new' }]]
+    ];
+    for (const kinds of [{ choices: ['m.0.kind', 'm.0.ok'] }, { mixed: ['m.0.kind', 'm.0.ok'] }]) for (const ids of [false, true]) {
+        const rows = (list) => ids && list !== REFUSED ? list.map((r, i) => id(String(i + 1), r)) : list;
+        for (const [what, sent, expected] of cases) {
+            const s = secretNames(['m.0.pw']), stored = { title: 'T', m: rows([plain, E]) };
+            const body = s.dropBlank({ title: 'T2', m: structuredClone(rows(sent)) }, new Set(), stored);
+            const got = s.refillLists(stored, { ...structuredClone(stored), ...body }, kinds);
+            assert.deepStrictEqual(got || REFUSED, expected === REFUSED ? REFUSED : { title: 'T2', m: rows(expected) }, `${what}, ids: ${ids}`);
+        }
+    }
+    check([['a field that was never saved', [{ pw: 'a' }], [n('N')], [{ n: 'N', pw: 'a' }]]], ['m.0.pw']);
+});
+
+test('an emptied row in a form with a <select>; saving after a refusal drops the earlier message', async () => {
+    const row = (i) => `<input name="m.${i}.n"><select name="m.${i}.kind"><option>x</option><option>y</option></select><input type="password" name="m.${i}.pw">`;
+    const edit = page(`<form data-t-scope="r" method="POST" action="/${T}?_method=PUT"><input type="hidden" name="id"><input name="title">${row(0)}${row(1)}</form>`, source('r', 't?id=1&_limit=1'));
+    const stored = { id: '1', title: 'T', m: [{ n: 'A', kind: 'x', pw: 'a' }, { n: 'B', kind: 'y', pw: 'b' }] };
+    // The same inputs in other forms: outside the form, or of another kind
+    const outside = page(`<form id="f" method="POST" action="/${T}"><input name="title"></form><select form="f" name="m.0.kind"><option>x</option></select><textarea form="f" name="m.0.n"></textarea>`);
+    const typed = page(`<form method="POST" action="/${T}"><input name="m.0.kind"><select name="m.0.n"><option>A</option></select></form>`);
+    for (const other of [null, outside, typed]) await withSite({ 'edit.html': edit, ...(other ? { '.old/add.html': other } : {}), [T]: [stored] }, { dev: true }, async ({ submit, record }) => {
+        const url = '/edit.html?tab=2';
+        assert.strictEqual((await submit(url, { 'm.1.n': '' })).status, 302);
+        assert.deepStrictEqual((await record('t')).m[1], { n: '', kind: 'y', pw: 'b' });
+        const refused = await submit(url, { 'm.1.n': 'N', title: 'T2' });
+        assert.strictEqual(refused.status, 303);
+        const back = refused.headers.get('location');
+        assert.match(back, /[?&]error=/);
+        assert.strictEqual((await record('t')).title, 'T');
+        const saved = await submit(back, { 'm.1.n': 'N', 'm.1.pw': 'new', title: 'T2' });
+        assert.strictEqual(saved.headers.get('location'), url);
+        const { title, m } = await record('t');
+        assert.deepStrictEqual({ title, m }, { title: 'T2', m: [stored.m[0], { n: 'N', kind: 'y', pw: 'new' }] });
+    });
+});
+
 test('the content of rows is compared as a form sends it', () => {
     // stored: the other fields of row A as they are saved; sent: the same row, as a form sends it after the rows were swapped
     const same = (what, stored, sent, other = {}) => check([[what, [{ ...A, ...stored }, B], [{ n: 'B', ...other }, { n: 'A', ...sent }], [{ ...B, ...other }, { ...A, ...sent }]]], ['m.0.pw']);

@@ -39,6 +39,9 @@ function patternOf(segs) {
     });
 }
 
+// A name without the positions in lists: the inputs of all the rows have the same one
+const plainName = (name) => patternSegments(name).filter((s, i, all) => i === 0 || i === all.length - 1 || s !== HOLE).join('.');
+
 // Whether a name stands for every field, because no part of it is known
 const isEveryField = (name) => patternOf(patternSegments(name)).length === 0;
 
@@ -78,4 +81,4 @@ const walkKey = (states, key, top) => states.length && key.length > MAX_KEY ? { 
 // Whether a value holds nothing but empty texts
 const allBlank = (v) => v === '' || v === undefined || (v !== null && typeof v === 'object' && Object.values(v).every(allBlank));
 
-module.exports = { MAX_KEY, segmentsOf, normalName, holeMatcher, isEveryField, isAlways, isObj, statesOf, walk, walkKey, allBlank };
+module.exports = { MAX_KEY, segmentsOf, normalName, plainName, holeMatcher, isEveryField, isAlways, isObj, statesOf, walk, walkKey, allBlank };

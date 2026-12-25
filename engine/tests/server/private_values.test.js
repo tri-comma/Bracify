@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 // Password fields on pages: who gets them, conditions and sorting, deletes, and what happens when the forms cannot be read.
 // Spec: docs/ja/data-api.md ("パスワードの項目"), docs/ja/security.md.
 const require = createRequire(import.meta.url);
-const { ADMIN, page, source, dom, stateOf, withSite } = require('../helpers/private.cjs');
+const { ADMIN, page, source, dom, stateOf, write, withSite } = require('../helpers/private.cjs');
 const { csr } = require('../core/helpers.cjs');
 const { fetchSource } = require('../../server/ssr-data.cjs');
 const Bracify = require('../../lib/engine.cjs');
@@ -391,4 +391,22 @@ test('the browser shows a page the same way after it was filled on the server', 
 test('matchCondition: the deletes of the driver take "*" as it is', () => {
     assert.strictEqual(Bracify.matchCondition({ a: 'abc' }, 'a', undefined, 'a*'), true);
     assert.strictEqual(Bracify.matchCondition({ a: 'abc' }, 'a', undefined, 'a*', false), false);
+});
+
+test('a password input added to a dot file while the server watches: the value is no longer handed over', async () => {
+    const form = (name) => page(`<form method="POST" action="/_sys/data/w.json"><input name="name"><input type="password" name="${name}"></form>`);
+    const files = { '.old/n.html': page('x'), 'v.html': page('<p>{r.name}{r.code}</p>', source('r', 'w')), 'f.html': form('other'), '_sys/data/w.json': [{ id: '1', name: 'A', code: 'SECRETV' }] };
+    for (const file of ['.d.html', '.d.htm', '.new/n.html', '.old/n.html']) {
+        await withSite(files, { dev: true, watch: true }, async ({ ask, dir }) => {
+            assert.match((await ask('/v.html')).body, /SECRETV/);
+            write(dir, { [file]: form('code') });
+            let body;
+            for (let i = 0; i < 100; i++) {
+                body = (await ask('/v.html')).body;
+                if (!body.includes('SECRETV')) break;
+                await new Promise(r => setTimeout(r, 20));
+            }
+            assert.ok(!body.includes('SECRETV') && body.includes('<p>A'), file);
+        });
+    }
 });

@@ -83,7 +83,7 @@ function secretNames(names) {
     };
 
     // Update, step 2 (see password-lists.cjs)
-    return { kindOf, touches, isField, strip, dropBlank, refillLists: (stored, merged) => refillLists(stored, merged, start) };
+    return { kindOf, touches, isField, strip, dropBlank, refillLists: (stored, merged, { choices = [], mixed = [] } = {}) => refillLists(stored, merged, start, { choices: statesOf(choices), mixed: statesOf(mixed) }) };
 }
 
 // The function that prepares a record for a keyword search (it changes the record), or null when every field may be secret. A name

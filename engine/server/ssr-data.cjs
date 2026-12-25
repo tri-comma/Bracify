@@ -7,6 +7,7 @@ const uploads = require('./uploads.cjs');
 const Bracify = require('../lib/engine.cjs');
 const { isFeedHref } = require('./feeds.cjs');
 const { secretNames, searchView } = require('./secret-names.cjs');
+const { plainName, isEveryField } = require('./name-patterns.cjs');
 const { logText } = require('./log-text.cjs');
 
 // On a record: the password fields that were taken out of it (secretNames). A symbol, so the copies made for a list keep it and
@@ -24,6 +25,15 @@ function fieldNamesOf(schema, entity) {
     const all = new Set(forms.flatMap(f => [...(f.secret || []), ...(f.secretOutside || [])]));
     const passwords = new Set(forms.flatMap(f => f.passwords || []));
     return { passwords: Array.from(passwords), files: Array.from(all).filter(n => !passwords.has(n)), all: Array.from(all) };
+}
+
+// The names of the inputs of an entity that are chosen from (a <select>, a checkbox): in every form that has them (choices), or typed in
+// another form (mixed)
+function choiceNamesOf(schema, entity) {
+    const forms = (schema && schema.nameForms && schema.nameForms.get(entity)) || [];
+    const all = (key) => new Set(forms.flatMap(f => (f.entries ? f.entries[key] : [])).filter(n => !isEveryField(n)).map(plainName));
+    const texts = all('texts'), chosen = Array.from(all('choices'));
+    return { choices: chosen.filter(n => !texts.has(n)), mixed: chosen.filter(n => texts.has(n)) };
 }
 
 // The fields of an entity that a page does not get (`hide`, by the names of the inputs): the password fields, unless only the
@@ -262,4 +272,4 @@ function appendToHead(document, html) {
     document.head.insertAdjacentHTML('beforeend', html);
 }
 
-module.exports = { WITHHELD, VALID_HREF, fieldNamesOf, hiddenFieldsOf, joinHidden, publicDeleteFilters, fetchSource, judgeRequired, stateElement, appendToHead };
+module.exports = { WITHHELD, VALID_HREF, fieldNamesOf, choiceNamesOf, hiddenFieldsOf, joinHidden, publicDeleteFilters, fetchSource, judgeRequired, stateElement, appendToHead };

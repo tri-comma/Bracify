@@ -46,7 +46,7 @@ function localPath(value) {
 }
 
 // Removes every error=... parameter from a path+query (a login error must never end up inside a "next" target)
-const stripError = (url) => String(url).replace(/([?&])error=[^&#]*&?/g, '$1').replace(/[?&](?=#|$)/, '');
+const stripError = (url) => String(url).replace(/([?&])(?:error=[^&#]*(?:&|(?=#|$)))+/g, '$1').replace(/[?&](?=#|$)/, '');
 
 // The login page Bracify serves when a protected page is requested and the project has no login.html
 function builtInLoginPage(next, error) {
@@ -790,7 +790,8 @@ class EngineServer {
                         if (single) delete checked.body.id;
                         for (const list of cleared.keys()) schemaScanner.setPath(checked.body, list, null);
                         const merged = this.deepMerge(structuredClone(existing), checked.body); // a clone: `existing` is compared with the result
-                        if (!secret.refillLists(existing, merged)) return await refuse(400, 'passwordList');
+                        const choices = ssrData.choiceNamesOf(await this.getWriteSchema().catch(() => null), entity);
+                        if (!secret.refillLists(existing, merged, choices)) return await refuse(400, 'passwordList');
                         for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
                         for (const n of listed) {
                             if (schemaScanner.getPath(checked.body, n) !== undefined || (checked.removed || []).includes(n)) continue;
@@ -1618,7 +1619,8 @@ class EngineServer {
         };
         const parse = (v, b) => { try { return new URL(v, b); } catch { return null; } };
         const referer = opts.noReferer ? undefined : req.header('Referer');
-        const refUrl = typeof referer === 'string' && referer ? parse(referer, origin) : null;
+        // Without the ?error= of a refusal before: the page would go on saying that nothing was saved (withError puts a new one)
+        const refUrl = typeof referer === 'string' && referer ? parse(stripError(referer), origin) : null;
         const refPath = refUrl ? toPath(refUrl) : null;
         if (typeof value === 'string' && value && !/[\x00-\x1f\x7f\\]/.test(value)) {
             const u = parse(value, refUrl && refPath ? refUrl : origin + '/');
@@ -2006,7 +2008,7 @@ class EngineServer {
 
     // A file of the project changed (relative path; null: the system does not say which one)
     fileChanged(file) {
-        if (file === null || /\.html$/i.test(file) || file.includes('_parts') || kindOf(file) === 'page') {
+        if (file === null || /\.html?$/i.test(file) || file.includes('_parts') || kindOf(file) === 'page') {
             this.templateCache.clear();
             this.templateGen++;
             this.invalidateWriteSchema();

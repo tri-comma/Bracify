@@ -351,6 +351,20 @@ const secretInputs = (controls) => {
     return out;
 };
 
+// The names of some controls: choices: those a visitor cannot leave empty by clearing them (a <select> may have no empty option);
+// texts: the others that are not passwords or files
+const CHOICE_TYPES = new Set(['checkbox', 'radio', 'hidden', 'range', 'color']);
+const entryNames = (controls) => {
+    const out = { choices: [], texts: [] };
+    for (const c of controls) {
+        const name = c.getAttribute('name'), tag = c.tagName.toLowerCase();
+        const type = tag === 'input' ? String(c.getAttribute('type') || '').toLowerCase() : '';
+        if (!name || ['password', 'file', 'submit', 'button', 'reset', 'image'].includes(type)) continue;
+        (tag === 'select' || CHOICE_TYPES.has(type) ? out.choices : out.texts).push(name);
+    }
+    return out;
+};
+
 // Options that are templated (e.g. value="{authors.id}") are only known at render time: no enum check then
 const staticOptions = (values) => values.some(v => v.indexOf('{') !== -1) ? null : values;
 
@@ -564,7 +578,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         const confirm = String(form.getAttribute('data-t-confirm') || '').trim();
         out.push({
             id: form.getAttribute('id'), entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, passwords, dynamicParts, notify, autoreply, emailFields, order: Array.from(fields.keys()),
-            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls)
+            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls), entries: entryNames(controls)
         });
         if (form.getAttribute('id')) byFormId.push([form.getAttribute('id'), out[out.length - 1]]);
     });
@@ -572,9 +586,13 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
     // be in any part, so the includes that lead to one are filled now that the forms have been read.
     if (byFormId.length) {
         if (resolveInclude && options.leadsToOutside) expandIncludes(document.documentElement, resolveInclude, options.leadsToOutside, () => {});
-        const outside = Array.from(document.querySelectorAll('input[form][name]'));
+        const outside = Array.from(document.querySelectorAll('input[form][name], select[form][name], textarea[form][name]'));
         for (const [id, entry] of byFormId) {
-            const { all, passwords } = secretInputs(outside.filter(c => c.getAttribute('form') === id));
+            const own = outside.filter(c => c.getAttribute('form') === id);
+            const { all, passwords } = secretInputs(own);
+            const { choices, texts } = entryNames(own);
+            entry.entries.choices.push(...choices);
+            entry.entries.texts.push(...texts);
             entry.secretOutside = all;
             entry.passwords.push(...passwords);
         }

@@ -206,29 +206,65 @@ function matchItems(stored, merged, at) {
     return { pairs, news, olds, couldBe: (i, hasId) => !isObj(merged[i]) || mayBe(i, hasId) || repeated.has(idOf(merged[i])) };
 }
 
+// Whether an item whose texts were all saved empty is filled in now: it may be somebody else, who must not get the password that is still
+// there. Only what the form sends counts (names), without the id and the passwords. kinds.choices: the states of the inputs that are only
+// chosen from, which say nothing: a row whose text was cleared may still have a checked box or a chosen option. So does a value that is true
+// or false. kinds.mixed: chosen from in one form and typed in another; what is in them does not tell that the row was not cleared.
+function isRefilled(before, now, at, kinds, names) {
+    const read = (item) => {
+        const out = { blank: false, typed: false, filled: new Set() }; // filled: the names, without positions
+        const visit = (value, states, { choices, mixed }, sent, name, isMixed) => {
+            if (value === undefined || typeof value === 'boolean') return;
+            if (Array.isArray(value)) { for (const v of value) visit(v, states, { choices, mixed }, sent, name, isMixed); return; }
+            if (!isObj(value)) {
+                if (value === null || String(value).trim() === '') { out.blank = true; return; }
+                out.filled.add(name);
+                if (!isMixed) out.typed = true;
+                return;
+            }
+            for (const key of Object.keys(value)) {
+                if (!sent[key]) continue;
+                const r = walkKey(states, key, false), c = walkKey(choices, key, false), m = walkKey(mixed, key, false);
+                if (!r.hit && !c.hit) visit(value[key], r.next, { choices: c.next, mixed: m.next }, sent[key], `${name}.${key}`, m.hit);
+            }
+        };
+        const { id, ...rest } = item;
+        visit(rest, at, kinds, names, '', false);
+        return out;
+    };
+    const old = read(before);
+    return old.blank && !old.typed && Array.from(read(now).filled).some(name => !old.filled.has(name));
+}
+
 // Puts the passwords that were not sent back into the lists of `merged` (the stored record with the update put over it; changed in
 // place). Returns merged, or null when a stored password would go without having been replaced, emptied or removed with its item:
 // nothing may be saved then.
-function refillLists(stored, merged, start) {
-    const refillList = (old, now, at) => {
+function refillLists(stored, merged, start, startKinds) {
+    const inside = (kinds, key, top) => ({ choices: walkKey(kinds.choices, key, top).next, mixed: walkKey(kinds.mixed, key, top).next });
+    const refillList = (old, now, at, kinds) => {
         const { pairs, news, olds, couldBe } = matchItems(old, now, at);
         const left = olds.map(j => old[j]).filter(item => holdsPassword(item, at));
         for (const hasId of [true, false]) {
             const needs = needsOf(left.filter(item => (idOf(item) !== null) === hasId), at);
             if (news.some(i => couldBe(i, hasId) && lacks(needs, now[i]))) return false;
         }
+        // A row whose texts were all saved empty, and that is filled in now, is somebody else: the password is not handed on
+        const names = sentNames(now);
+        for (const [i, j] of pairs) {
+            if (holdsPassword(old[j], at) && isRefilled(old[j], now[i], at, kinds, names) && lacks(needsOf([old[j]], at), now[i])) return false;
+        }
         for (const [i, j] of pairs) {
             for (const key of Object.keys(old[j])) {
                 const r = walkKey(at, key, false);
-                if (!r.hit && r.next.length && now[i][key] !== undefined && !refill(old[j][key], now[i][key], r.next, false)) return false;
+                if (!r.hit && r.next.length && now[i][key] !== undefined && !refill(old[j][key], now[i][key], r.next, false, inside(kinds, key, false))) return false;
             }
             fillItem(old[j], now[i], at);
         }
         return true;
     };
     // Whether every password of `old` is where it belongs in `now`
-    const refill = (old, now, at, top) => {
-        if (Array.isArray(old) && Array.isArray(now)) return refillList(old, now, at);
+    const refill = (old, now, at, top, kinds) => {
+        if (Array.isArray(old) && Array.isArray(now)) return refillList(old, now, at, kinds);
         // Something else in the place of a group or a list: only null, which says so, removes what is in it
         if (!isObj(old) || !isObj(now)) return now === null || !holdsPassword(old, at);
         for (const key of Object.keys(old)) {
@@ -236,11 +272,11 @@ function refillLists(stored, merged, start) {
             const r = walkKey(at, key, top);
             if (r.hit) {
                 if (now[key] === undefined) now[key] = old[key]; else fillPositions(old[key], now[key]);
-            } else if (r.next.length && !refill(old[key], now[key], r.next, false)) return false;
+            } else if (r.next.length && !refill(old[key], now[key], r.next, false, inside(kinds, key, top))) return false;
         }
         return true;
     };
-    return refill(stored, merged, start, true) ? merged : null;
+    return refill(stored, merged, start, true, startKinds) ? merged : null;
 }
 
 module.exports = { refillLists };
