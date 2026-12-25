@@ -14,10 +14,13 @@ try {
     // EngineServer injection is optional but DB methods will fail.
 }
 
+// --studio-preview: Studio's own previews (process-manager.cjs), which open on this computer only. An ipc channel does not
+// tell them apart: tools that restart or manage processes give their children one too.
 // --dev may appear anywhere; the rest are <project-path> [port]
 const rawArgs = process.argv.slice(2);
 const dev = rawArgs.includes('--dev');
-const args = rawArgs.filter(a => a !== '--dev');
+const preview = rawArgs.includes('--studio-preview');
+const args = rawArgs.filter(a => a !== '--dev' && a !== '--studio-preview');
 if (args.length === 0) {
     console.log('Usage: node engine/start.js <project-path> [port] [--dev]');
     process.exit(1);
@@ -28,7 +31,7 @@ const projectPath = path.resolve(args[0]);
 // Port: argument, then PORT, then 3000
 const port = args[1] || env.PORT || 3000;
 const dataDir = env.BRACIFY_DATA_DIR ? path.resolve(env.BRACIFY_DATA_DIR) : null;
-const host = env.BRACIFY_HOST || null;
+const host = preview ? '127.0.0.1' : env.BRACIFY_HOST || null;
 const trustProxy = env.BRACIFY_TRUST_PROXY === '1';
 
 console.log(`Starting Engine Server...`);
@@ -37,7 +40,7 @@ console.log(`  Port:    ${port}`);
 console.log(`  Mode:    ${dev ? 'development (watching files)' : 'production'}`);
 
 // Production (default) does not watch files; --dev does, and updates the open pages (#132)
-const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, liveReload: dev, dataDir, host, trustProxy });
+const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, liveReload: dev, dataDir, host, localOnly: preview, trustProxy });
 
 const shutdown = () => {
     server.stop().catch(() => { }).then(() => process.exit(0));
@@ -45,7 +48,7 @@ const shutdown = () => {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 // A preview ends with the Studio that started it, even one that crashed; a server run by a process manager does not
-if (dev && process.connected) process.on('disconnect', () => {
+if (preview && process.connected) process.on('disconnect', () => {
     setTimeout(() => process.exit(0), 3000);
     shutdown();
 });
@@ -55,7 +58,7 @@ if (dev && process.connected) process.on('disconnect', () => {
         const boundPort = await server.start();
         // Immediately load the project
         await server.setCurrentProjectPath(projectPath);
-        console.log(`\nServer ready at http://localhost:${boundPort}/`);
+        console.log(`\nServer ready at http://${preview ? host : 'localhost'}:${boundPort}/`);
     } catch (err) {
         console.error('Failed to start server:', err);
         process.exit(1);

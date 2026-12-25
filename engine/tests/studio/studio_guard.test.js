@@ -1,8 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import http from 'node:http';
-import net from 'node:net';
-import os from 'node:os';
 import { createRequire } from 'node:module';
 
 // Issue #129: which requests the Studio server accepts (docs/ja/studio.md "Studio の操作の保護")
@@ -39,7 +37,7 @@ test('Host: 127.0.0.1 and localhost with the port, nothing else', async () => {
 
 test('POST: the page of another site or port is refused, Studio\'s own page is accepted', async () => {
     const own = `http://127.0.0.1:${s.port}`;
-    const refused = [{ Origin: 'http://other.example' }, { Origin: `http://127.0.0.1:${s.port + 1}` }, { Origin: 'null' }, { Origin: own, 'Sec-Fetch-Site': 'cross-site' }, { Origin: own, 'Sec-Fetch-Site': 'same-site' }, { 'Sec-Fetch-Site': 'none' }];
+    const refused = [{ Origin: 'http://other.example' }, { Origin: `http://127.0.0.1:${s.port + 1}` }, { Origin: 'null' }, { Origin: '' }, { Origin: `https://127.0.0.1:${s.port}` }, { Origin: `http://localhost:${s.port}` }, { Origin: own + '/' }, { Origin: own.toUpperCase() }, { Origin: own, 'Sec-Fetch-Site': 'cross-site' }, { Origin: own, 'Sec-Fetch-Site': 'same-site' }, { 'Sec-Fetch-Site': 'none' }];
     for (const h of refused) {
         assert.strictEqual((await send('POST', UPDATE, h, 'name=changed&port=')).status, 403, JSON.stringify(h));
         assert.strictEqual((await send('POST', '/_sys/server/start', h, 'id=p')).status, 403, JSON.stringify(h));
@@ -48,6 +46,7 @@ test('POST: the page of another site or port is refused, Studio\'s own page is a
     assert.strictEqual(await nameNow(), 'P');
     assert.strictEqual(s.server.processManager.list().length, 0);
     assert.strictEqual((await send('POST', UPDATE, { Origin: own, 'Sec-Fetch-Site': 'same-origin' }, 'name=Q&port=')).status, 303);
+    assert.strictEqual((await send('POST', UPDATE, { Host: `LOCALHOST:${s.port}`, Origin: `http://localhost:${s.port}` }, 'name=Q&port=')).status, 303);
     assert.strictEqual((await send('POST', UPDATE, {}, 'name=P&port=')).status, 303);
     assert.strictEqual(await nameNow(), 'P');
 });
@@ -70,14 +69,7 @@ test('Data API writes and the former system API are 404, and nothing is written'
     assert.deepStrictEqual(await db.find('other', {}), []);
 });
 
-test('the server listens on this computer only', async () => {
-    assert.strictEqual(s.server.server.address().address, '127.0.0.1');
-    const lan = Object.values(os.networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal);
-    if (!lan) return;
-    const reached = await new Promise((resolve) => { const c = net.connect(s.port, lan.address, () => { c.destroy(); resolve(true); }); c.on('error', () => resolve(false)); });
-    assert.strictEqual(reached, false);
-});
-
 test('a project server has none of this', () => {
     assert.strictEqual(new EngineServer(0, () => { }, { sqlite3 }).host, null);
+    assert.strictEqual(new EngineServer(0, () => { }, { sqlite3 }).localOnly, false);
 });

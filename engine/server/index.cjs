@@ -36,7 +36,7 @@ const { hasAccessMeta } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 const { watchTree } = require('./watch-tree.cjs');
-const { LiveReload, kindOf } = require('./live-reload.cjs');
+const { LiveReload, kindOf, isLocalHost } = require('./live-reload.cjs');
 
 // A site-local path ("/..."), never a protocol-relative or foreign target: used for the redirects after login / logout
 function localPath(value) {
@@ -120,6 +120,8 @@ class EngineServer {
         this.dataDir = options.dataDir || null;
         // Studio answers this computer only (#129)
         this.host = options.host || (options.manageProjects ? '127.0.0.1' : null);
+        // A preview started by Studio (start.cjs): every request must be made to localhost or an IP address
+        this.localOnly = options.localOnly === true;
 
         this.app = express();
         if (options.trustProxy) this.app.set('trust proxy', 'loopback');
@@ -283,6 +285,11 @@ class EngineServer {
     setup() {
         // Before anything reads the body (#129)
         if (this.manageProjects) this.app.use(studioGuard(this));
+        if (this.localOnly) this.app.use((req, res, next) => {
+            if (isLocalHost(req.headers.host)) return next();
+            this.logger('[Security] Refused a request to the preview: Host');
+            res.status(403).send('Forbidden');
+        });
 
         // The real size of the body is recorded for the public write limit (#124): Content-Length is absent on chunked requests
         const measure = (req, res, buf) => { req.bodyBytes = (req.bodyBytes || 0) + buf.length; };
@@ -1847,6 +1854,7 @@ class EngineServer {
         return new Promise((resolve, reject) => {
             if (this.server) return resolve(this.port);
             this.processManager.closed = false;
+            if (this.studioData) this.studioData.exporter.open();
             if (this.onExit && !process.listeners('exit').includes(this.onExit)) process.on('exit', this.onExit);
 
             const onListening = (err) => {
@@ -1872,7 +1880,8 @@ class EngineServer {
 
     async stop() {
         clearTimeout(this.writeSchemaTimer);
-        await this.processManager.stopAll();
+        // A running export records what it wrote, for which it needs the database
+        await Promise.all([this.processManager.stopAll(), this.studioData && this.studioData.exporter.stop()]);
         if (this.onExit) process.off('exit', this.onExit);
         return new Promise((resolve, reject) => {
             if (this.watcher) {

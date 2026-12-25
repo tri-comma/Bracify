@@ -160,7 +160,9 @@ test('the same folder: which id, server and settings stay', async (t) => {
         const both = await run([n], [o]);
         assert.deepStrictEqual(both.list, { now: n, old: { ...o, status: 'stopped', pid: '' } });
         const hidden = { ...n, removed: true, removed_at: 'T' };
-        assert.deepStrictEqual((await run([hidden], [o])).list, { now: hidden, old: { ...o, status: 'stopped', pid: '', removed: true, removed_at: 'T' } });
+        const kept = await run([hidden], [o]);
+        assert.strictEqual(kept.added, 0, 'nothing appears in the list');
+        assert.deepStrictEqual(kept.list, { now: hidden, old: { ...o, status: 'stopped', pid: '', removed: true, removed_at: 'T' } });
     });
     await t.test('of a visible and a hidden record the visible one gets the server', async () => {
         const hidden = { id: 'aaa', name: 'H', removed: true };

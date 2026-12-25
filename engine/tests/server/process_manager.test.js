@@ -31,7 +31,7 @@ const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const portResponds = async (port) => {
-    try { await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) }); return true; } catch (e) { return false; }
+    try { await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) }); return true; } catch (e) { return false; }
 };
 
 const post = (url, fields) => fetch(base + url, {
@@ -131,8 +131,8 @@ test('multi-project start/stop via SSR forms', { timeout: TIMEOUT * 3 }, async (
         // Same requested port => one was auto-incremented
         assert.ok(Math.abs(Number(recA.port) - Number(recB.port)) >= 1);
 
-        const htmlA = await (await fetch(`http://localhost:${recA.port}/`)).text();
-        const htmlB = await (await fetch(`http://localhost:${recB.port}/`)).text();
+        const htmlA = await (await fetch(`http://127.0.0.1:${recA.port}/`)).text();
+        const htmlB = await (await fetch(`http://127.0.0.1:${recB.port}/`)).text();
         assert.ok(htmlA.includes('Hello from A'));
         assert.ok(htmlB.includes('Hello from B'));
         assert.strictEqual(server.processManager.list().length, 2);
@@ -141,14 +141,14 @@ test('multi-project start/stop via SSR forms', { timeout: TIMEOUT * 3 }, async (
     await t.test('studio pages render running state (address, Stop form)', async () => {
         const html = await page('/index.html');
         assert.ok(html.includes('action="/_sys/server/stop"'), 'stop form shown for running project');
-        assert.ok(html.includes(`http://localhost:${recA.port}/`));
+        assert.ok(html.includes(`http://127.0.0.1:${recA.port}/`));
         assert.strictEqual((await shown('a')).running, true);
         assert.strictEqual((await shown('bad')).running, false);
 
         const detail = await page('/project.html?id=a');
         assert.ok(detail.includes('action="/_sys/server/stop"'));
         assert.ok(!detail.includes('action="/_sys/server/start"'));
-        assert.ok(detail.includes(`Running: http://localhost:${recA.port}/`));
+        assert.ok(detail.includes(`Running: http://127.0.0.1:${recA.port}/`));
     });
 
     await t.test('starting an already running project redirects back with ?error', async () => {

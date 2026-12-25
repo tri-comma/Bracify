@@ -116,7 +116,7 @@ class StudioProjects {
             port: rec.port === undefined || rec.port === null ? '' : rec.port,
             running: !!running,
             missing: !stat,
-            url: running ? `http://localhost:${running.port}/` : '',
+            url: running ? `http://127.0.0.1:${running.port}/` : '',
             published: str(rec.publish_url),
             previewing: !!running || starting,
             publishing,

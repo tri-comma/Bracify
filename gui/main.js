@@ -72,9 +72,9 @@ const askAboutEarlierList = (files) => askWithLog({
 async function reportProblem(error) {
     for (;;) {
         logger(`Studio could not start: ${(error && error.stack) || error}`);
-        const { reason, newList } = startProblem(error);
+        const problem = startProblem(error), { newList } = problem;
         const buttons = [[TEXT.TRY_AGAIN, 'retry'], ...(newList ? [[TEXT.NEW_LIST, 'new']] : []), [TEXT.SHOW_LOG, 'log'], [TEXT.QUIT, 'quit']];
-        const detail = TEXT.START_REASONS[reason]({ dataDir, list }) + (newList ? `\n\n${TEXT.NEW_LIST_HELP}` : '');
+        const detail = TEXT.startDetail(problem, { dataDir, list });
         const answer = await askWithLog({ type: 'error', message: TEXT.START_FAILED, detail, buttons, cancelId: buttons.length - 1 });
         if (answer !== 'new') return answer === 'retry';
         try {

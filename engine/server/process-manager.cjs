@@ -24,13 +24,20 @@ class ProcessManager {
         this.reservedPorts = new Set(); // ports handed out but not yet listening
     }
 
-    isPortFree(port) {
-        return new Promise((resolve) => {
-            const srv = net.createServer();
-            srv.once('error', () => resolve(false));
-            srv.once('listening', () => srv.close(() => resolve(true)));
-            srv.listen(port);
-        });
+    // Each address on its own: on macOS and Windows a port that another program uses on one address can still be taken on
+    // another one, and the browser could then open that program
+    async isPortFree(port) {
+        for (const address of ['::', '0.0.0.0', '127.0.0.1', '::1']) {
+            const error = await new Promise((resolve) => {
+                const srv = net.createServer();
+                srv.once('error', resolve);
+                srv.once('listening', () => srv.close(() => resolve(null)));
+                srv.listen(port, address);
+            });
+            // Other errors of an IPv6 address: this computer has no IPv6
+            if (error && (!address.includes(':') || error.code === 'EADDRINUSE' || error.code === 'EACCES')) return false;
+        }
+        return true;
     }
 
     async findFreePort(preferred) {
@@ -114,7 +121,7 @@ class ProcessManager {
             // Inside the desktop app execPath is Electron: without this the child would open as another app
             if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
             // ipc: start.cjs ends when this channel closes, so a crash of Studio leaves no preview behind
-            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev'], {
+            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev', '--studio-preview'], {
                 env,
                 stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
                 windowsHide: true

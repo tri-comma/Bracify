@@ -309,7 +309,7 @@ test('a name saved while a preview starts is kept; the page shows the preview; r
     assert.ok(Number(rec.port) >= 3000);
     const { pid } = s.server.processManager.get(id);
     const html = await s.page(`/project.html?id=${id}`);
-    assert.ok(html.includes(`http://localhost:${rec.port}/`) && html.includes('Stop the preview to change the folder.') && !html.includes('Change folder</button>'));
+    assert.ok(html.includes(`http://127.0.0.1:${rec.port}/`) && html.includes('Stop the preview to change the folder.') && !html.includes('Change folder</button>'));
     assert.strictEqual((await s.op('remove', {}, id)).notice, 'removed');
     assert.throws(() => process.kill(pid, 0), 'the preview ended');
     // removed while it starts

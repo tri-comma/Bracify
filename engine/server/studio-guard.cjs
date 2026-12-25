@@ -19,7 +19,8 @@ module.exports = (server) => (req, res, next) => {
     const allowed = NAMES.some(n => host === `${n}:${server.port}` || (Number(server.port) === 80 && host === n));
     if (!allowed) return refuse('Host');
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-        if (!server.checkOrigin(req, res)) return;
+        const { origin } = req.headers;
+        if (origin !== undefined && origin !== `http://${host}`) return refuse('Origin');
         // Not sent by programs other than browsers; those already run with the user's own rights
         const site = req.headers['sec-fetch-site'];
         if (site !== undefined && site !== 'same-origin') return refuse('Sec-Fetch-Site');

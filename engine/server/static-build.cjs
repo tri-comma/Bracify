@@ -254,6 +254,7 @@ async function build(options) {
             warn(`Skipped (a symbolic link, which is never exported): ${relative}`);
         }
         for (const file of files) {
+            if (options.beforeFile) await options.beforeFile();
             const relative = rel(inputDir, file);
             if (isPage(file)) {
                 let processed;

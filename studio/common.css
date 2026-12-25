@@ -150,6 +150,11 @@ h1 {
     margin-bottom: 2rem;
 }
 
+h1,
+.card h3 {
+    overflow-wrap: anywhere;
+}
+
 .section-label {
     font-size: 0.8rem;
     font-weight: 600;
@@ -192,7 +197,8 @@ label {
 }
 
 input,
-textarea {
+textarea,
+select {
     width: 100%;
     background: rgba(0, 0, 0, 0.2);
     border: 1px solid var(--card-border);
@@ -205,10 +211,21 @@ textarea {
 }
 
 input:focus,
-textarea:focus {
+textarea:focus,
+select:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 15px var(--accent-glow);
+}
+
+/* The list that opens is drawn by the system: without these, white text on white */
+select {
+    color-scheme: dark;
+}
+
+select option {
+    background: #1c1c1e;
+    color: var(--text-main);
 }
 
 textarea {

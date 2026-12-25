@@ -19,7 +19,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   3. Protect admin pages with `<meta name="bracify-access" content="admin">`.
   Development mode (`--dev`, the Studio preview) only logs a warning.
 - Starting Studio now shows your project list in the Studio window. The Launcher and the dashboard at `localhost:3000` are
-  gone, and Studio can be opened only from the computer that runs it (#129).
+  gone (#129).
+- Studio and its previews can be opened only on that computer. A preview can no longer be seen from a phone on the same
+  Wi-Fi. To check on a phone, publish the site first and open it there (#129).
 - `/_sys/api/open-project`, `/_sys/api/close-project` and Data API writes on the Studio server were removed (#129).
 - Closing the window quits Studio and stops the previews, on macOS too (#129).
 - A refused Data API form send (a validation error and so on) goes back to the page it was sent from (the `Referer`)
@@ -130,9 +132,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Studio's project list (#129): "New project" creates a folder with the minimum files. "Open project" lets you choose a
   folder instead of typing a path. "Remove from list" never deletes the folder or its files. "Show files" shows the
   folder, and "Change folder" points a project to another folder, such as one you moved.
-- The project list is stored in `.bracify/studio/data.db` in your home folder, so it stays when you install a new version
-  (#129). The earlier list and the Launcher's history are brought over on the first start, and anything that could not be
-  read is tried again on the next start. The original files are not changed.
+- The project list is stored in `.bracify/studio/data.db` in your home folder (#129). The earlier list and the Launcher's
+  history are brought over on the first start, and anything that could not be read is tried again on the next start. The
+  original files are not changed.
 - The Studio preview updates by itself when you save (#132): pages, parts, CSS, JavaScript, images,
   `_sys/data/*.json`, and changes made on Studio's data screens. A CSS change keeps what you have typed, and while you
   are filling in a form you choose when to update. Published sites are not affected.
@@ -183,7 +185,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
 - Studio did not start when "Start Server" was pressed in the Launcher (#129).
-- Previews end with Studio, even when Studio ends unexpectedly (#129).
+- If you quit Studio during an export, the files written so far are recorded, and you can export to the same folder again
+  (#129).
 - Stronger checks keep Studio's operations from being called from outside its own screens (#129).
 - In development mode on Linux, the second and later saves from some editors were not picked up (#132).
 - Stopping a preview could take a long time while a browser was still connected to it (#132).
@@ -199,7 +202,9 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
   3. 管理用のページを `<meta name="bracify-access" content="admin">` で保護します。
   開発モード（`--dev`、Studio のプレビュー）では警告をログに出すだけです。
 - Studio を起動すると、プロジェクトの一覧がそのまま Studio のウィンドウに出ます。Launcher の画面と、`localhost:3000` の管理画面は
-  無くなりました。Studio は、動かしている PC からだけ開けます（#129）。
+  無くなりました（#129）。
+- Studio とプレビューは、その PC の中からだけ開けます。同じ Wi-Fi のスマートフォンからプレビューを見られなくなりました。
+  スマートフォンで確かめるときは、公開してから、そのサイトを開いてください（#129）。
 - `/_sys/api/open-project`・`/_sys/api/close-project` と、Studio のサーバーでの Data API の書き込みを廃止しました（#129）。
 - ウィンドウを閉じると、macOS でも Studio が終わり、プレビューも止まります（#129）。
 - Data API へのフォームの送信が拒否されたとき（入力エラーなど）は、`data-t-redirect` ではなく送信したページ（`Referer`）に
@@ -300,8 +305,8 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Studio のプロジェクトの一覧（#129）: 「New project」でフォルダと最小限のファイルを作れます。「Open project」はフォルダを選ぶだけで、
   パスの入力は要りません。「Remove from list」はフォルダとファイルを消しません。「Show files」でフォルダを表示できます。プロジェクトの
   フォルダは、移動したときなどに「Change folder」で選び直せます。
-- プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存するので、新しい版を入れても残ります（#129）。以前の一覧と
-  Launcher の履歴は、最初の起動で自動で取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
+- プロジェクトの一覧は、ホームの `.bracify/studio/data.db` に保存します（#129）。以前の一覧と Launcher の履歴は、最初の起動で自動で
+  取り込みます。読めなかったものは、次の起動でもう一度試します。元のファイルは変更しません。
 - Studio のプレビューは、保存すると自動で更新されます（#132）。ページ・部品・CSS・JavaScript・画像・`_sys/data/*.json` と、Studio の
   データ管理での変更が対象です。CSS だけなら入力中の内容は消えません。フォームに入力中は、更新するかどうかを選べます。公開したサイトには
   影響しません。
@@ -349,7 +354,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
 - Launcher で「Start Server」を押しても Studio が起動しなかった不具合を直しました（#129）。
-- Studio が異常終了しても、プレビューが残らないようにしました（#129）。
+- 書き出しの途中で Studio を終了しても、それまでに書いたファイルを記録し、同じフォルダにもう一度書き出せるようにしました（#129）。
 - Studio の操作を、Studio の画面以外から呼び出せないようにする確認を強めました（#129）。
 - Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
 - ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。

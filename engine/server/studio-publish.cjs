@@ -208,6 +208,7 @@ class StudioPublish {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
             try {
+                await this.findRecord(id); // saveTarget also writes to a removed project
                 await this.saveTarget(id, { publish_fingerprint: '' });
                 this.server.redirectBack(req, res, null);
             } catch (e) {

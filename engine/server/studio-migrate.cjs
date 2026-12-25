@@ -94,7 +94,7 @@ async function addSource({ source, incoming, skipped, baseDir, studioDir, log })
     return db.transaction(async (adapter) => {
         let added = 0;
         const put = (rec) => adapter._put('projects', rec.id, rec);
-        const add = async (rec) => { ids.add(rec.id); await put(rec); added++; };
+        const add = async (rec) => { ids.add(rec.id); await put(rec); if (!rec.removed) added++; };
         for (const item of items) {
             const rec = item.rec;
             // The one in the list before a hidden one

@@ -122,7 +122,9 @@ test('why Studio could not start', () => {
     const cases = { SQLITE_CORRUPT: ['list', true], SQLITE_NOTADB: ['list', true], SQLITE_BUSY: ['list', false], SQLITE_FULL: ['disk', false], ENOSPC: ['disk', false], EACCES: ['write', false], EPERM: ['write', false], EROFS: ['write', false], SQLITE_READONLY: ['write', false], SQLITE_CANTOPEN: ['write', false], OTHER: ['other', false] };
     for (const [code, [reason, newList]] of Object.entries(cases)) {
         assert.deepStrictEqual(startProblem({ code }), { reason, newList }, code);
-        assert.ok(TEXT.START_REASONS[reason]({ dataDir: '/d', list: '/d/data.db' }));
+        const detail = TEXT.startDetail({ reason, newList }, { dataDir: '/d', list: '/d/data.db' });
+        assert.ok(detail);
+        if (reason === 'list') assert.strictEqual(detail, `The project list could not be opened: /d/data.db\n\n${newList ? TEXT.NEW_LIST_HELP : 'Your project folders are not affected.'}`);
     }
     assert.strictEqual(startProblem(undefined).reason, 'other');
 });
@@ -267,7 +269,7 @@ test('Electron: the window shows the project list; new project, preview, links, 
     assert.match(first.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
     assert.strictEqual(first.node, 'undefinedundefined');
     assert.match((await app.line('created')).created, /My shop[\s\S]*The project was created/);
-    const url = /Running: (http:\/\/localhost:\d+\/)/.exec((await app.line('preview')).preview)[1];
+    const url = /Running: (http:\/\/127\.0\.0\.1:\d+\/)/.exec((await app.line('preview')).preview)[1];
     assert.strictEqual((await app.line('stayed')).stayed, true);
     assert.ok(await inTime(app.exited), 'closing the window ends the app');
     await assert.rejects(fetch(url), 'the preview ended too');
@@ -320,6 +322,7 @@ test('Electron: a damaged list; the log; a new list; a second start; quitting du
     assert.ok(await inTime(app.exited));
     const boxes = app.lines().filter(l => l.box);
     assert.deepStrictEqual(boxes.map(b => b.box), [TEXT.START_FAILED, TEXT.START_FAILED, TEXT.QUIT_EXPORTING, TEXT.QUIT_EXPORTING]);
+    assert.strictEqual(boxes[0].detail.split('project folders').length, 2, 'said once');
     assert.deepStrictEqual(boxes[0].buttons, ['Try again', 'Start with a new list', 'Show log', 'Quit']);
     assert.deepStrictEqual(boxes[2].buttons, ['Keep running', 'Quit']);
     assert.deepStrictEqual(app.lines().filter(l => l.shown).map(l => l.shown), [path.join(data, 'studio.log')]);
