@@ -168,6 +168,7 @@ Backups are in the `_sys/backups` folder of the project. This folder is not on t
 
 - **They also hold what you deleted**: a backup keeps personal information that you deleted later, and passwords from before they were changed. When someone asks you to delete their information, also press "Delete" on the backups that hold it.
 - The backups are on the same computer. Against a breakdown or loss, copy the whole project folder to another place.
+- To keep the backups out of Git, a `.gitignore` file is made in this folder automatically. When it was changed so that backups could go into Git, no backup is made, imports and restores do not run either, and the reason is shown. Delete `_sys/backups/.gitignore` and try again.
 - A backup marked "Damaged" cannot be restored, because its file is broken or its content is not right.
 - When the data itself, `_sys/data.db`, is broken and cannot be opened, this screen cannot restore it.
 
