@@ -124,9 +124,10 @@ const inferType = (v) => {
  */
 const scan = (projectPath, opts = {}) => {
     const recordsByEntity = opts.records || {};
-    const entities = new Map(); // name -> { files:Set, fields:Map }
+    // name -> { files:Set, fields:Map, guessed:Set (found only with more behind it: {authors.books._length}), related:Set (also the name of another source) }
+    const entities = new Map();
     const ensure = (name) => {
-        if (!entities.has(name)) entities.set(name, { files: new Set(), fields: new Map() });
+        if (!entities.has(name)) entities.set(name, { files: new Set(), fields: new Map(), guessed: new Set(), related: new Set() });
         return entities.get(name);
     };
     const addField = (ent, field) => {
@@ -186,7 +187,8 @@ const scan = (projectPath, opts = {}) => {
     }
 
     for (const p of placeholders) {
-        const entity = sourcesByFile.get(p.file).get(p.source);
+        const fileSources = sourcesByFile.get(p.file);
+        const entity = fileSources.get(p.source);
         if (!entity) continue;
         const parts = p.field.split('.').filter(Boolean);
         // Skip meta properties (_length, _index ...) and relation traversal beyond the first segment
@@ -194,7 +196,9 @@ const scan = (projectPath, opts = {}) => {
         const ent = entities.get(entity);
         // Dotted placeholders may be nested fields or relations; only register the first segment
         const name = parts[0];
-        if (!ent.fields.has(name)) addField(ent, baseField(name));
+        if (!ent.fields.has(name)) { addField(ent, baseField(name)); ent.guessed.add(name); }
+        if (parts.length === 1) ent.guessed.delete(name); // {posts.tags}: a relation itself shows nothing, so this is a field
+        if (Array.from(fileSources).some(([n, e]) => e !== entity && (n === name || e === name))) ent.related.add(name);
     }
 
     // Merge DB-only entities and record-based inference
@@ -208,6 +212,7 @@ const scan = (projectPath, opts = {}) => {
             if (!rec || typeof rec !== 'object') continue;
             for (const [k, v] of Object.entries(rec)) {
                 if (k === 'id') continue;
+                ent.guessed.delete(k);
                 // Skip when a dotted form field covers this nested object
                 const hasDotted = Array.from(ent.fields.keys()).some(n => n.startsWith(k + '.'));
                 const t = inferType(v);
@@ -216,6 +221,11 @@ const scan = (projectPath, opts = {}) => {
                 if (!f) { if (!hasDotted) addField(ent, { ...baseField(k), type: t }); }
                 else if (f.type === 'unknown') f.type = t;
             }
+        }
+        // A relation ({authors.books._length}, {books.author.name}) is no field (#57): saved empty, it would hide the relation
+        const hasKey = (n) => ent.fields.has(n + '_id') || ent.fields.has(n + 'Id');
+        for (const k of ent.guessed) {
+            if (ent.related.has(k) || hasKey(k) || (k === 'children' && hasKey('parent'))) ent.fields.delete(k);
         }
         result.push({
             entity,

@@ -95,6 +95,13 @@ change needs nothing from you. Otherwise check these in order. The other changes
     instead of all of them. `tags=red` no longer matches a list with that one item; use `_q=red&_q_in=tags`.
   - Without `_sort`, the order is still that of the file. A static site made with `mock-data.json` follows these rules
     once you export it again.
+- Names that were empty until now can show related records (#57). What already shows a value does not change.
+  - `{authors.books._length}` and `data-t-list="authors.books"` work when both are loaded and the books have `author_id`.
+    `data-t-if="!authors.books"` can change too. If only some records have a field with the name of loaded data, the
+    others now show the related records.
+  - `{x.parent.name}` and `{x.children._length}` show a value for data with `parent_id`.
+  - `{books.author.name}` also works when `authors.json` is loaded without conditions under another name.
+  - The Studio Data screen no longer lists the names of relations as fields.
 - `404.html` and `500.html` at the top of a project are now error pages (#127). If you already have such a file, it is
   shown for missing pages or internal errors, and opening `/404.html` directly answers 404 instead of 200. Without a
   `404.html`, a missing page shows `Not Found` instead of `Cannot GET /...` (other methods too).
@@ -164,6 +171,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
   the fields `_fields` leaves out. A `DELETE` with `_q` or `_q_in` is refused.
 - Long texts (#126): `{ contact.message | lines }` shows the line breaks of a text, and `{ article.body | markdown }` shows
   headings, lists, bold and links written with simple marks. HTML in the text is shown as text and never runs.
+- Relations the other way round (#57): `{authors.books._length}` counts the books of each author, and
+  `data-t-list="authors.books"` lists them, by the same `author_id`. In data with `parent_id`, `{categories.parent.name}`
+  is the parent and `categories.children` the list of children. There is nothing new to write or set. Only the loaded
+  records are counted. When nothing shows, the reason is in the server's log, the warnings of a static build, or the
+  browser's console in local mode.
 - Local mode and `mock-data.json` support `*` and nested fields (`meta.isbn=...`) in conditions and `_sort` (#125).
 - Your own error pages (#127): `404.html` at the top of the project is shown, with status 404, for pages that do not
   exist. Layouts, parts and data sources work in it, also for URLs in subfolders. `500.html` is shown for internal
@@ -225,6 +237,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - In local mode, sorting by a field that some records do not have no longer mixes up the whole list (#125).
 - Requests that match nothing and do not get the `404.html` now all answer `Not Found`, whatever the method or the kind
   of file (#127).
+- In local mode, data that only the previous page had loaded is no longer used after a link is followed (#57).
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
 - Studio did not start when "Start Server" was pressed in the Launcher (#129).
@@ -328,6 +341,13 @@ change needs nothing from you. Otherwise check these in order. The other changes
   - `_` で始まる知らない名前の条件を無視しなくなりました。`_limt=5` のような書き間違いは、全件ではなく 0 件になります。`tags=red` は、
     要素が 1 つの一覧にも一致しなくなりました。`_q=red&_q_in=tags` を使ってください。
   - `_sort` を書かないときの順は、今までどおりファイルの順です。`mock-data.json` を使う静的サイトは、書き出し直すとこの動作になります。
+- 今まで空だった書き方に、関連するデータが表示されることがあります（#57）。すでに表示されている値は変わりません。
+  - `{authors.books._length}` や `data-t-list="authors.books"` は、両方を読み込んでいて本に `author_id` があれば動きます。
+    `data-t-if="!authors.books"` の結果も変わることがあります。読み込んだデータと同じ名前の項目が一部のレコードにだけあるときは、
+    項目の無いレコードに関連するデータが出ます。
+  - `{x.parent.name}` と `{x.children._length}` は、`parent_id` のあるデータで値が出ます。
+  - `{books.author.name}` は、`authors.json` を別の名前で条件なしに読み込んでいるときも表示されます。
+  - Studio の Data 画面では、関連の名前が項目として出なくなりました。
 - プロジェクト直下の `404.html` と `500.html` が、エラーページになります（#127）。すでに同じ名前のファイルがあると、見つからない
   ページや内部エラーのときに表示され、`/404.html` を直接開いたときは 200 ではなく 404 になります。`404.html` が無いときの表示は、
   `Cannot GET /...` から `Not Found` に変わります（GET 以外のメソッドも同じ）。
@@ -392,6 +412,10 @@ change needs nothing from you. Otherwise check these in order. The other changes
   `DELETE` は拒否します。
 - 長い文章の表示（#126）: `{ contact.message | lines }` で文章の改行をそのまま、`{ article.body | markdown }` で簡単な記号で書いた
   見出し・箇条書き・太字・リンクを表示できます。文章の中の HTML は文字として表示し、実行しません。
+- 逆向きの関連（#57）: 今までと同じ `author_id` から、`{authors.books._length}` で著者ごとの本の数を、`data-t-list="authors.books"` で
+  その一覧を表示できます。`parent_id` のあるデータでは、`{categories.parent.name}` が親、`categories.children` が子の一覧です。
+  新しい属性や設定はありません。数えるのは読み込んだデータだけです。何も表示されないときの理由は、サーバーのログ、静的な書き出しの警告、
+  ローカルモードではブラウザのコンソールに出ます。
 - ローカルモードと `mock-data.json` で、条件の `*` と、入れ子の項目（`meta.isbn=...`。`_sort` も）が使えるようになりました（#125）。
 - 独自のエラーページ（#127）: プロジェクトの直下に `404.html` を置くと、見つからないページで、その内容を 404 で表示します。レイアウト・
   部品・データソースを使え、サブフォルダの URL でも崩れません。`500.html` は内部エラーのときに、データを読まずに表示します。
@@ -448,6 +472,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - 内容の変わらない更新は保存しなくなりました。データのファイルを書き直すことも、「変更あり」になることもありません（#122）。
 - ローカルモードで、値の無いレコードがある項目で並べ替えると、一覧全体の順が崩れることがあったのを直しました（#125）。
 - 存在しない URL への応答のうち、`404.html` を使わないものを、メソッドや種類によらず `Not Found` にそろえました（#127）。
+- ローカルモードで、リンクで次のページに進んだとき、前のページだけが読み込んだデータを使わなくなりました（#57）。
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
 - Launcher で「Start Server」を押しても Studio が起動しなかった不具合を直しました（#129）。

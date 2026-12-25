@@ -169,6 +169,8 @@ class EngineServer {
         this.confirmWarned = new Set();
         // Feeds with a data-t-required that has no effect, already warned about (#127)
         this.feedWarned = new Set();
+        // Relations that find nothing (#57), told once; Studio's own pages are not the author's
+        this.relationNotice = this.manageProjects ? null : Bracify.relationNotices((line) => this.logger(line));
         // The time of the created / updated times, _sys.now and _sys.today (#122); options.now is a test seam like flashNow
         this.now = () => new Date(typeof options.now === 'function' ? options.now() : Date.now());
         // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
@@ -1213,7 +1215,7 @@ class EngineServer {
                 failedEntities,
                 logger: this.logger
             });
-        }), this.logger, { beforeSerialize, sources, notFromUrl, withheld });
+        }), this.logger, { beforeSerialize, sources, notFromUrl, withheld, notice: this.relationNotice });
         return { html: rendered, hasProtectedForm };
     }
 

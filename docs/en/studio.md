@@ -56,7 +56,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - **Entity discovery**: scans every `*.html` in the project (excluding `node_modules`, `_sys` and files and folders starting with `.`; `_parts` is included) and collects entities from:
     - the `href` of `data-t-source` (`_sys/data/<entity>.json`)
     - `<form action="..._sys/data/<entity>.json">` and the `name` of its `input` / `select` / `textarea` (`data-t-redirect` is skipped; dotted names such as `a.b` are nested fields)
-    - `{<source>.<field>}` placeholders that use a known source name (type `unknown`)
+    - `{<source>.<field>}` placeholders that use a known source name (type `unknown`; [relations](./attributes.md#data-display-universal-placeholder) such as `{authors.books._length}` are not fields)
     - existing DB records (fields not defined by forms get `number` / `boolean` / `string` / `object` inferred from values)
   - **Schema info**: per field, the type (`text` / `number` / `email` / `date` / `checkbox` / `enum` (options of a `select`) / `unknown`, ...), `required`, `maxlength`, `minlength`, `min`, `max`, `pattern` and `accept` (`type="file"`). The record values of file fields are shown as a link with the file name (files cannot be sent from the Data screen).
   - **Validation limits**: field names must match `[A-Za-z0-9_.-]` (others are ignored). `required` is not enforced for `checkbox` (an unchecked box is not submitted). Values longer than 1000 characters are rejected by `pattern` checks. A `pattern` containing nested quantifiers (e.g. `(a+)+$`) is not enforced for safety and the field's `patternSkipped` is `true` in the schema.

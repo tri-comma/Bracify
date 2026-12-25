@@ -13,10 +13,11 @@ async function processHTML(html, data, includeResolver, dataFetcher, logger, opt
     const dom = new JSDOM(html);
     const document = dom.window.document;
 
-    const engine = new Engine({ includeResolver, dataFetcher, logger });
+    // notice: takes what the author should know about a relation that finds nothing (#57)
+    const { beforeSerialize, notice, ...engineOptions } = options;
+    const engine = new Engine({ includeResolver, dataFetcher, logger, notice });
 
     // Process the entire document
-    const { beforeSerialize, ...engineOptions } = options;
     await engine.processElement(document.documentElement, data, { stripAttributes: true, ...engineOptions });
 
     // Optimization: Remove CSR fallback scripts during SSR
