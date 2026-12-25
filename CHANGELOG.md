@@ -170,6 +170,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - Security: page transitions and parts are loaded only from the site's own origin; links to other sites open as normal
   links (#127).
 - In development mode on Linux, the second and later saves from some editors were not picked up (#132).
+- Stopping a preview could take a long time while a browser was still connected to it (#132).
 
 ### 日本語
 
@@ -320,6 +321,7 @@ Bracify の主な変更をここに記録します。バージョンは [Semanti
 - セキュリティ: ページの切り替えと部品の読み込み先を、同じオリジンに限りました。ほかのサイトへのリンクは、ふつうのリンクとして
   開きます（#127）。
 - Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
+- ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。
 
 ## [0.2.0] - 2026-10-30
 

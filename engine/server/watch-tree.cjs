@@ -27,12 +27,15 @@ function watchTree(root, onChange, onError) {
     }
 
     const watchers = new Map(); // folder (relative, '' for the root) -> FSWatcher
+    // Whether the folder was watched
     const drop = (rel) => {
+        const watched = watchers.has(rel);
         for (const [dir, watcher] of watchers) {
             if (dir !== rel && !dir.startsWith(rel + path.sep)) continue;
             watcher.close();
             watchers.delete(dir);
         }
+        return watched;
     };
     const isFolder = (rel) => {
         try { return fs.lstatSync(path.join(root, rel)).isDirectory(); } catch (e) { return false; } // links are not followed
@@ -47,7 +50,7 @@ function watchTree(root, onChange, onError) {
                 if (!name) return report(null);
                 const changed = path.join(rel, String(name));
                 if (type === 'rename') {
-                    drop(changed);
+                    if (drop(changed)) report(null); // the files of a folder that was moved away are not reported one by one
                     if (isFolder(changed)) add(changed, true);
                 }
                 report(changed);

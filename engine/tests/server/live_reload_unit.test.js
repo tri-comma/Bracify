@@ -133,6 +133,25 @@ describe('watchTree', () => {
         });
     });
 
+    test('a folder that is removed and created again', async () => {
+        await watching({ 'sub/a.html': 'a', 'sub/deep/b.html': 'b' }, async ({ dir, expect }) => {
+            for (const text of ['x', 'y']) {
+                await expect('removed', () => fs.rmSync(path.join(dir, 'sub'), { recursive: true }), 'sub');
+                await expect('created again', () => write(dir, 'sub/deep/b.html', text), 'sub/deep/b.html');
+                await expect('saved there', () => write(dir, 'sub/deep/b.html', text + text), 'sub/deep/b.html');
+                await expect('new file there', () => write(dir, 'sub/a.html', text), 'sub/a.html');
+            }
+        });
+    });
+
+    test('a folder that is moved away: "something changed", as its files are not reported', { skip: ['win32', 'darwin'].includes(process.platform) && 'only where each folder is watched' }, async () => {
+        await watching({ 'sub/a.html': 'a' }, async ({ dir, seen, expect }) => {
+            await expect('moved away', () => fs.renameSync(path.join(dir, 'sub'), dir + '-away'), null);
+            assert.ok(!seen.includes('sub/a.html'));
+            await expect('moved back', () => fs.renameSync(dir + '-away', path.join(dir, 'sub')), 'sub/a.html');
+        });
+    });
+
     test('dot folders and node_modules are not reported', async () => {
         await watching({ '.git/a.html': 'a', 'node_modules/m/a.js': 'a', 'index.html': 'a' }, async ({ dir, seen, expect }) => {
             write(dir, '.git/a.html', 'b');
@@ -290,6 +309,40 @@ describe('LiveReload versions', () => {
         live.fileChanged('index.html');
         assert.strictEqual(await numbers({ onlyData: true }), '1.0');
         assert.strictEqual(await numbers(), '2.0');
+        live.close();
+    });
+
+    test('close() during reset(): not ready', async () => {
+        const answers = [];
+        const live = new LiveReload({ hasProject: () => true, isListening: () => true, dataVersion: () => new Promise((resolve) => answers.push(resolve)), logger: assert.fail });
+        const resetting = live.reset(mkDir({ 'index.html': 'a' }));
+        await until('the data is asked for', () => answers.length);
+        live.close();
+        answers[0](1);
+        await resetting;
+        assert.strictEqual(live.ready, false);
+    });
+
+    test('data that does not answer: no waiting, asked once, noticed when it answers again', async () => {
+        let locked = false, value = 1, asked = 0;
+        const waiting = [];
+        const { live, numbers } = await start({ 'index.html': 'a' }, () => {
+            asked++;
+            return locked ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve(value);
+        });
+        locked = true;
+        asked = 0;
+        // 200 pages at once: waiting for each in turn would take 40 seconds
+        const all = Promise.all(Array.from({ length: 200 }, () => numbers()));
+        let timer;
+        const late = new Promise((resolve) => { timer = setTimeout(resolve, 20000, ['too late']); });
+        assert.strictEqual((await Promise.race([all, late])).at(-1), '0.0');
+        clearTimeout(timer);
+        assert.strictEqual(asked, 1);
+        locked = false;
+        value = 2;
+        waiting[0](1);
+        await until('the change', async () => (await numbers()) === '1.0');
         live.close();
     });
 

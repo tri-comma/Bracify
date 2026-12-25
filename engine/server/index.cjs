@@ -1861,6 +1861,13 @@ class EngineServer {
             };
             this.server = (this.host ? this.app.listen(this.port, this.host, onListening) : this.app.listen(this.port, onListening))
                 .on('error', (e) => reject(e));
+            // Connections that never sent a request (browsers open some in advance): server.close() would wait for them (#132)
+            const unused = this.unusedSockets = new Set();
+            this.server.on('connection', (socket) => {
+                unused.add(socket);
+                socket.once('close', () => unused.delete(socket));
+            });
+            this.server.on('request', (req) => unused.delete(req.socket));
         });
     }
 
@@ -1882,6 +1889,7 @@ class EngineServer {
                 this.logger('[Bracify] Server stopped');
                 resolve();
             });
+            for (const socket of this.unusedSockets) socket.destroy(); // requests being answered are not cut off
         });
     }
 }

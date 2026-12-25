@@ -2,6 +2,7 @@ import { describe, test, after } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -24,7 +25,7 @@ const EVENTS = '/_sys/dev/events', SCRIPT = '/_sys/dev/reload.js';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bracify-live-'));
-const servers = new Set(), children = new Set();
+const servers = new Set(), children = new Set(), sockets = new Set();
 let seq = 0;
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -72,6 +73,7 @@ async function start(files, { project = true, ...options } = {}) {
 const stop = async ({ server }) => { servers.delete(server); await server.stop(); };
 
 after(async () => {
+    for (const socket of sockets) socket.destroy();
     for (const child of children) child.kill('SIGKILL');
     for (const server of servers) { server.server?.closeAllConnections(); await server.stop().catch(() => { }); }
     fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -375,6 +377,57 @@ test('stop() ends with pages connected, can be repeated, and the server can star
     await stop(s);
 });
 
+// A connection that sends nothing, as browsers open in advance
+const silent = async (port) => {
+    const socket = net.connect(port, '127.0.0.1');
+    sockets.add(socket);
+    socket.on('error', () => { });
+    const conn = { closed: false };
+    socket.on('close', () => { conn.closed = true; });
+    await new Promise((resolve) => socket.once('connect', resolve));
+    return conn;
+};
+const inTime = async (what, promise) => {
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout: ' + what)), 20000); });
+    try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
+};
+
+test('stop() ends with connections that never sent a request; a request being answered is not cut off', async () => {
+    for (const options of [{}, { dev: false, watch: false }]) {
+        const s = await start({}, options);
+        const { server, port } = s;
+        const idle = [await silent(port), await silent(port)];
+        await until('both are accepted', () => server.unusedSockets.size === 2);
+        let release, started;
+        const waiting = new Promise((resolve) => { release = resolve; });
+        const rendering = new Promise((resolve) => { started = resolve; });
+        const real = server.renderPage;
+        server.renderPage = async function (...args) { started(); await waiting; return real.apply(this, args); };
+        const slow = request(port, '/');
+        await rendering;
+
+        const stopping = stop(s);
+        try { await until('the silent ones end', () => idle.every(c => c.closed)); } finally { release(); }
+        const res = await inTime('the answer', slow);
+        assert.strictEqual(res.status, 200);
+        assert.match(res.text, /SECRETVALUE[\s\S]*<\/html>/, 'complete, with its data');
+        await inTime('stop()', stopping);
+    }
+});
+
+test('start.cjs --dev ends on SIGTERM with a page and a silent connection open', { skip: process.platform === 'win32' && 'no SIGTERM' }, async () => {
+    const { port, child } = await spawnStart([mkProject(), '0', '--dev']);
+    const conn = await open(port);
+    const idle = await silent(port);
+    await request(port, '/'); // the silent one was accepted before this
+    const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+    child.kill('SIGTERM');
+    assert.strictEqual(await inTime('the end of the process', exited), 0);
+    children.delete(child);
+    await until('both ended', () => conn.ended && idle.closed);
+});
+
 // --- What makes a new version ---
 
 describe('versions', () => {
@@ -496,6 +549,101 @@ test('a page saved while it is being read is not kept in the cache', async () =>
     const conn = await open(port);
     await until('a newer version than the page shown', () => conn.versions().at(-1) !== tagVersion(first));
     assert.match((await request(port, '/')).text, /<h1>saved meanwhile<\/h1>/);
+    conn.close();
+    await stop(s);
+});
+
+// Runs `during` once, while the page is being rendered (after its version was taken)
+const duringRender = (server, during) => {
+    const real = server.renderPage;
+    server.renderPage = async function (...args) {
+        server.renderPage = real;
+        await during();
+        return real.apply(this, args);
+    };
+};
+const pageNo = (version) => Number(version.split('.')[1]);
+
+test('a page carries the version from before it was rendered, also the short text of an error', async () => {
+    const s = await start();
+    const { server, dir, port } = s;
+    const saved = async (name) => {
+        const before = pageNo(server.live.version);
+        write(dir, name, 'x');
+        await until('the save counts', async () => { await server.live.settle(); return pageNo(server.live.version) > before; });
+    };
+    duringRender(server, () => saved('a.html'));
+    const shown = tagVersion((await request(port, '/')).text);
+    assert.strictEqual(pageNo(shown), pageNo(server.live.version) - 1);
+
+    const real = server.notFound;
+    server.notFound = async function (...args) { await saved('b.html'); return real.apply(this, args); };
+    const res = await request(port, '/none.html');
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(pageNo(tagVersion(res.text)), pageNo(server.live.version) - 1);
+    await stop(s);
+});
+
+test('a page asked for right after a save already has the new version', async () => {
+    const s = await start();
+    const { live } = s.server;
+    const fileChanged = live.fileChanged;
+    // The timer of the save never runs: only the request can count it
+    live.fileChanged = function (file) { fileChanged.call(this, file); clearTimeout(this.timer); };
+    write(s.dir, 'index.html', page('<h1>v2</h1>'));
+    await until('the save is noticed', () => live.hasPending);
+    assert.strictEqual(numbers(live.version), '0.0');
+    const html = (await request(s.port, '/')).text;
+    assert.match(html, /<h1>v2<\/h1>/);
+    assert.strictEqual(numbers(tagVersion(html)), '1.0');
+    await stop(s);
+});
+
+test('the cache is dropped for a change without a name, and for a part outside _parts', async () => {
+    const s = await start({ 'svg.html': page('<div data-t-include="_layouts/x.svg"></div>'), '_layouts/x.svg': '<svg id="one"></svg>' });
+    const { server, dir, port } = s;
+    const get = async () => (await request(port, '/svg.html')).text;
+    assert.match(await get(), /id="one"/);
+    assert.ok(server.templateCache.size > 0);
+    server.fileChanged(null);
+    assert.strictEqual(server.templateCache.size, 0);
+
+    await get();
+    const conn = await open(port);
+    write(dir, '_layouts/x.svg', '<svg id="second"></svg>');
+    await until('the update', () => conn.versions().length > 1);
+    assert.match(await get(), /id="second"/);
+    conn.close();
+    await stop(s);
+});
+
+test('a folder of parts that is moved away is not shown any more', { skip: ['win32', 'darwin'].includes(process.platform) && 'the system does not report it surely' }, async () => {
+    const s = await start({ 'nav.html': page('<div data-t-include="shared/nav.html"></div>'), 'shared/nav.html': '<b>NAVPART</b>' });
+    assert.match((await request(s.port, '/nav.html')).text, /NAVPART/);
+    const conn = await open(s.port);
+    fs.renameSync(path.join(s.dir, 'shared'), s.dir + '-moved');
+    await until('the update', () => conn.versions().length > 1);
+    assert.doesNotMatch((await request(s.port, '/nav.html')).text, /NAVPART/);
+    conn.close();
+    await stop(s);
+});
+
+test('a locked database does not hold up pages without data; the change is noticed afterwards', async () => {
+    const s = await start({ 'plain.html': page('<h1>plain</h1>') });
+    await request(s.port, '/plain.html');
+    const conn = await open(s.port);
+    const other = new sqlite3.Database(path.join(s.dir, '_sys', 'data.db'));
+    const run = (sql) => new Promise((resolve, reject) => other.run(sql, (e) => e ? reject(e) : resolve()));
+    await run('BEGIN EXCLUSIVE');
+    const begin = Date.now();
+    for (let i = 0; i < 5; i++) assert.strictEqual((await request(s.port, '/plain.html')).status, 200);
+    assert.ok(Date.now() - begin < 4000, `took ${Date.now() - begin} ms`); // the database waits for 5 seconds
+    assert.strictEqual(conn.versions().length, 1);
+    await run("INSERT INTO data_records (entity, id, value) VALUES ('x', '1', '{}')");
+    await run('COMMIT');
+    await new Promise((resolve) => other.close(resolve));
+    await until('the change', () => conn.versions().length > 1);
+    assert.strictEqual(numbers(conn.versions().at(-1)), '1.0');
     conn.close();
     await stop(s);
 });

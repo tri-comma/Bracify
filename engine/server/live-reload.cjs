@@ -17,6 +17,7 @@ const CLIENT_FILE = path.join(__dirname, 'live-reload-client.js');
 const QUIET_MS = 150; // saves this close together are one update ...
 const MAX_WAIT_MS = 1000; // ... but no longer than this after the first one
 const DATA_CHECK_MS = 1000;
+const DATA_WAIT_MS = 200;
 const KEEPALIVE_MS = 25000;
 // A browser opens 6 connections per host over HTTP/1.1: with more than this, further pages could not load
 const MAX_PER_CLIENT = 4;
@@ -77,6 +78,7 @@ class LiveReload {
         this.pageNo = 0;
         this.cssNo = 0;
         this.data = null;
+        this.reading = null;
         this.files = new Map(); // relative path -> state of the file (stateOf)
         this.clearPending();
     }
@@ -170,8 +172,18 @@ class LiveReload {
         if (page || css) for (const res of this.clients) this.send(res);
     }
 
-    async readData() {
-        try { return await this.dataVersion(); } catch (e) { return null; }
+    // The data version, or null when it is unknown. A database locked by another process answers only after seconds: pages do
+    // not wait for it, and until it answers it is not asked again (a change is noticed by a later check).
+    readData() {
+        if (this.reading) return this.reading;
+        let timer;
+        const answer = Promise.resolve().then(() => this.dataVersion()).catch(() => null);
+        const reading = this.reading = Promise.race([answer, new Promise((resolve) => { timer = setTimeout(resolve, DATA_WAIT_MS, null); })]);
+        answer.then(() => {
+            clearTimeout(timer);
+            if (this.reading === reading) this.reading = null;
+        });
+        return reading;
     }
 
     stateOf(file) {
