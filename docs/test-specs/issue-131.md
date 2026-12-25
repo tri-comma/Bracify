@@ -50,11 +50,12 @@ cd "$W"; fresh
 | `t export items csv > a.csv` | 「Export CSV」（`json` なら「Export JSON」）のファイルを保存する |
 | `t check items a.csv mode=update` | 「Check the file」を押し、選択を変えて「Update the preview」を押したあとの確認の画面を、文字で出す。最後の行がその画面の URL。`mode` は `add`・`update`・`replace`、`dates` は `ymd`・`mdy`・`dmy`、`encoding` は `auto`・`utf-8`・`shift_jis` |
 | `t import items a.csv mode=update` | 同じことをして「Import」を押し、結果の画面を出す（「Import」が無ければ `Import は押せない` と出す） |
+| `t page 'entity.html?entity=many'` | `/data/` の画面（`index.html`・`backups.html`・`restore.html?backup=<名前>` も）の文字を出す。閉じている「Edit」と「Delete...」の中の文字も出る |
 | `t rows items` | `_sys/data.db` に入っている、そのままのレコード |
 | `curl -d 'name=田中&message=a' $V/_sys/data/contacts.json` | プレビューのフォームから 1 件登録する（`items` は `curl -F name=桃 -F price=5 -F photo=@x.png $V/_sys/data/items.json`） |
 | `t cells` | 4 節の表 1 の値が、決まったセルになり、取り込み直すとすべて「変わらない」になること（`OK` / `NG`） |
 
-「確かめ方」の欄: **道** = 上の道具、**画** = ブラウザの操作、**自** = 自動テスト、**目** = 読む。自動テストは `自 I「COMMIT fails」` のように書き、`auto transfer_import 'COMMIT fails'` で動かす（最後に `合格` と出ること）。ファイルは **I** = `transfer_import`、**B** = `transfer_backups`、**P** = `transfer_plan`、**F** = `transfer_format`、**S** = `studio_browse`。
+「確かめ方」の欄: **道** = 上の道具、**画** = ブラウザの操作、**自** = 自動テスト、**目** = 読む。自動テストは `自 I「COMMIT fails」` のように書き、`auto transfer_import 'COMMIT fails'` で動かす（最後に `合格` と出ること）。ファイルは **I** = `transfer_import`、**B** = `transfer_backups`、**P** = `transfer_plan`、**T** = `transfer_datafile`、**F** = `transfer_format`、**S** = `studio_browse`。
 
 1 つの項目に「／」で期待値がいくつもあるときは、左から順に枝番（D-08a・D-08b…）で記録する。表の中のコマンドの `\|` は、`|` に直して打つ。「**1 件も変わらない**」とある項目は、前後の `t rows <種類>` の出力と `_sys/data/<種類>.json` の `sha256sum` が、どちらも同じことを見る。
 
@@ -91,7 +92,8 @@ const parse = (s) => { const rows = [[]]; let at = 0; for (const m of s.replace(
   } else if (cmd === 'rows') {
     const db = new sqlite3.Database(D + '/_sys/data.db', sqlite3.OPEN_READONLY);
     db.all('SELECT id, value FROM data_records WHERE entity = ? ORDER BY id', [entity], (e, rows) => { if (e) throw e; rows.forEach((r) => console.log(r.id, r.value)); });
-  } else if (cmd === 'export') process.stdout.write(await save(entity, file));
+  } else if (cmd === 'page') console.log(text(await (await fetch(`${S}/data/${entity}${entity.includes('?') ? '&' : '?'}project=t`)).text()));
+  else if (cmd === 'export') process.stdout.write(await save(entity, file));
   else if (cmd === 'check' || cmd === 'import') console.log(await check(entity, fs.readFileSync(file), path.basename(file), opts, cmd === 'import'));
   else if (cmd === 'cells') {
     const csv = await save('odd', 'csv'), [head, ...rows] = parse(csv.toString('utf8')), want = JSON.parse(block('cells'));
@@ -206,6 +208,7 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 | C-11 | `printf 'id,name,price\n1,x,abc\n,桃,5\n'` を `add` | エラーにならず、追加 1・飛ばす 1（飛ばす行の値は調べない）。同じ表を `update` にすると、2 行目がエラー | 道 |
 | C-12 | `replace` のあとの、`id` のある表の一覧の並び（ファイルでは `9`・`1`・`2` の順にする） | いつもどおり `id` の順（`1`・`2`・`9`） | 画 |
 | C-13 | `contacts` に 1 件登録し、その `id` で `printf 'id,name\n<id>,変\n'` を `replace`。続けて `printf 'name,_created_at,_updated_at\nq,2020-01-01T00:00:00.000Z,2021-01-01T00:00:00.000Z\n'` を `add` | 今ある 1 件の作成日時は変わらず、更新日時は取り込んだ日時。足した 1 件は、作成 2020 年・更新 2021 年 | 道 |
+| C-14 | `printf 'id,name,price\n1,x,abc\n2,y,5\n' > e.csv; t check items e.csv mode=replace` | エラーだけが出る。消えるレコードの件数も `id` も、どこにも出ない（読めた行だけで数えた、誤った一覧を見せない） | 道、自 P「with errors in the file」、I「the words of the check」 |
 
 ## 6. D: 列の対応と、値の変換・検証
 
@@ -231,7 +234,7 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 | D-11 | `day 2026/12/25` ／ `day 2026-12-25` | どちらも `2026-12-25` として入る |
 | D-12 | `day 12/25/2026` ／ 同じものに `dates=mdy` ／ `dates=dmy` | エラー ／ `2026-12-25` ／ エラー |
 | D-13 | `day 1/5/2026 dates=mdy` ／ `dates=dmy` | 今と同じ `2026-01-05`（変わらない） ／ `2026-05-01`（変わる例に前後の日付が出る） |
-| D-14 | `day 2026/2/30` | エラー |
+| D-14 | `day 2026/2/30` | エラー。日付の並びではなく、その日が無いことが分かる |
 | D-15 | `time 9:05` ／ `time 25:00` | `09:05` ／ エラー |
 | D-16 | `colors blue` ／ `colors '"[""red"",""blue""]"'` ／ `colors pink` | `["blue"]` ／ `["red","blue"]` ／ エラー |
 | D-17 | `size M` ／ `size XL` | `M` ／ エラー |
@@ -243,7 +246,7 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 | D-23 | 追加する行の空のセル（`printf 'name,price,code\n桃,,\n'` を `add`） | `price`・`code` は無い（`t rows` にキーが無い） |
 | D-24 | エラーが 2 行にある表 | 2 つとも行の番号と一緒に出る。「Import」は無い。正しい行も取り込まれない |
 | D-25 | `price 12345678901234.5678` | 取り込める。末尾が丸められ、そのことが注意に出る |
-| D-26 | `sed -i 's/"name":"ぶどう"/"name":""/' $D/_sys/data/items.json` のあと、`printf 'id,name,price\n3,,500\n'` を `update`（終わったら `fresh`） | エラーにならず、価格だけが変わる（必須の項目が、もとから空） |
+| D-26 | `fresh` のあと、`sed -i 's/"name":"ぶどう"/"name":""/' $D/_sys/data/items.json` のあと、`printf 'id,name,price\n3,,500\n'` を `update`（終わったら `fresh`） | エラーにならず、価格だけが変わる（必須の項目が、もとから空） |
 
 | ID | 文字コードと形 | 期待する結果 | 確かめ方 |
 |---|---|---|---|
@@ -252,6 +255,10 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 | D-29 | BOM の無い UTF-8、改行が LF だけ・CR だけ、セルの中の改行・カンマ・`"` | すべて同じ値で読める | 自 F「CSV:」「text encodings」 |
 | D-30 | `.xlsx` のファイル（`printf 'PK\3\4\0\0' > a.xlsx`）、画像 | 取り込めない理由が出る。1 件も変わらない | 道 |
 | D-31 | 取り込み方・文字コード・列の対応を何度か変えて「Update the preview」を押し、「Do not import」や「Not imported」と出ている列を見る。何も選び直さずに、もう一度押す。最後に「Import」 | 「Do not import」と出ている列は、件数・例・注意に入らず、必ず取り込まれない。何も選び直さずに押しても、対応も結果も変わらない | 画、自 I「what the screen shows for each column」 |
+| D-32 | `printf 'name,電話番号,備考\n田中,090-1111-2222,常連\n鈴木,09012345678,\n' > r.csv` を `contacts` に取り込む（`fresh` のあと。確認の画面は `t check contacts r.csv`） | 確認の画面に、`電話番号`・`備考` は Data の画面で見られるが編集できないことと、先にフォームを作る方法が出る。取り込みはできる。英数字の名前だけの表では出ない | 画・道、自 P「new fields whose names」 |
+| D-33 | D-32 の続き。`contacts` のフォームに `<label>電話番号 <input name="tel"></label>` を足し、「Edit」で田中の `tel` に `03-0000-0000` を入れる。CSV に書き出し、`電話番号` の値を（先頭の `'` も一緒に）`tel` の空いているセルにだけ写して、`update` で取り込む | 鈴木の `tel` だけが `09012345678` になる（先頭の 0 が残る）。田中の `tel` は `03-0000-0000` のまま。`電話番号`・`備考` の値も残る | 画・道（`t rows contacts`） |
+| D-34 | `fresh` のあと、先に D-33 のフォームを足し、`printf 'name,電話番号\n佐々木,0311112222\n'` を取り込む | 何も選ばなくても `tel` に入り、D-32 の案内は出ない | 道 |
+| D-35 | `printf 'name,price,\x96\xbc\x91\x4f\nA,1,KEEPOUT\n' > enc.csv` を `items` に選び、3 列目を「Do not import」にする。「Text encoding」を Shift_JIS、UTF-8（読めない）、はじめの選択の順に変えて、毎回「Update the preview」を押す | 「Do not import」の列は、そのままで、`KEEPOUT` はページのどこにも出ない。ほかの列の対応を決め直したことが、画面に出る | 画、自 I「another text encoding」 |
 
 ## 7. E: 全部できるか、何も変わらないか
 
@@ -265,7 +272,7 @@ for e in items odd; do t export $e csv > $e.csv; soffice "-env:UserInstallation=
 | E-04 | 確認の画面を開いたまま、プレビューのフォームで 1 件登録し、「Import」 | 取り込まない。新しい件数で表示し直す。登録した 1 件は残り、バックアップは増えない。もう一度「Import」を押すと取り込める | 画、自 I「the data changes after the check」 |
 | E-05 | E-04 を、書き込みの直前の変更で行う。別のプロセスが同時に書く | 取り込まないか、両方のレコードがすべて残るか | 自 I「another process writes」 |
 | E-06 | 「Import」を続けて 2 回押す（ブラウザの戻るで画面に戻って押すのも） | 取り込みは 1 回だけ。レコードは二重にならない。2 回目は、済んだことが分かる | 画、自 I「pressing "Import" twice」「a second press」 |
-| E-07 | 確認の画面を 2 つのタブで開き、片方で「Replace all records」に変え、もう片方（「Add new records」の件数のまま）で「Import」 | 取り込まずに、表示し直す。画面に出ていない内容では、けっして実行されない | 画、自 I「in another tab」「a choice」 |
+| E-07 | 確認の画面を 2 つのタブで開き、片方で「Replace all records」に変え、もう片方（「Add new records」の件数のまま）で「Import」。片方で「Text encoding」だけを変えたときも | 取り込まずに、表示し直す。理由は事実に合う（データが変わったと言い切らない）。画面に出ていない内容では、けっして実行されない | 画、自 I「in another tab」「a choice」 |
 | E-08 | 30 分を過ぎてから「Import」。`stop; up` のあとの「Import」 | 無効になったことと、選び直す案内が出る | 画、自 I「waiting files」 |
 | E-09 | 取り込みの結果をデータのファイルに書けない | 取り込みは終わり、ファイルに書けなかったことが画面に出る | 自 I「the data file cannot be written」 |
 | E-10 | `rm -rf $D/_sys/backups; touch $D/_sys/backups` のあとで「Import」。同じ状態で「Use the file」と「Restore」 | バックアップを作れない理由が出て、どれも実行しない（終わったら `fresh`） | 道、自 I「no backup, no import」、B「"Use the file"」 |
@@ -307,18 +314,38 @@ while kill -0 $C 2>/dev/null; do curl -s -o /dev/null -w '%{time_total}\n' "$S/d
 | F-10 | 復元が途中で失敗する。確認のあとでバックアップが壊れる | 今のデータがそのまま残る | 自 B「a restore that fails」「the backup breaks」 |
 | F-11 | 復元の画面を開いたまま、フォームで 1 件登録して「Restore」 | 戻さずに知らせる。登録した 1 件は残る | 画、自 B「the data changes after」 |
 | F-12 | 自動のバックアップを増やす | 新しい 20 個と 30 日以内のものは残る。それより古い自動のものだけが消え、自分で作ったものは消えない | 自 B「old automatic backups go」 |
-| F-13 | 「Delete」 | 自動のものも手で作ったものも消せて、合計が減り、`_sys/backups` からもファイルが無くなる（`ls`）。データは変わらない | 画 |
+| F-13 | 「Delete...」を開いて「Delete this backup」 | 自動のものも手で作ったものも消せて、合計が減り、`_sys/backups` からもファイルが無くなる（`ls`）。データは変わらない | 画 |
 | F-14 | 古い版で作ったデータ（配列や `null` の値、`kv_store`）のプロジェクト | バックアップ・置き換え・復元ができ、開き直しても、消えた古いレコードが戻らない | 自 B「older data」「an old version」 |
 | F-15 | 1 件ずつの「Edit」「Delete」、`_sys/data/*.json` の直接の書き換え | 自動のバックアップは増えない | 画 |
 | F-16 | 設定・管理者パスワード・ページを変えてから戻す | どれも変わらない | 画 |
 | F-17 | `_sys/backups/.gitignore` を `*.log` だけに書き換えて、「Create a backup」・取り込み・「Restore」・「Use the file」 | どれもバックアップを作らず、データも変わらない。理由が出る。`.gitignore` は書き換えられない。このファイルを消してもう一度行うと、できて、ファイルも作り直される | 画、自 B「the .gitignore」 |
-| F-18 | データ本体の `_sys/data.db` が壊れて開けない。下の手順のあと、Data・Backups の画面を開き、「Create a backup」「Export CSV」「Restore...」（進めれば「Restore」も）を押す | できないことが画面に出て、Studio は動き続ける。`data.db` もバックアップも、中身が変わらず、消えない（前後の `sha256sum`） | 画・道 |
+| F-18 | **全体が壊れた**、使えるバックアップがある。下の `prep`・`whole` のあと、`_sys` と `_sys/backups` の `sha256sum` を記録して、Data・種類・Backups・復元の画面を開き、書き出し・取り込み・作成・復元・バックアップの削除を画面と直接の要求（`deny`）で試す | どの画面にも「The data file of this project is damaged.」と、バックアップを消さないこと、戻す手順が出る。「データが無い」とも「バックアップが壊れている」とも言わない。どの操作も断り、理由も同じ原因を言う。`data.db` もバックアップも変わらない（`sha256sum`） | 画・道、自 T「whole:」 |
+| F-19 | F-18 の画面の案内（と仕様の手順 1〜4）だけを読んで、そのとおりに操作する。Studio を終えるのは `stop`、開くのは `start` | すべての種類が、バックアップを作ったときの内容に戻る（`cmp`）。バックアップのあとに増えた分は、読める種類が無いので戻らない。`data.db` を移したあとの Data の画面に、プレビューを始める前に Backups から戻す案内が出て、書いてあることが画面と合う（データのファイルから戻ったレコードが一覧にあるのに、1 件も無いとは言わない） | 画・道 |
+| F-20 | **一部だけ壊れた**: `prep`・`part` のあと、Data の画面と各種類の画面、`deny`。`many` のほかは `t export <種類> json \| cmp - <種類>.json`（`contacts` だけは 1 件多い） | F-18 と同じ案内。`many` は読めないと出て、0 件とは言わない。ほかの種類は一覧・検索・「Export JSON」が使えて、全件を書き出せる。取り込み・作成・復元と、レコードの追加・「Edit」・「Delete」はできない。壊れる前から開いていた画面で押しても断られ、`t rows items` は変わらない | 画・道、自 T「page:」「one damaged page」「damage that no reading meets」 |
+| F-21 | F-20 のあと、案内の手順 1〜4 を行う | `many` はバックアップの内容に、`contacts` はバックアップのあとの 1 件（あとの人）も含めて戻る。`members` のパスワードも、バックアップのとおり残る | 画・道、自 T「the steps of the screen」 |
+| F-22 | **使えるバックアップが無い**: `prep` のあと `rm -r $D/_sys/backups` して `whole`。`part` でも。バックアップが「Damaged」のものだけのときも | 使えるバックアップが無いことと、ファイルを動かしたり消したりしないこと、読める種類の書き出し、フォルダのコピーを探すことが出る。`data.db` を移す手順は出ない。コピー（`prep` のあと `stop; cp -r $D copy`）があれば、仕様の手順で値が戻る | 画・道、自 T「a damaged file without a backup」（案内まで） |
+| F-23 | **開けない（壊れていない）**: `prep; stop; mv $D/_sys/data.db keep.db; mkdir $D/_sys/data.db; start`。確かめたら `stop; rmdir $D/_sys/data.db; mv keep.db $D/_sys/data.db; start` | 「The data of this project cannot be opened right now.」と、`_sys` のファイルを動かさないこと。壊れたとは言わず、移す手順も「データが無い」も出ない。操作は断る。元に戻すと、すべての値がそのまま | 画・道、自 T「folder:」（元に戻すのは道） |
+| F-24 | F-19 のあと、仕様の「元に戻したいときは」のとおりに戻す | 手順 2 で移したファイルが、元の名前と中身で戻り、F-18 の案内がまた出る | 道 |
+| F-25 | 何も壊れていないとき: `fresh` の直後、レコードもバックアップも無い新しいプロジェクト、壊れたバックアップだけがあるプロジェクト（`mkdir -p $D/_sys/backups; echo x > $D/_sys/backups/20260101-000000000-manual-0000.db`）。新しいプロジェクトは `stop; mv $D away; mkdir $D; echo "<p>x</p>" > $D/index.html; start`（終わったら `stop; rm -r $D; mv away $D; start`） | どの案内も出ない。新しいプロジェクトでは、今までどおり、まだデータが無いと出る | 画、自 T「a damaged backup says nothing」「other failures do not say」「the sentence after the file」 |
+| F-26 | 「Delete...」を開くだけ、開いてから閉じる、「Delete this backup」。キーボードだけでも、JavaScript を切っても | 開いただけでは消えない。どの日時のものか、戻せないことが出る。ボタンを押したときだけ、その 1 つが消える | 画 |
+| F-27 | 続けて 2 つバックアップを作る | 一覧と復元の画面の日時が秒まで出て、見分けられる | 画、自 B「two backups of the same minute」 |
 
 ```bash
-# F-18（プレビューは起動しないので、up は使わない）
-curl -s -o /dev/null -X POST "$S/_sys/studio/backups?project=t"; stop; head -c 9000 /dev/urandom > "$D/_sys/data.db"; rm -f "$D"/_sys/data.db-*; sha256sum "$D/_sys/data.db" "$D"/_sys/backups/*.db
-node "$W/t131.cjs" serve >> studio.log 2>&1 & SP=$!                # 確かめ終わったら、もう一度 sha256sum で比べ、fresh
+# F-18〜F-23
+start() { node "$W/t131.cjs" serve >> "$W/studio.log" 2>&1 & SP=$!; for i in $(seq 50); do curl -sf -o /dev/null "$S/index.html" && return; sleep 0.2; done; }   # Studio だけを起動する
+prep() {                                        # データとバックアップを作り、そのあと 1 件足す
+  fresh; node -e 'let s="title\n";for(let i=1;i<301;i++)s+="長文 "+i+"。"+"あ".repeat(200)+"\n";process.stdout.write(s)' > long.csv; t import many long.csv > /dev/null
+  curl -s -o /dev/null -d 'name=前の人' $V/_sys/data/contacts.json; for e in items members many odd site contacts; do t export $e json > $e.json; t rows $e > $e.rows; done
+  curl -s -o /dev/null -X POST "$S/_sys/studio/backups?project=t"; curl -s -o /dev/null -d 'name=あとの人' $V/_sys/data/contacts.json; t rows contacts > after.rows; }
+whole() { stop; head -c 9000 /dev/urandom > "$D/_sys/data.db"; start; }                     # 全体を壊す
+part() { stop; node -e 'const fs=require("fs"),f=process.env.D+"/_sys/data.db",b=fs.readFileSync(f),p=b.lastIndexOf("長文 150。")>>12<<12;b.fill(255,p,p+4096);fs.writeFileSync(f,b)'; start; }   # many の途中だけを壊す
+deny() {                                        # 直接の要求。どの行にも、断った理由が出る
+  B=$(ls "$D/_sys/backups" | tail -1); printf 'name\nA\n' > z.csv; t check items z.csv | grep エラー
+  for r in "backups?project=t" "backups/delete?project=t" "backups/restore?project=t" "transfer/export?project=t&entity=many"; do
+    curl -s -o /dev/null -w '%{redirect_url}\n' -d "backup=$B&entity=items&expect=x&format=csv" "$S/_sys/studio/$r" | sed 's/.*error=//;s/%20/ /g'; done; }
+# 戻ったかを比べる: for e in items members many odd site contacts; do t rows $e | cmp - $e.rows; done（F-21・F-23 の contacts は after.rows と）
 ```
+
 
 ## 9. G: パスワードと個人情報
 
@@ -329,7 +356,7 @@ node "$W/t131.cjs" serve >> studio.log 2>&1 & SP=$!                # 確かめ�
 | G-01 | `for f in csv json; do t export members $f; done \| grep -c -e DUMMY-PW -e password` | `0`（値も列も無い） | 道 |
 | G-02 | `printf 'id,name,会員の合言葉,password\na,佐藤 改,DUMMY-PW-9,DUMMY-PW-9\n' > p.csv` を選んだ確認の画面。`curl -s "<画面の URL>" \| grep -c DUMMY-PW` | `0`（画面に見えない部分も含む HTML 全体）。パスワードの列は取り込まないと出て、選び直せない | 道・画 |
 | G-03 | `t import members p.csv mode=update`、続けて `mode=replace` | `a` の氏名だけが変わり、パスワードは `DUMMY-PW-1` のまま（どちらの取り込み方でも）。置き換えで消える `b` のパスワードは、レコードと一緒に消える | 道（`t rows members`） |
-| G-04 | 新しい会員を `add` | パスワードは無い。フォームで入れる案内がある | 道 |
+| G-04 | `members` に、パスワードの列が**無い** CSV と JSON、列がある CSV の新しい会員を `add` | パスワードは無い。どの場合も、確認の画面と結果の画面の両方に、フォームで入れる案内が出る。足すレコードが無いときと、パスワードの項目が無い種類では出ない | 道、自 P「new records have no password」、I「new records of data with a password」 |
 | G-05 | JSON のキーが `Password`、入れ子の中、壊れた JSON | 値が、画面にもエラーの文にも出ない | 自 I「passwords are nowhere」、P「passwords and files」 |
 | G-06 | 取り込み・書き出し・検索・復元を、成功と失敗の両方で行い、`grep -c -e DUMMY-PW -e p.csv -e 佐藤 studio.log` | `0`。ログに、ファイルの中身・ファイル名・検索の言葉・預かりの印が無い。URL とブラウザの履歴に、パスワードと、取り込んだファイルの値が出ない（検索欄に自分で入れた言葉は URL に出る） | 道、自 I「the log has nothing」 |
 | G-07 | どの項目がパスワードか分からないとき（読み取れないページがある） | 書き出しと取り込みは、やめて理由を出す。検索は、せずに、すべてのレコードと理由を出す | 自 I「any field may be a password」 |
@@ -340,12 +367,16 @@ node "$W/t131.cjs" serve >> studio.log 2>&1 & SP=$!                # 確かめ�
 | G-12 | バックアップが 1 つ以上ある状態で、`git init -q $D; git -C $D add -A; git -C $D ls-files \| grep -c backups` | `0` | 道 |
 | G-13 | 「Backups」の画面 | パスワードと個人情報がそのまま入ること、フォルダを人に渡す前に `_sys/backups` を消すことが書いてある | 画 |
 | G-14 | G-02・G-03 のあとと、確認の画面を開いたままの状態で、`grep -rl DUMMY-PW-9 "${TMPDIR:-/tmp}"` | `p.csv` だけが出る（選んだファイルの写しが、ディスクに残らない） | 道 |
+| G-15 | `curl -d 'name=甲&暗証番号=HIMITSU-1' $V/_sys/data/contacts.json; curl -H 'Content-Type: application/json' -d '{"name":"乙","連絡先":{"暗証番号":"HIMITSU-2","電話":"03-1"}}' $V/_sys/data/contacts.json` のあと、`contacts` の画面を開き、`curl -s "$S/data/entity.html?project=t&entity=contacts" \| grep -c HIMITSU`。`HIMITSU-1`・`HIMITSU-2`・`03-1` を検索する | `0`（画面に見えない部分も含む HTML 全体）。甲の値は「Hidden」、乙は `暗証番号` の部分だけが出ない。`暗証番号` の列も、隠した値を中に含む `連絡先` の列も、並び替えできない（URL の `sort=` でも並びが変わらない）。値を隠していることが、画面の文で分かる。`HIMITSU` の検索はどちらも 0 件、`03-1` は 1 件。画面と検索の結果から、値の違いも分からない | 道・画、自 S「names and values that may be passwords」「the forms cannot be read」 |
+| G-16 | G-15 のあとの「Edit」→「Save」と、書き出し | 隠した値も、保存で消えない（`t rows contacts`）。書き出したファイルには入る（仕様のとおり） | 画・道 |
+| G-17 | 写真のあるレコードを足し、書き出したままの CSV と JSON、`sed 's/x\.png/y.png/'` で写真の名前を変えた CSV を `update` で確かめる。`members` に、正しいパスワード（`DUMMY-PW-1`）と違うパスワードの列がある CSV | 値が無いか、今と同じなら、写真の注意は出ない（列の対応の表には「取り込まない」と出る）。書き換えた写真と、パスワードの列では出る。正しいパスワードでも違うパスワードでも、画面は同じ | 道、自 P「"Not imported" is only said」 |
+| G-18 | `curl -H 'Content-Type: application/json' -d '{"name":"丙","ﾊﾟｽﾜｰﾄﾞ":"HIMITSU-3","ＰＡＳＳＷＯＲＤ":"HIMITSU-4","ログインPW":"HIMITSU-5","人数":{"passenger":"FUTSU-1"},"passenger数":"FUTSU-2"}' $V/_sys/data/contacts.json` のあと、G-15 と同じように見る。`fresh` のあと、`printf 'name,ﾊﾟｽﾜｰﾄﾞ,ＰＡＳＳＷＯＲＤ,ログインPW,passenger\nA,1,2,3,4\n'` の確認の画面も見る | `HIMITSU` は HTML 全体にも検索にも出ない。`FUTSU-1`・`FUTSU-2` は一覧に出て、検索で見つかる。確認の画面では、パスワードらしい名前の 3 列だけが、はじめから「Do not import」になっている | 道・画 |
 
 ## 10. H: 信頼できないファイル・ほかのサイトからの要求・上限
 
 | ID | 手順 | 期待する結果 | 確かめ方 |
 |---|---|---|---|
-| H-01 | 値・見出し・ファイル名に `<b>x</b>`・`{items.name}`・`"` を入れて確認の画面を開く | 文字のまま出る。タグや式として働かない | 画、自 I「values with < >」 |
+| H-01 | 値・見出し・ファイル名に `<b>x</b>`・`{items.name}`・`"` を入れて（ファイル名は `a"b.csv` も）確認の画面を開く | 文字のまま出る（`"` が `%22` にならない）。タグや式として働かない | 画、自 I「values with < >」 |
 | H-02 | JavaScript の内部の名前（オブジェクトのもとになるもの）と同じ名前の項目・見出し、`_` で始まる新しい見出し | 取り込まない。ほかのレコードにも Studio にも影響しない | 自 P「columns」、F「JSON:」 |
 | H-03 | 下の手順（ほかのサイトからの要求。`Origin` と `Sec-Fetch-Site`） | どの行も、はじめの 2 つが `403`。1 件も変わらず、バックアップも増減しない | 道 |
 | H-04 | 下の手順（`GET`） | どの行も、3 つ目が `403` | 道 |
@@ -409,15 +440,18 @@ for n in 200 201; do node -p 'JSON.stringify([Object.fromEntries(Array.from({len
 | J-08 | 最後のページの最後の 1 件を消す | 空のページにならず、前のページが出る | 自 S「the last record」 |
 | J-09 | `members` で `DUMMY-PW-1` を検索。パスワードの列の名前 | 0 件。並び替えのリンクが無い。URL で指定しても、並びが変わらない | 画、自 S「passwords are neither」 |
 | J-10 | 写真の列。ファイル名で検索 | 見つからない | 画 |
-| J-11 | `{n}`・`"`・`&`・`%`・とても長い言葉の検索、`page=0`・`-1`・`abc`・`999` | 画面が壊れない。言葉は文字のまま扱う | 画、自 S「a search for braces」 |
+| J-11 | `{n}`・`"`・`&`・`%`の検索、`page=0`・`-1`・`abc`・`999` | 画面が壊れない。言葉は文字のまま扱う | 画、自 S「a search for braces」 |
+| J-12 | D-32 のあとの `contacts` の一覧。`備考` で検索・並び替え、別の項目を「Edit」で直して「Save」 | `電話番号`・`備考` の列と値が出る。編集できないことと直し方が出て、「Edit」に入力欄は無い。検索で見つかる。保存しても値が残る。`items` のような英数字だけの種類には、列も案内も増えない | 画、自 S「a list with Japanese names」「odd names」 |
+| J-13 | 検索の欄に、日本語で 200 文字・3,000 文字を入れて検索する（貼り付けも）。URL の `q=` を 201 文字にする。前後の空白、200 文字の境目の絵文字も | 欄には 200 文字まで。200 文字は検索できる。超えたら検索せず、全件と理由を出す。欄から入れたときは、何文字でも真っ白な画面にならない | 画・道、自 S「the words of a search」 |
+| J-14 | `curl -H 'Content-Type: application/json' -d '{"name":"n","a\"b":"v1","{x}":"v3","<b>y</b>":"<b>v4</b>","備考 1":"v5"}' $V/_sys/data/contacts.json` のあと、一覧・`v3` の検索・各列の並び替え（`.` を含む名前は自動テストだけ） | 名前も値も文字のまま出て、画面も検索も並び替えも壊れない | 画、自 S「odd names」 |
 
 ## 13. K: スマートフォンの幅・JavaScript を切った状態
 
 | ID | 手順 | 期待する結果 | 確かめ方 |
 |---|---|---|---|
-| K-01 | 幅 375px と 320px で、データの種類・確認（変わる・追加・エラー・注意・20 列）・バックアップの一覧・復元の画面を開く。長い値と長い `id` も入れる | ページ全体が横にはみ出さない（`document.documentElement.scrollWidth <= innerWidth`。幅の広い表が、表の中だけで横に動くのはよい）。ボタンと選択が押せる。1280px でも崩れない | 画 |
+| K-01 | 幅 375px と 320px で、データの種類・確認（変わる・追加・エラー・注意・20 列）・バックアップの一覧・復元の画面を開く。長い値と長い `id` も入れる | ページ全体が横にはみ出さない（`document.documentElement.scrollWidth <= innerWidth`。幅の広い表が、表の中だけで横に動くのはよい）。ボタンと選択が押せる。列の対応先の選択は、選んだ名前が読める。1280px と 1200px でも崩れない。どの幅でも、12 項目の種類の「Edit」「Delete」が、横に動かさなくても見える | 画 |
 | K-02 | JavaScript を切って A-01〜A-09 を行う（Playwright の `javaScriptEnabled: false`。道具の都合で、A-01 のダウンロードのあとは新しいタブで続ける） | すべて同じ結果 | 画、自 S「by their forms alone」 |
-| K-03 | キーボードだけで、確認 → 「Import」、バックアップ → 「Restore」 | 順に動けて、いまどこにいるかが見える。入力欄と選択に、名前が付いている | 画 |
+| K-03 | キーボードだけで、確認 → 「Import」、バックアップ → 「Restore」 | 順に動けて、いまどこにいるかが見える（復元の画面のチェックボックスも）。入力欄と選択に、名前が付いている | 画 |
 | K-04 | どの画面でも、開発者ツールの Console | エラーが出ない | 画 |
 | K-05 | デスクトップアプリ（Electron、Linux）: 下の手順。保存のダイアログの代わりに、保存先を決めておく | 「Export CSV」「Export JSON」が、種類の分かる名前（`.csv`・`.json`）で保存され、中身は `t export` と同じ。どちらのあとも、画面は `entity.html` のまま | 道 |
 
@@ -475,6 +509,7 @@ grep -hE '(tests|pass|fail|cancelled|skipped) [0-9]+$' "$W/npm.log" "$W/top.log"
 | M-05 | `CHANGELOG.md` の英語と日本語 | 利用者の言葉で、同じ 4 つ（書き出しと取り込み・バックアップ・検索と 50 件ずつの表示・「Use the file」の前のバックアップ）が書いてある。動きが変わる点（50 件ずつ）が分かる。`_sys/backups` を渡す前に消す注意がある |
 | M-06 | `docs/ja/data-transfer.md` を、初めて使う人のつもりで上から読んで操作する | コマンド・設定ファイル・JavaScript を使わずに、最後までできる |
 | M-07 | 文書・コミット・コード | 個人情報と、本物のパスワードが無い |
+| M-08 | 件数の入る文（復元で消える件数、見つからないファイル、残るファイル、エラーの数、バックアップの数）を、1 件と 2 件で見る。並び替えできる列の名前 | 1 件のときは単数形（1 record）、2 件のときは複数形。並び替えできる列は、押せると見て分かる |
 
 ## 16. N: この環境では確かめられないもの（リリースの前に実機で見る）
 
@@ -488,7 +523,7 @@ grep -hE '(tests|pass|fail|cancelled|skipped) [0-9]+$' "$W/npm.log" "$W/top.log"
 | N-04 | 同じ | 32,767 文字を超える文章のある表を保存し直して取り込む。切れた文章がエラーになる |
 | N-05 | 地域の設定が米国・英国の Excel | N-02 と同じ。「Date order」を選ぶと日付が正しく読める |
 | N-06 | Mac の Excel、Numbers、Google スプレッドシート | N-01・N-02 と同じ |
-| N-07 | Windows と macOS の Studio | A の全項目。プレビューの起動中でも、バックアップの作成・復元・削除と、古いバックアップの整理ができる。`_sys/backups` をエクスプローラーで開いたままでもよい |
+| N-07 | Windows と macOS の Studio | A の全項目。プレビューの起動中でも、バックアップの作成・復元・削除と、古いバックアップの整理ができる。`_sys/backups` をエクスプローラーで開いたままでもよい。F-18〜F-23 の案内どおりに `data.db` を移して戻せる |
 | N-08 | デスクトップアプリ（Windows と macOS はすべて。Linux は、ダイアログの表示） | 「Export CSV」「Export JSON」で保存のダイアログが出て、選んだ場所に正しい名前と中身で保存される。取り消すと、何も残らず画面はそのまま。ファイルを選ぶダイアログから取り込める |
 | N-09 | スマートフォンの実機 | K-01 の画面 |
 | N-10 | 本物の外部のデータベースと、本物の公開先のサーバー | I-12・I-13・G-11。公開し直しても、サーバーで受け付けたデータは変わらない |
@@ -498,15 +533,16 @@ grep -hE '(tests|pass|fail|cancelled|skipped) [0-9]+$' "$W/npm.log" "$W/top.log"
 | 仕様の節 | 項目 |
 |---|---|
 | データを書き出す、書き出さないもの、CSV の形、先頭に「'」が付くセル | A-01, A-02, B, G-01, G-07 |
-| 書き出した表を直して戻す | A, B-12, C-08, D-06, D-11〜D-14, D-20, D-21, D-27, D-28, D-30, N-01〜N-06 |
+| 書き出した表を直して戻す | A, B-12, C-08, D-06, D-11〜D-14, D-20, D-21, D-27, D-28, D-30, D-35, N-01〜N-06 |
 | データを取り込む | A-03〜A-05, A-11, E-01〜E-14 |
 | 取り込み方 | C |
-| 列と項目の対応 | D-01〜D-05, D-31, G-02〜G-05, I-09 |
+| 列と項目の対応 | D-01〜D-05, D-31〜D-34, G-02〜G-05, G-17, I-09 |
 | 値の変換 | B-04, D-07〜D-26 |
 | 取り込めるファイルの大きさ | H-07〜H-11 |
 | 1 件だけのデータ ／ データのファイルがあるとき | I-01〜I-03 ／ I-04〜I-08, G-08 |
 | バックアップを作る ／ 復元する | F-01, F-02, F-12, F-13, F-15, E-10, E-11, E-13 ／ A-07〜A-09, F-03〜F-11, F-14, I-06, I-07 |
-| バックアップに入らないもの ／ 置き場所と取り扱い | F-16, I-10, I-11, I-13 ／ F-08, F-13, F-17, F-18, G-09〜G-13 |
-| レコードを探す | J, G-07 |
+| バックアップに入らないもの ／ 置き場所と取り扱い | F-16, I-10, I-11, I-13 ／ F-08, F-13, F-17, F-26, F-27, G-09〜G-13 |
+| データのファイルが開けないとき | F-18〜F-25 |
+| レコードを探す | J, G-07, G-15, G-16, G-18 |
 | 外部のデータベース ／ 公開したサイトのデータ | I-12, I-13 ／ H-06, N-10 |
 | `security.md`・`studio.md` の変更 | B-11, H-01〜H-06, G-06, G-14 |
