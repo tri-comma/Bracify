@@ -1,6 +1,14 @@
 # Builds the Studio packages (Issue #116).
 # A tag "v<version>" makes a draft release, which a person looks at and publishes. Started by hand, it only builds: the
 # zip files are then on the page of the run.
+#
+# To release:
+# 1. Raise the version in gui/package.json and finish CHANGELOG.md. 0.2.0 is already published, so its tag cannot be used.
+# 2. See that the major version of Electron is still supported: https://releases.electronjs.org/schedule
+# 3. Start this workflow by hand, and see that the packages of the three systems are built.
+# 4. Start those packages on real computers.
+# 5. Push the tag "v<version>".
+# 6. Look at the draft release, and publish it.
 name: Release
 
 on:

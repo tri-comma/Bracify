@@ -14,7 +14,7 @@ const scripts = [...text.matchAll(/^( *)run: \|\n((?:\1  .*\n|\n)*)/gm)].map(([,
 
 test('starts only for a version tag or by hand', () => {
     assert.strictEqual(text.match(/\non:\n((?: .*\n)*)/)[1], "  push:\n    tags: ['v*']\n  workflow_dispatch:\n");
-    assert.doesNotMatch(text, /pull_request|schedule|workflow_run/);
+    assert.doesNotMatch(text, /^ +(pull_request\w*|schedule|workflow_run):/m);
 });
 
 test('every action is fixed to a commit, and nothing is cached', () => {

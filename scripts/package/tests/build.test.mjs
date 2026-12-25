@@ -2,7 +2,8 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeTemp, removeTemp } from '../common.mjs';
+import { spawnSync } from 'node:child_process';
+import { makeTemp, makeZip, removeTemp, unpackZip } from '../common.mjs';
 import { checkTag } from '../build.mjs';
 import { buildNotices, licenseOf, noticeOf, readmeLicense } from '../notices.mjs';
 
@@ -23,6 +24,26 @@ test('a tag must be the version', () => {
     checkTag('1.2.3', { GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'main' });
     checkTag('1.2.3', { GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: 'v1.2.3' });
     for (const tag of ['v1.2.4', '1.2.3', 'v1.2.3-beta']) assert.throws(() => checkTag('1.2.3', { GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: tag }), /The tag is/);
+});
+
+const noZip = process.platform === 'linux' && ['zip', 'unzip'].some(c => spawnSync(c, ['-v'], { stdio: 'ignore' }).error);
+test('a zip is unpacked into a folder with Japanese and spaces in its name', { skip: noZip && 'zip and unzip are not installed' }, () => {
+    const folder = path.join(work, 'Bracify-Studio-1.2.3');
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'a.txt'), 'x');
+    const zipFile = path.join(work, 'a.zip');
+    makeZip(folder, zipFile);
+    const to = path.join(work, 'Bracify アプリ test');
+    fs.mkdirSync(to);
+    unpackZip(zipFile, to);
+    assert.strictEqual(fs.readFileSync(path.join(to, 'Bracify-Studio-1.2.3', 'a.txt'), 'utf8'), 'x');
+});
+
+test('a temporary folder that cannot be removed is only a warning', (t) => {
+    const warn = t.mock.method(console, 'warn', () => { });
+    removeTemp('not\0a path');
+    assert.strictEqual(warn.mock.callCount(), 1);
+    assert.match(warn.mock.calls[0].arguments[0], /could not be removed/);
 });
 
 test('notices: the license files, or the README, or what package.json says', () => {

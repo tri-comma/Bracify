@@ -18,6 +18,21 @@ const segments = (rel) => rel.split('/');
 const inTestDir = (rel) => segments(rel).slice(0, -1).some(s => TEST_DIR.test(s));
 const hasDotName = (rel) => segments(rel).some(s => s.startsWith('.'));
 
+// What may be directly in the unpacked folder and in resources/, seen in the packages of Electron 45. Something new in a
+// later Electron stops the check until a person has looked at it.
+const OUR_FILES = ['LICENSE\\.txt', 'LICENSE\\.electron\\.txt', 'LICENSES\\.chromium\\.html', 'THIRD-PARTY-NOTICES\\.txt'];
+const ELECTRON_FILES = ['locales', 'resources', 'icudtl\\.dat', 'vk_swiftshader_icd\\.json', '[^.]+\\.(pak|bin)'];
+const names = (...list) => new RegExp(`^(${list.flat().join('|')})$`);
+const TOP_NAMES = {
+    win32: names(OUR_FILES, ELECTRON_FILES, 'Bracify Studio\\.exe', '[^.]+\\.dll'),
+    darwin: names(OUR_FILES, 'Bracify Studio\\.app'),
+    linux: names(OUR_FILES, ELECTRON_FILES, 'bracify-studio', 'chrome-sandbox', 'chrome_crashpad_handler', 'lib[^.]+\\.so(\\.\\d+)?')
+};
+const OUR_FOLDERS = ['app', 'studio', 'node_modules'];
+const RESOURCE_NAMES = { win32: names(OUR_FOLDERS), darwin: names(OUR_FOLDERS, 'electron\\.icns', '\\w+\\.lproj'), linux: names(OUR_FOLDERS) };
+export const allowedAtTop = (name, target) => TOP_NAMES[target.platform].test(name);
+export const allowedInResources = (name, target) => RESOURCE_NAMES[target.platform].test(name);
+
 // rel: the path of a file inside gui, engine or studio, with "/"
 export const keepRepoFile = (rel) => !inTestDir(rel) && !hasDotName(rel) && !/\.test\.[^/]*$/.test(rel);
 
@@ -32,7 +47,8 @@ export function forbiddenName(rel) {
     if (inTestDir(rel)) return 'a tests folder';
     if (segments(rel).some(s => /^\.(env|git|npmrc)/i.test(s))) return 'a private or repository file';
     const base = segments(rel).pop();
-    if (/\.db(-.*)?$/i.test(base)) return 'a database';
+    if (/^(\.DS_Store|Thumbs\.db)$/i.test(base)) return 'a file of the file manager';
+    if (/\.(db|sqlite\d*)(-.*)?$/i.test(base)) return 'a database';
     if (/\.log$/i.test(base)) return 'a log';
     if (/^id_(rsa|dsa|ecdsa|ed25519)/i.test(base) || /\.(pem|key|ppk)$/i.test(base)) return 'a key file';
     if (/^secrets\.json$/i.test(base)) return 'a secrets file';

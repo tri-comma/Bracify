@@ -78,10 +78,18 @@ test('a file that must not be there', () => {
         const problems = withFile(inResources(`node_modules/express/${name}`), 'x');
         oneProblem(problems, /express\//);
     }
-    oneProblem(withFile(path.join(tops.linux, 'tests', 'a.txt'), 'x'), /a tests folder/);
+    oneProblem(withFile(path.join(tops.linux, 'locales', 'tests', 'a.txt'), 'x'), /a tests folder/);
     // In our own folders it is also not a committed file
     const problems = withFile(inResources('studio/.env'), 'x');
     assert.ok(problems.some(p => /studio\/\.env is not a committed file/.test(p)) && problems.some(p => /private or repository/.test(p)));
+});
+
+test('something else directly in the unpacked folder or in resources', () => {
+    for (const platform of ['linux', 'win32', 'darwin']) {
+        oneProblem(withFile(path.join(tops[platform], 'notes.txt'), 'x', platform), /^notes\.txt is not known to belong here/);
+        oneProblem(withFile(inResources('engine/a.js', platform), 'x', platform), /[Rr]esources\/engine is not known to belong here/);
+    }
+    assert.deepStrictEqual(withFile(inResources('en.lproj/a', 'darwin'), 'x', 'darwin'), []);
 });
 
 test('our files: missing, changed or added', () => {
@@ -170,10 +178,10 @@ test('Windows: a path of more than 150 characters', () => {
 });
 
 test('links: inside the package only', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () => {
-    const link = path.join(tops.linux, 'link');
+    const link = inResources('node_modules/express/link');
     const withLink = (to) => { fs.symlinkSync(to, link); try { return check(); } finally { fs.rmSync(link); } };
-    assert.deepStrictEqual(withLink('LICENSE.txt'), []);
-    for (const to of ['..', path.join(tops.linux, 'LICENSE.txt'), 'nothing-here']) oneProblem(withLink(to), /a link that leaves/);
+    assert.deepStrictEqual(withLink('package.json'), []);
+    for (const to of ['../../../..', path.join(tops.linux, 'LICENSE.txt'), 'nothing-here']) oneProblem(withLink(to), /a link that leaves/);
 });
 
 test('smoke test: what was written into the unpacked folder', () => {

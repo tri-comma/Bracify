@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultSanitizePackageJson } from '@electron/packager';
 import { APP_NAME, BUILD_TMP_PREFIX, ROOT, exportHead, folderName, headVersion, hostTarget, isMain, layout, main, makeTemp, readJson, removeTemp, unpackZip, zipToCheck } from './common.mjs';
-import { NATIVE_FILE, forbiddenName, keepRepoFile, listFiles, runtimePackages } from './rules.mjs';
+import { NATIVE_FILE, allowedAtTop, allowedInResources, forbiddenName, keepRepoFile, listFiles, runtimePackages } from './rules.mjs';
 import { verifySignature } from './sign.mjs';
 
 const MAX_WINDOWS_PATH = 150;
@@ -118,6 +118,12 @@ export function checkFolder(top, head, target, folders = buildFolders()) {
     const { resources, executable } = layout(top, target);
     if (!fs.existsSync(executable)) problems.push(`${path.relative(top, executable)} is missing`);
     for (const f of LICENSE_FILES) if (!fs.existsSync(path.join(top, f)) || !fs.statSync(path.join(top, f)).size) problems.push(`${f} is missing`);
+
+    for (const [dir, allowed] of [[top, allowedAtTop], [resources, allowedInResources]]) {
+        for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+            if (!allowed(name, target)) problems.push(`${path.relative(top, path.join(dir, name)).split(path.sep).join('/')} is not known to belong here`);
+        }
+    }
 
     compareRepoFiles(path.join(head, 'gui'), path.join(resources, 'app'), 'app', problems);
     compareRepoFiles(path.join(head, 'studio'), path.join(resources, 'studio'), 'studio', problems);

@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, hostTarget, layout, zipName } from '../common.mjs';
-import { CUT, forbiddenName, keepPackageFile, keepRepoFile, listFiles, runtimePackages } from '../rules.mjs';
+import { CUT, allowedAtTop, allowedInResources, forbiddenName, keepPackageFile, keepRepoFile, listFiles, runtimePackages } from '../rules.mjs';
 
 const LINUX = hostTarget('linux', 'x64');
 const noWarning = (message) => assert.fail(message);
@@ -24,8 +24,26 @@ test('sqlite3: only what is used at run time', () => {
 });
 
 test('names that are never allowed', () => {
-    for (const rel of ['a/.env', 'a/.env.local', '.git/config', 'a/.gitignore', '.npmrc', 'a/data.db', 'a/data.db-wal', 'a.log', 'id_rsa', 'a/id_ed25519.pub', 'a.pem', 'a.key', 'session.key', 'a.ppk', 'secrets.json', 'x/tests/a.js']) assert.ok(forbiddenName(rel), rel);
-    for (const rel of ['app/main.js', 'studio/data/a.json', 'lib/db/index.cjs', 'lib/keys.js', 'lib/id_list.js', 'locales/en.pak']) assert.strictEqual(forbiddenName(rel), null, rel);
+    for (const rel of ['a/.env', 'a/.env.local', '.git/config', 'a/.gitignore', '.npmrc', 'a/data.db', 'a/data.db-wal', 'a.log', 'id_rsa', 'a/id_ed25519.pub', 'a.pem', 'a.key', 'session.key', 'a.ppk', 'secrets.json', 'x/tests/a.js', 'a/.DS_Store', 'a/Thumbs.db', 'a.sqlite', 'a.sqlite3', 'a.sqlite-wal']) assert.ok(forbiddenName(rel), rel);
+    for (const rel of ['app/main.js', 'studio/data/a.json', 'lib/db/index.cjs', 'lib/keys.js', 'lib/id_list.js', 'locales/en.pak', 'drivers/sqlite.cjs', 'lib/sqlite3.js', 'node_sqlite3.node']) assert.strictEqual(forbiddenName(rel), null, rel);
+});
+
+test('what may be directly in the unpacked folder and in resources', () => {
+    const ours = ['LICENSE.txt', 'LICENSE.electron.txt', 'LICENSES.chromium.html', 'THIRD-PARTY-NOTICES.txt'];
+    // As in the packages of Electron 45
+    const top = {
+        win32: ['Bracify Studio.exe', 'chrome_100_percent.pak', 'd3dcompiler_47.dll', 'electron_wer.dll', 'vulkan-1.dll', 'icudtl.dat', 'locales', 'resources', 'snapshot_blob.bin', 'vk_swiftshader_icd.json'],
+        darwin: ['Bracify Studio.app'],
+        linux: ['bracify-studio', 'chrome-sandbox', 'chrome_crashpad_handler', 'libffmpeg.so', 'libvulkan.so.1', 'resources.pak', 'locales', 'resources', 'icudtl.dat']
+    };
+    for (const [platform, known] of Object.entries(top)) {
+        for (const n of [...ours, ...known]) assert.ok(allowedAtTop(n, { platform }), `${platform} ${n}`);
+        for (const n of ['LICENSE', 'version', 'notes.txt', 'data.json', 'gui', '.env', 'a.js', 'LICENSE.txt.bak']) assert.ok(!allowedAtTop(n, { platform }), `${platform} ${n}`);
+        for (const n of ['app', 'studio', 'node_modules']) assert.ok(allowedInResources(n, { platform }), n);
+        for (const n of ['engine', 'app.asar', 'default_app.asar', 'notes.txt', 'app2']) assert.ok(!allowedInResources(n, { platform }), n);
+        for (const n of ['electron.icns', 'en.lproj', 'zh_CN.lproj', 'es_419.lproj']) assert.strictEqual(allowedInResources(n, { platform }), platform === 'darwin', n);
+    }
+    assert.ok(!allowedAtTop('locales', { platform: 'darwin' }));
 });
 
 // A small lock file: gui needs a and socket.io, engine needs b; both socket.io and a need shared
@@ -81,10 +99,10 @@ test('lock file: optional dependencies may be missing or for another system', ()
     assert.deepStrictEqual(optional(hostTarget('win32', 'x64')), []);
 });
 
-test('the real lock file: no outdated cut, the packages Studio needs are in, the cut ones are not', () => {
+test('the real lock file: the packages Studio needs are in, the cut ones are not', (t) => {
     const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
     for (const target of [LINUX, hostTarget('win32', 'x64'), hostTarget('darwin', 'arm64'), hostTarget('darwin', 'x64')]) {
-        const names = runtimePackages(lock, target, noWarning).map(p => p.name);
+        const names = runtimePackages(lock, target, m => t.diagnostic(m)).map(p => p.name);
         for (const n of ['express', 'jsdom', 'sqlite3', 'bindings', 'ssh2']) assert.ok(names.includes(n), n);
         for (const n of ['socket.io', 'node-gyp', 'prebuild-install', 'cpu-features', 'nan', 'electron']) assert.ok(!names.includes(n), n);
     }

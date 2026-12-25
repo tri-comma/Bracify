@@ -45,9 +45,13 @@ export const headVersion = () => JSON.parse(git('show', 'HEAD:gui/package.json')
 
 // The real, long path (Windows and macOS hand out aliases of the temp folder)
 export const makeTemp = (prefix) => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-export const removeTemp = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+// Never throws: a folder that stays behind must not hide the error that ended the work, or fail work that is done
+export function removeTemp(dir) {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.warn(`Warning: ${dir} could not be removed: ${e.message}`); }
+}
 
-// Windows has bsdtar here; a plain "tar" may be the one of Git Bash, which cannot write zip files
+// Windows has bsdtar here; a plain "tar" may be the one of Git Bash, which cannot write zip files.
+// It is started in the folder to work in: its -C cannot enter a folder with Japanese in its name.
 const winTar = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 
 // The committed files the package is made of. Nothing that is not committed can get in.
@@ -57,7 +61,7 @@ export function exportHead(dir) {
     fs.mkdirSync(out);
     git('-c', 'core.autocrlf=false', 'archive', '--format=tar', '-o', tarFile, 'HEAD',
         'gui', 'engine', 'studio', 'cli/package.json', 'package.json', 'package-lock.json', 'LICENSE');
-    run(process.platform === 'win32' ? winTar() : 'tar', ['-xf', tarFile, '-C', out]);
+    run(process.platform === 'win32' ? winTar() : 'tar', ['-xf', path.join('..', 'head.tar')], { cwd: out });
     fs.rmSync(tarFile);
     return out;
 }
@@ -70,8 +74,9 @@ export function makeZip(folder, zipFile) {
     else run('zip', ['-qry', zipFile, name], { cwd });
 }
 
+// zipFile: an absolute path
 export function unpackZip(zipFile, dir) {
-    if (process.platform === 'win32') run(winTar(), ['-xf', zipFile, '-C', dir]);
+    if (process.platform === 'win32') run(winTar(), ['-xf', zipFile], { cwd: dir });
     else if (process.platform === 'darwin') run('ditto', ['-x', '-k', zipFile, dir]);
     else run('unzip', ['-q', zipFile, '-d', dir]);
 }
