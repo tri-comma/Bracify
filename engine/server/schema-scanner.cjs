@@ -652,7 +652,7 @@ const validateWriteForms = (forms, data, opts = {}) => validateWriteFormsErrors(
 // -> array of strings. A field is typed only when every form declaring it agrees on the kind.
 
 const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // Integers beyond this lose precision as a JS number: refuse them instead of silently rounding
 const tooLarge = (n) => Number.isInteger(n) && Math.abs(n) > Number.MAX_SAFE_INTEGER;

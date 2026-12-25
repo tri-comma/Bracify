@@ -14,7 +14,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const EXPONENT = /^[+-]?\d+(?:\.\d+)?e[+-]?\d+$/i;
 const BROKEN = /^(?:#{3,}|#(?:N\/A|NAME\?|REF!|VALUE!|DIV\/0!|NUM!|NULL!|SPILL!|CALC!))$/;
 const CELL_MAX = 32767; // characters of a cell in Excel
-const NUMBER_MAX = 100; // characters: the check of a number takes a time that grows with the square of its length
+const NUMBER_MAX = 100; // characters: longer numbers are not accepted
 
 // Whether a name looks like that of a password. Full-width letters and half-width kana are the same as the usual ones. An unknown name
 // with "pass" counts as one: a value that is hidden for nothing does less harm than a password that is shown.
@@ -178,7 +178,7 @@ function convertCell(cell, column, stored, info, options) {
         // What Excel writes for a long number: the digits after the first ones are gone
         if (text === cell && EXPONENT.test(trimmed)) return problem('has lost digits in the spreadsheet (such as 4.90123E+12). Export the data again, and leave this column as it is');
         const digits = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(trimmed) ? trimmed.replace(/,/g, '') : trimmed;
-        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(digits)) return problem('must be a number');
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(digits)) return problem('must be a number');
         const n = Number(digits);
         if (!Number.isFinite(n) || (Number.isInteger(n) && !Number.isSafeInteger(n))) return problem('is a number that is too large');
         return { value: n === 0 ? 0 : n, rounded: digitsOf(digits) !== digitsOf(String(n)) };
