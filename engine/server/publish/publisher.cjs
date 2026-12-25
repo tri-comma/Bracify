@@ -5,6 +5,7 @@ const net = require('net');
 const path = require('path');
 const crypto = require('crypto');
 const UserError = require('../user-error.cjs');
+const { t, translateKnown } = require('../studio-i18n/index.cjs');
 const { dotUnit } = require('../public-path.cjs');
 const nodeVersion = require('../node-version.cjs');
 const scripts = require('./scripts.cjs');
@@ -29,28 +30,28 @@ const isHostName = (s) => s.length <= 253 && s.split('.').every(l => LABEL.test(
 
 const validateInput = (input = {}) => {
     const { host, port, user, domain, projectId } = input;
-    if (typeof host !== 'string' || !host || host.length > 253 || host.startsWith('-')) throw new UserError('Enter the address of the server (a host name or an IP address).');
-    if (!(net.isIP(host) || isHostName(host))) throw new UserError('The server address may only contain letters, digits, dots and hyphens (or be an IP address).');
+    if (typeof host !== 'string' || !host || host.length > 253 || host.startsWith('-')) throw new UserError(t('publish.input.host'));
+    if (!(net.isIP(host) || isHostName(host))) throw new UserError(t('publish.input.hostCharacters'));
 
     let p = 22;
     if (port !== undefined && port !== null && port !== '') {
         const ok = (typeof port === 'number' && Number.isInteger(port)) || (typeof port === 'string' && /^\s*\d{1,5}\s*$/.test(port));
         p = ok ? Number(port) : NaN;
-        if (!Number.isInteger(p) || p < 1 || p > 65535) throw new UserError('The port must be a number from 1 to 65535.');
+        if (!Number.isInteger(p) || p < 1 || p > 65535) throw new UserError(t('publish.input.port'));
     }
 
-    if (typeof user !== 'string' || !/^[a-z_][a-z0-9_.-]{0,31}$/.test(user)) throw new UserError('The user name may only contain lowercase letters, digits, "_", "." and "-", and must start with a letter or "_".');
+    if (typeof user !== 'string' || !/^[a-z_][a-z0-9_.-]{0,31}$/.test(user)) throw new UserError(t('publish.input.user'));
 
     let d = '';
     if (domain !== undefined && domain !== null && domain !== '') {
-        if (typeof domain !== 'string') throw new UserError('The domain is not valid.');
+        if (typeof domain !== 'string') throw new UserError(t('publish.input.domain'));
         d = domain.toLowerCase();
-        if (!isHostName(d) || d.split('.').some(l => l.includes('_'))) throw new UserError('The domain is not valid. Enter only a name such as example.com (no "https://", no path, no port).');
+        if (!isHostName(d) || d.split('.').some(l => l.includes('_'))) throw new UserError(t('publish.input.domainName'));
     }
 
     const out = { host, port: p, user, domain: d };
     if (projectId !== undefined) {
-        if (typeof projectId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(projectId)) throw new UserError('The project id is not valid.');
+        if (typeof projectId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(projectId)) throw new UserError(t('publish.input.projectId'));
         out.projectId = projectId;
     }
     return out;
@@ -144,9 +145,12 @@ const snapshotDb = (dbFile, outFile) => new Promise((resolve, reject) => {
 // ---------------------------------------------------------------------------------------------
 const firstLines = (text, n = 6) => String(text || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, n).map(l => l.slice(0, 220));
 
+// The lines that scripts.cjs wrote on the server, in the display language of Studio
+const scriptLines = (text) => firstLines(text).map(l => translateKnown('remote.', l));
+
 async function publish({ target, auth = {}, projectPath, projectId, log = () => { }, transport, keyStore, enginePath, signal } = {}) {
-    if (projectId === undefined) throw new UserError('The project id is not valid.');
-    const t = { ...validateInput({ ...target, projectId }), fingerprint: (target && target.fingerprint) || '', appPort: (target && target.appPort) || '' };
+    if (projectId === undefined) throw new UserError(t('publish.input.projectId'));
+    const to = { ...validateInput({ ...target, projectId }), fingerprint: (target && target.fingerprint) || '', appPort: (target && target.appPort) || '' };
     transport = transport || require('./ssh.cjs');
     keyStore = keyStore || require('./studio-key.cjs');
     enginePath = enginePath || path.resolve(__dirname, '../..');
@@ -166,22 +170,22 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
     }
     try {
         const studio = keyStore.ensureKey();
-        const expected = t.fingerprint;
+        const expected = to.fingerprint;
 
         // ---- connect: Studio's key first when the server is known, then what the user typed
-        say(`Connecting to ${t.host}:${t.port} as ${t.user}`);
+        say(t('publish.log.connecting', { host: to.host, port: to.port, user: to.user }));
         const attempts = [];
         if (expected) attempts.push({ studioKey: true, opts: { privateKey: studio.privateKey } });
         if (auth.privateKey) attempts.push({ opts: { privateKey: auth.privateKey, ...(auth.passphrase ? { passphrase: auth.passphrase } : {}) } });
         if (auth.password) attempts.push({ opts: { password: auth.password } });
-        if (!attempts.length) throw new UserError('Enter the password (or paste a private key) for this server. It is only needed this time.');
+        if (!attempts.length) throw new UserError(t('publish.input.passwordNow'));
 
         let viaStudioKey = false;
         let lastError = null;
         for (const a of attempts) {
             try {
                 conn = await transport.connect({
-                    host: t.host, port: t.port, username: t.user, ...a.opts,
+                    host: to.host, port: to.port, username: to.user, ...a.opts,
                     ...(expected ? { knownFingerprint: expected } : {})
                 });
                 viaStudioKey = !!a.studioKey;
@@ -193,61 +197,62 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         }
         if (!conn) {
             if (lastError && lastError.userSafe && lastError.message && !secrets.some(s => lastError.message.includes(s))) throw lastError;
-            throw new UserError('The server did not accept the login. Check the user name and the password or key.');
+            throw new UserError(t('publish.error.login'));
         }
         if (expected && conn.fingerprint !== expected) {
-            throw new UserError(`The server's key (${conn.fingerprint}) is different from the one recorded on the first publish. If the server was rebuilt, choose "Forget server" and publish again with the password. Otherwise do not continue: this may not be your server.`);
+            throw new UserError(t('publish.error.keyChanged', { fingerprint: conn.fingerprint }));
         }
         trusted = true; // the server proved it is the one recorded (or this is the first publish)
-        say(viaStudioKey ? 'Logged in with the Studio key' : 'Logged in');
+        say(t(viaStudioKey ? 'publish.log.studioKey' : 'publish.log.loggedIn'));
 
-        const sh = async (script, label, { timeout = 5 * MIN, allowFail = false } = {}) => {
+        // step: the key in publish.step.* of what to say when it fails ('': the caller looks at the result)
+        const sh = async (script, step, { timeout = 5 * MIN, allowFail = false } = {}) => {
             const r = await conn.exec('sh -c ' + scripts.q(script), { timeout });
             if (r.code !== 0 && !allowFail) {
-                const lines = firstLines(r.stderr || r.stdout);
-                say(`${label} failed.`);
+                const lines = scriptLines(r.stderr || r.stdout), failed = t(`publish.step.${step}`);
+                say(t('publish.stepFailed', { step: failed }));
                 for (const l of lines) say(`  ${l}`);
-                throw new UserError(`${label} failed${lines[0] ? ': ' + lines[0] : '.'}`);
+                throw new UserError(lines[0] ? t('publish.stepWhy', { step: failed, detail: lines[0] }) : t('publish.stepFailed', { step: failed }));
             }
             return r;
         };
 
         // ---- diagnosis: refuse before anything is changed
-        say('Checking the server');
-        const diag = await sh(scripts.diagnose(), 'Checking the server', { timeout: MIN });
+        say(t('publish.log.checking'));
+        const diag = await sh(scripts.diagnose(), 'check', { timeout: MIN });
         const d = scripts.parseDiagnose(diag.stdout);
-        if (d.OS !== 'Linux') throw new UserError(`This server runs ${d.OS || 'an unknown system'}. Only Linux servers are supported.`);
-        if (d.ARCH !== 'x86_64' && d.ARCH !== 'aarch64') throw new UserError(`This server has a ${d.ARCH || 'unknown'} CPU. Only x86_64 and arm64 (aarch64) are supported.`);
-        if (/musl/i.test(d.LIBC || '')) throw new UserError('This server uses musl (for example Alpine Linux), which is not supported. Use a glibc based Linux such as Ubuntu or Debian.');
-        if (d.HOME_WRITABLE !== '1') throw new UserError('The home folder of this user is not writable.');
-        if (!d.CURL && !d.WGET) throw new UserError('Neither curl nor wget is installed on the server. Install one of them and publish again.');
-        if (!d.TAR) throw new UserError('tar is not installed on the server. Install it and publish again.');
-        if (t.domain) {
-            if (d.UID !== '0') throw new UserError('A domain (HTTPS) needs the root user, because ports 80 and 443 are used. Log in as root, or leave the domain empty.');
+        if (d.OS !== 'Linux') throw new UserError(d.OS ? t('publish.error.system', { system: d.OS }) : t('publish.error.systemUnknown'));
+        if (d.ARCH !== 'x86_64' && d.ARCH !== 'aarch64') throw new UserError(d.ARCH ? t('publish.error.cpu', { arch: d.ARCH }) : t('publish.error.cpuUnknown'));
+        if (/musl/i.test(d.LIBC || '')) throw new UserError(t('publish.error.musl'));
+        if (d.HOME_WRITABLE !== '1') throw new UserError(t('publish.error.home'));
+        if (!d.CURL && !d.WGET) throw new UserError(t('publish.error.curl'));
+        if (!d.TAR) throw new UserError(t('publish.error.tar'));
+        if (to.domain) {
+            if (d.UID !== '0') throw new UserError(t('publish.error.root'));
             const busy = [d.PORT80 === 'used' && '80', d.PORT443 === 'used' && '443'].filter(Boolean);
-            if (busy.length) throw new UserError(`Port ${busy.join(' and ')} on the server is used by another program, so HTTPS cannot be set up.`);
+            if (busy.length) throw new UserError(busy.length > 1 ? t('publish.error.portsBusy') : t('publish.error.portBusy', { port: busy[0] }));
         }
-        say(`The server is fine: Linux ${d.ARCH}`);
-        if (!d.CRONTAB) say('crontab is not available on this server, so the site will not start again by itself after a reboot of the server.');
+        say(t('publish.log.fine', { arch: d.ARCH }));
+        if (!d.CRONTAB) say(t('publish.log.noCrontab'));
 
         // ---- private folders (the data, sessions and logs of the site are the owner's only)
-        await sh(scripts.setupDirs(projectId), 'Preparing the folders', { timeout: MIN });
+        await sh(scripts.setupDirs(projectId), 'folders', { timeout: MIN });
 
         // ---- Studio's key, so the next publish needs no password
         if (!viaStudioKey) {
-            say("Adding Studio's key to the server for the next publish");
-            await sh(scripts.installAuthorizedKey(studio.publicKey), 'Adding the key', { timeout: MIN });
+            say(t('publish.log.addingKey'));
+            await sh(scripts.installAuthorizedKey(studio.publicKey), 'key', { timeout: MIN });
         }
 
         // ---- Node.js
         let nodePath;
         if (!nodeVersion.isSupported(d.NODE) || d.NPM === '0') {
-            say('Installing Node.js on the server (this can take a minute)');
-            await sh(scripts.installNode(d.ARCH), 'Installing Node.js', { timeout: 10 * MIN });
+            say(t('publish.log.installingNode'));
+            await sh(scripts.installNode(d.ARCH), 'node', { timeout: 10 * MIN });
             nodePath = '$HOME/.bracify/node/bin/node';
         } else {
             nodePath = d.NODE_BIN || 'node';
-            say(`Node.js ${d.NODE} is already on the server`);
+            say(t('publish.log.nodeThere', { version: d.NODE }));
         }
 
         // ---- engine
@@ -255,18 +260,18 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         const E = `$HOME/.bracify/engine/${engine.hash}`;
         const ready = await conn.exec(`test -f "${E}/.ready" && echo yes || echo no`);
         if (!/yes/.test(ready.stdout)) {
-            say(`Uploading the engine (${engine.files.length} files)`);
-            await sh(`rm -rf "${E}.new" "${E}"\nmkdir -p "${E}.new"`, 'Preparing the engine folder', { timeout: MIN });
+            say(t('publish.log.uploadingEngine', { n: engine.files.length }));
+            await sh(`rm -rf "${E}.new" "${E}"\nmkdir -p "${E}.new"`, 'engineFolder', { timeout: MIN });
             for (const f of engine.files) {
                 const remote = `.bracify/engine/${engine.hash}.new/${f.rel}`;
                 await conn.mkdirp(remote.slice(0, remote.lastIndexOf('/')));
                 await conn.put(f.abs, remote);
             }
-            await sh(`mv "${E}.new" "${E}"`, 'Placing the engine', { timeout: MIN });
-            say('Installing the engine modules (this can take a few minutes)');
-            await sh(scripts.installEngine(engine.hash), 'Installing the engine modules', { timeout: 15 * MIN });
+            await sh(`mv "${E}.new" "${E}"`, 'enginePlace', { timeout: MIN });
+            say(t('publish.log.installingEngine'));
+            await sh(scripts.installEngine(engine.hash), 'engine', { timeout: 15 * MIN });
         } else {
-            say('The engine is already on the server');
+            say(t('publish.log.engineThere'));
         }
 
         // ---- app port
@@ -277,7 +282,7 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
             if (c.code !== 0 || /used/.test(c.stdout)) return 'used';
             return /own/.test(c.stdout) ? 'own' : 'free';
         };
-        let appPort = Number(t.appPort);
+        let appPort = Number(to.appPort);
         let fromServer = false;
         if (!validPort(appPort)) {
             // Nothing stored in Studio (lost record, new PC, other server entry): the site may already run here
@@ -289,10 +294,10 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         if (validPort(appPort)) {
             // A known port is reused only when it is free or held by this site's own running node
             if (await portState(appPort) === 'used') {
-                say(`Port ${appPort} is used by another program on the server; looking for a free one`);
+                say(t('publish.log.portUsed', { port: appPort }));
                 appPort = 0;
             } else if (fromServer) {
-                say(`The site already runs on port ${appPort} of the server; it keeps it`);
+                say(t('publish.log.portOwn', { port: appPort }));
             }
         } else {
             appPort = 0;
@@ -304,18 +309,18 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
                 const r = await conn.exec(`${scripts.dq(nodePath)} -e ${scripts.q(code)}`, { timeout: MIN });
                 if (r.code === 0 && /free/.test(r.stdout)) appPort = p;
             }
-            if (!appPort) throw new UserError(`No free port was found on the server from ${FIRST_APP_PORT} to ${LAST_APP_PORT}.`);
-            say(`The site will use port ${appPort}`);
+            if (!appPort) throw new UserError(t('publish.error.noPort', { first: FIRST_APP_PORT, last: LAST_APP_PORT }));
+            say(t('publish.log.portNew', { port: appPort }));
         } else {
-            say(`The site keeps using port ${appPort}`);
+            say(t('publish.log.portKept', { port: appPort }));
         }
 
         // ---- project files, into app.new
         const S = `$HOME/.bracify/sites/${projectId}`;
         const SR = `.bracify/sites/${projectId}`;
         const files = projectFiles(projectPath);
-        say(`Uploading the project (${files.length} files)`);
-        await sh(`rm -rf "${S}/app.new"\nmkdir -p "${S}/app.new"`, 'Preparing the project folder', { timeout: MIN });
+        say(t('publish.log.uploadingProject', { n: files.length }));
+        await sh(`rm -rf "${S}/app.new"\nmkdir -p "${S}/app.new"`, 'projectFolder', { timeout: MIN });
         for (const rel of files) {
             const remote = `${SR}/app.new/${rel}`;
             await conn.mkdirp(remote.slice(0, remote.lastIndexOf('/')));
@@ -327,80 +332,80 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         const hasData = await conn.exec(`test -f "${S}/data/data.db" && echo yes || echo no`);
         const localDb = path.join(projectPath, '_sys', 'data.db');
         if (!/yes/.test(hasData.stdout) && fs.existsSync(localDb)) {
-            say('Uploading a copy of the local data (first publish only)');
+            say(t('publish.log.uploadingData'));
             // Uploaded files (#107) travel with the data, before it is placed: regular files of _sys/uploads only (ids and
             // their .json; never a temp file of a send in progress or anything inside a folder)
             const uploadsDir = path.join(projectPath, '_sys', 'uploads');
             let uploaded = [];
             try { uploaded = fs.readdirSync(uploadsDir, { withFileTypes: true }).filter(f => f.isFile() && !f.name.startsWith('.tmp-')).map(f => f.name); } catch { /* no uploads */ }
             if (uploaded.length) {
-                say(`Uploading the uploaded files (${uploaded.length} files, first publish only)`);
+                say(t('publish.log.uploadingUploads', { n: uploaded.length }));
                 await conn.mkdirp(`${SR}/data/uploads`);
                 for (const name of uploaded) await conn.put(path.join(uploadsDir, name), `${SR}/data/uploads/${name}`);
             }
             const snap = path.join(tmpDir, 'data.db');
             await snapshotDb(localDb, snap);
             await conn.put(snap, `${SR}/data/data.db.new`);
-            await sh(scripts.placeData(projectId), 'Placing the data', { timeout: MIN });
+            await sh(scripts.placeData(projectId), 'data', { timeout: MIN });
             try { fs.rmSync(snap, { force: true }); } catch { /* removed with the temp dir */ }
         } else if (/yes/.test(hasData.stdout)) {
-            say('The data on the server is kept as it is');
+            say(t('publish.log.dataKept'));
         }
 
         // ---- swap, run, restart
-        say('Switching to the new version');
-        await sh(scripts.swapApp(projectId), 'Switching to the new version', { timeout: MIN });
-        await conn.writeFile(`${SR}/run.sh.new`, scripts.runScript(projectId, appPort, { nodePath, engineDir: E, domain: t.domain }), 0o600);
-        say('Starting the site');
-        await sh(scripts.startOrRestart(projectId), 'Starting the site', { timeout: 2 * MIN });
+        say(t('publish.log.switching'));
+        await sh(scripts.swapApp(projectId), 'switch', { timeout: MIN });
+        await conn.writeFile(`${SR}/run.sh.new`, scripts.runScript(projectId, appPort, { nodePath, engineDir: E, domain: to.domain }), 0o600);
+        say(t('publish.log.starting'));
+        await sh(scripts.startOrRestart(projectId), 'start', { timeout: 2 * MIN });
 
         // ---- HTTPS (Caddy) or plain HTTP
         // The site's own @reboot line goes in first, so a rejected domain below cannot skip it
-        const cronStep = async (lines, legacy, what = 'the site') => {
-            say(`Making ${what} start again after a reboot of the server`);
-            const cron = await sh(scripts.crontabEnsure(lines, legacy), 'Setting up the start after a reboot', { timeout: MIN, allowFail: true });
+        const cronStep = async (lines, legacy, what = 'Site') => {
+            say(t(`publish.log.reboot${what}`));
+            const cron = await sh(scripts.crontabEnsure(lines, legacy), '', { timeout: MIN, allowFail: true });
             if (cron.code !== 0) {
-                say(`Warning: ${firstLines(cron.stderr)[0] || 'the crontab could not be changed'}. ${what[0].toUpperCase() + what.slice(1)} will not start again by itself after a reboot of the server.`);
+                say(t(`publish.log.warning${what}`, { reason: scriptLines(cron.stderr)[0] || t('publish.log.crontabUnchanged') }));
             }
         };
         if (d.CRONTAB) await cronStep([`@reboot sh "$HOME/.bracify/sites/${projectId}/run.sh" >/dev/null 2>&1 # bracify:site:${projectId}`], [projectId]);
-        if (t.domain) {
-            say('Setting up HTTPS with Caddy');
-            await sh(scripts.caddyInstall(d.ARCH), 'Installing Caddy', { timeout: 10 * MIN });
+        if (to.domain) {
+            say(t('publish.log.https'));
+            await sh(scripts.caddyInstall(d.ARCH), 'caddy', { timeout: 10 * MIN });
             await conn.mkdirp('.bracify/caddy/sites');
             await conn.writeFile('.bracify/caddy/Caddyfile', scripts.CADDYFILE, 0o600);
-            await conn.writeFile(`.bracify/caddy/sites/${projectId}.caddy.new`, scripts.caddySite(projectId, t.domain, appPort), 0o600);
-            const applied = await sh(scripts.caddyApply(projectId), 'Checking the Caddy settings', { timeout: MIN, allowFail: true });
+            await conn.writeFile(`.bracify/caddy/sites/${projectId}.caddy.new`, scripts.caddySite(projectId, to.domain, appPort), 0o600);
+            const applied = await sh(scripts.caddyApply(projectId), '', { timeout: MIN, allowFail: true });
             if (applied.code !== 0) {
-                const lines = firstLines(applied.stderr || applied.stdout);
-                say('Caddy did not accept the settings for this domain:');
+                const lines = scriptLines(applied.stderr || applied.stdout);
+                say(t('publish.log.caddyRefused'));
                 for (const l of lines) say(`  ${l}`);
-                throw new UserError(`Caddy did not accept the domain ${t.domain}. Is the same domain already used by another project on this server? The site itself was published; HTTPS was not changed.`);
+                throw new UserError(t('publish.error.domain', { domain: to.domain }));
             }
-            await conn.writeFile(`${SR}/domain`, t.domain + '\n', 0o600);
-            await sh(scripts.caddyReload(), 'Starting Caddy', { timeout: 3 * MIN });
-            if (d.CRONTAB) await cronStep(['@reboot sh "$HOME/.bracify/caddy/run.sh" >/dev/null 2>&1 # bracify:svc:caddy'], ['caddy'], 'HTTPS (Caddy)');
+            await conn.writeFile(`${SR}/domain`, to.domain + '\n', 0o600);
+            await sh(scripts.caddyReload(), 'caddyStart', { timeout: 3 * MIN });
+            if (d.CRONTAB) await cronStep(['@reboot sh "$HOME/.bracify/caddy/run.sh" >/dev/null 2>&1 # bracify:svc:caddy'], ['caddy'], 'Https');
         } else {
             // A site that had a domain before is no longer served by Caddy
             const had = await conn.exec(`test -f "${S}/domain" && echo yes || echo no`);
             if (/yes/.test(had.stdout)) {
-                say('Removing the HTTPS settings of this site');
-                const removed = await sh(scripts.caddyRemoveSite(projectId), 'Removing the HTTPS settings', { timeout: 3 * MIN, allowFail: true });
-                if (removed.code !== 0) say(`Warning: ${firstLines(removed.stderr)[0] || 'Caddy could not be reloaded'}`);
-                say(`The site is now served over plain HTTP on port ${appPort}, without the domain`);
+                say(t('publish.log.removingHttps'));
+                const removed = await sh(scripts.caddyRemoveSite(projectId), '', { timeout: 3 * MIN, allowFail: true });
+                if (removed.code !== 0) say(t('publish.log.warning', { reason: scriptLines(removed.stderr)[0] || t('publish.log.caddyNotReloaded') }));
+                say(t('publish.log.plainHttp', { port: appPort }));
             }
         }
         // ---- verify on the server itself
-        say('Checking that the site answers');
+        say(t('publish.log.verifying'));
         const v = await conn.exec('sh -c ' + scripts.q(scripts.verify(appPort, projectId)), { timeout: 2 * MIN });
         if (v.code !== 0) {
-            say('The site did not answer. The end of its log:');
+            say(t('publish.log.noAnswer'));
             const tail = await conn.exec(`tail -n 12 "${S}/site.log" 2>&1`, { timeout: MIN });
             for (const l of firstLines(tail.stdout, 12)) say(`  ${l}`);
-            throw new UserError(`The site was uploaded but did not answer on port ${appPort} of the server. See the log above.`);
+            throw new UserError(t('publish.error.noAnswer', { port: appPort }));
         }
 
-        await sh(scripts.pruneEngines(engine.hash), 'Removing old engine versions', { timeout: MIN, allowFail: true });
+        await sh(scripts.pruneEngines(engine.hash), '', { timeout: MIN, allowFail: true });
 
         // ---- refused sends the server recorded (#124): read only, and never a reason to fail the publish
         let protectionSummary = null;
@@ -410,24 +415,24 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         } catch { /* the counters are a courtesy */ }
         const refusedTotal = protectionSummary ? sumCounts(protectionSummary.total) : 0;
         if (protectionSummary && refusedTotal > 0) {
-            say(`Refused sends on the server: ${refusedTotal} in total, ${sumCounts(protectionSummary.today)} today`);
+            say(t('publish.log.refused', { total: refusedTotal, today: sumCounts(protectionSummary.today) }));
         } else {
-            say('No refused sends recorded on the server');
+            say(t('publish.log.refusedNone'));
         }
         const nearCapList = protectionSummary ? Object.entries(protectionSummary.nearCap).map(([n, v]) => `${n} (${v.count} / ${v.cap})`) : [];
-        if (nearCapList.length) say(`Close to the record limit on the server: ${nearCapList.join(', ')}`);
+        if (nearCapList.length) say(t('publish.log.nearCap', { list: nearCapList.join(t('list.separator')) }));
 
-        const hostPart = t.host.includes(':') ? `[${t.host}]` : t.host;
-        const url = t.domain ? `https://${t.domain}/` : `http://${hostPart}:${appPort}/`;
-        if (t.domain) say('HTTPS works once the DNS of the domain points to this server; the certificate is obtained automatically.');
-        else say(`If the page does not open from your computer, allow port ${appPort} in the firewall of the server.`);
-        say(`Published: ${url}`);
+        const hostPart = to.host.includes(':') ? `[${to.host}]` : to.host;
+        const url = to.domain ? `https://${to.domain}/` : `http://${hostPart}:${appPort}/`;
+        if (to.domain) say(t('publish.log.dns'));
+        else say(t('publish.log.firewall', { port: appPort }));
+        say(t('publish.log.published', { url }));
         return { fingerprint: conn.fingerprint, appPort, url, keyInstalled: true, protection: protectionSummary || undefined };
     } catch (e) {
         // The caller may record the fingerprint of a server it has logged in to even when a later step failed
         if (trusted && conn && conn.fingerprint && e && typeof e === 'object') { try { e.fingerprint = conn.fingerprint; } catch { /* ignore */ } }
         if (e && e.userSafe) throw e;
-        const wrapped = new UserError(`Publishing stopped: ${redact0(e && e.message, secrets)}`);
+        const wrapped = new UserError(t('publish.error.stopped', { reason: redact0(e && e.message, secrets) }));
         if (trusted && conn && conn.fingerprint) wrapped.fingerprint = conn.fingerprint;
         throw wrapped;
     } finally {
@@ -485,6 +490,6 @@ function parseRemoteProtection(text) {
 }
 const sumCounts = (o) => Object.entries(o || {}).reduce((a, [k, v]) => a + (k !== 'date' && typeof v === 'number' ? v : 0), 0);
 
-const redact0 = (msg, secrets) => secrets.reduce((acc, x) => acc.split(x).join('***'), String(msg || 'unknown error').split('\n')[0].slice(0, 300));
+const redact0 = (msg, secrets) => secrets.reduce((acc, x) => acc.split(x).join('***'), String(msg || t('publish.error.unknown')).split('\n')[0].slice(0, 300));
 
 module.exports = { publish, validateInput, projectFiles, engineFiles, parseRemoteProtection };

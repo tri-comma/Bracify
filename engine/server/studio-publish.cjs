@@ -2,6 +2,7 @@ const path = require('path');
 const crypto = require('crypto');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
+const { t } = require('./studio-i18n/index.cjs');
 
 // Studio side of publishing a project to the user's own server over SSH (Issue #105, part 2).
 // Registered by studio-data.cjs, so it exists only on the system server (manageProjects).
@@ -85,9 +86,9 @@ class StudioPublish {
     // Before the files are collected (#122): a site without a time zone would run in that of its server
     prepareTimeZone(projectPath, log) {
         const saved = settings.ensureTimeZone(projectPath);
-        if (saved) log(`Time zone: ${saved} (from this computer). You can change it in Settings.`);
+        if (saved) log(t('publish.log.timeZone', { zone: saved }));
         const invalid = settings.invalidTimeZone(projectPath);
-        if (invalid) log(`The time zone "${invalid}" in Settings is not valid. The site will use the time zone of the server. Choose one in Settings.`);
+        if (invalid) log(t('publish.log.timeZoneInvalid', { zone: invalid }));
     }
 
     // sameServer: the stored fingerprint / port belong to this host, port and user
@@ -115,7 +116,7 @@ class StudioPublish {
             const deadline = new Promise((_, reject) => {
                 timer = setTimeout(() => {
                     controller.abort();
-                    const e = new UserError('Publishing took longer than 45 minutes and was stopped. Check the server and try again.');
+                    const e = new UserError(t('publish.error.deadline'));
                     reject(e);
                 }, this.deadlineMs);
             });
@@ -136,7 +137,7 @@ class StudioPublish {
                 job.status = 'done';
             } catch (e) {
                 this.logger(`[Studio] publish error: ${e && e.message}`);
-                log(e && e.userSafe ? e.message : 'Publishing stopped because of an unexpected error. See the Studio log.');
+                log(e && e.userSafe ? e.message : t('publish.error.unexpected'));
                 // A server that was logged in to keeps its key recorded, so the next publish needs no password
                 try {
                     if (e && e.userSafe && e.fingerprint) await this.saveTarget(projectId, { ...targetFields, ...resets, publish_fingerprint: String(e.fingerprint) });
@@ -152,7 +153,7 @@ class StudioPublish {
         const key = `${target.host}:${target.port}`;
         const waiting = this.queues.get(key) || 0;
         this.queues.set(key, waiting + 1);
-        if (waiting > 0) job.log.push('Waiting for another publish to the same server to finish');
+        if (waiting > 0) job.log.push(t('publish.log.waiting'));
         const prev = this.tails.get(key) || Promise.resolve();
         const mine = prev.then(run, run).finally(() => {
             const n = (this.queues.get(key) || 1) - 1;
@@ -165,8 +166,8 @@ class StudioPublish {
     register(app) {
         const redirectError = (req, res, id, e) => {
             this.logger(`[Studio] publish error: ${e.message}`);
-            const message = e.userSafe ? e.message : 'Internal Server Error';
-            this.server.redirectBack(req, res, message, () => res.redirect(303, pageUrl(id || '', '&error=' + encodeURIComponent(message.slice(0, 300)))));
+            const message = e.userSafe ? e.message : t('error.internal');
+            this.server.redirectBack(req, res, message, () => res.redirect(303, pageUrl(id || '', `&${this.server.studioError(message)}`)));
         };
 
         app.post('/_sys/studio/publish', async (req, res) => {
@@ -194,7 +195,7 @@ class StudioPublish {
                 if (auth.privateKey.trim()) auth.privateKey = auth.privateKey.replace(/\r\n?/g, '\n').trim() + '\n';
                 else auth.privateKey = '';
                 if (!target.fingerprint && !auth.password && !auth.privateKey) {
-                    throw new UserError('Enter the password (or paste a private key) for this server. It is only needed for the first publish.');
+                    throw new UserError(t('publish.input.password'));
                 }
 
                 const job = this.start(id, projectPath, target, auth, sameServer);

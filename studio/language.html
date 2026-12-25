@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Language / 言語 | Bracify Studio</title>
+    <link data-t-source="studio" href="_sys/studio/studio.json">
+    <link rel="stylesheet" href="common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <h1>Language / 言語</h1>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+        <p data-t-if="_sys.query.notice=changed" class="message-ok">{t.language.changed}</p>
+
+        <div class="card">
+            <p class="hint">{t.language.about}</p>
+            <form method="POST" action="/_sys/studio/language" class="actions">
+                <div data-t-list="studio.languages">
+                    <button data-t-if="studio.languages.isSelected" type="submit" name="language" value="{studio.languages.value}" aria-pressed="true" class="btn-primary">{studio.languages.label}</button>
+                    <button data-t-if="!studio.languages.isSelected" type="submit" name="language" value="{studio.languages.value}" aria-pressed="false" class="btn-secondary">{studio.languages.label}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+</body>
+
+</html>

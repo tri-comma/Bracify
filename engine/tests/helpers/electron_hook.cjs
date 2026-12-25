@@ -18,6 +18,8 @@ dialog.showMessageBox = async (...args) => {
 };
 shell.openExternal = async (url) => call({ external: url });
 shell.showItemInFolder = (p) => call({ shown: p });
+// The language of the computer, which differs between the machines that run the tests
+app.getPreferredSystemLanguages = () => [process.env.BRACIFY_TEST_LANG || 'en-US'];
 
 const run = require(process.env.BRACIFY_TEST_RUN);
 if (run.before) run.before({ app, state, say });

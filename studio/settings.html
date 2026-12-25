@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Settings | Bracify Studio</title>
+    <title>{t.common.settings} | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="settings" href="_sys/studio/settings.json?project={?project}">
     <link rel="stylesheet" href="/common.css">
@@ -15,214 +15,200 @@
 
     <div data-t-content="main-content">
         <a href="/project.html?id={?project}"
-            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">&larr; Back to
-            Project</a>
+            style="color: var(--accent); font-size: 0.9rem; margin-bottom: 2rem; display: inline-block;">{t.common.backToProject}</a>
 
-        <span class="section-label">Settings</span>
+        <span class="section-label">{t.common.settings}</span>
         <h1>{project.name}</h1>
-        <p style="color: var(--text-muted);">Settings saved in this project's <code>_sys/settings.json</code>.</p>
+        <p style="color: var(--text-muted);">{t.settings.about}</p>
 
         <p data-t-if="_sys.query.error" style="color: #ef4444;">{?error}</p>
-        <p data-t-if="_sys.query.saved !_sys.query.error" style="color: #22c55e;">Saved.</p>
+        <p data-t-if="_sys.query.saved !_sys.query.error" style="color: #22c55e;">{t.common.saved}</p>
 
         <div class="card">
             <form data-t-scope="settings" method="POST" action="/_sys/studio/settings?project={?project}"
                 data-t-redirect="/settings.html?project={?project}&saved=1">
                 <div class="form-group">
-                    <label>Time zone <span style="color: var(--text-muted); font-weight: normal;">(timeZone)</span></label>
+                    <label>{t.settings.timeZone} <span style="color: var(--text-muted); font-weight: normal;">(timeZone)</span></label>
                     <select name="timeZone">
-                        <option value="">Not set (this computer: {settings.defaults.timeZone})</option>
+                        <option value="">{t.settings.timeZoneNone}</option>
                         <option data-t-list="settings.timeZones" value="{settings.timeZones.value}">{settings.timeZones.label}</option>
                     </select>
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Dates and times on the site, and "today", use this time zone. Currently in effect: {settings.effective.timeZone}.
+                        {t.settings.timeZoneHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Max _limit <span style="color: var(--text-muted); font-weight: normal;">(maxLimit)</span></label>
+                    <label>{t.settings.maxLimit} <span style="color: var(--text-muted); font-weight: normal;">(maxLimit)</span></label>
                     <input type="number" name="maxLimit" min="0" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Largest number of records one data source returns. Currently in effect:
-                        {settings.effective.maxLimit}. Default: {settings.defaults.maxLimit}.
-                        0 means no cap. Leave empty to use the default.
+                        {t.settings.maxLimitHelp}
                     </p>
                     <p data-t-if="settings.env.maxLimit" style="font-size: 0.85rem; color: #f59e0b;">
-                        The environment variable {settings.env.maxLimit} is set, so it is used and the saved value is not.
+                        {t.settings.envMaxLimit}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Public sends per minute <span style="color: var(--text-muted); font-weight: normal;">(publicPerMinute)</span></label>
+                    <label>{t.settings.publicPerMinute} <span style="color: var(--text-muted); font-weight: normal;">(publicPerMinute)</span></label>
                     <input type="number" name="publicPerMinute" min="1" max="100000" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        How many times one visitor may send a public form per minute. Currently in effect: {settings.effective.publicPerMinute}. Default: {settings.defaults.publicPerMinute}.
-                        Leave empty to use the default.
+                        {t.settings.publicPerMinuteHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Public sends per day <span style="color: var(--text-muted); font-weight: normal;">(publicPerDay)</span></label>
+                    <label>{t.settings.publicPerDay} <span style="color: var(--text-muted); font-weight: normal;">(publicPerDay)</span></label>
                     <input type="number" name="publicPerDay" min="1" max="100000" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        How many times one visitor may send a public form per day. Currently in effect: {settings.effective.publicPerDay}. Default: {settings.defaults.publicPerDay}.
-                        Leave empty to use the default.
+                        {t.settings.publicPerDayHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Public record cap <span style="color: var(--text-muted); font-weight: normal;">(publicMaxRecords)</span></label>
+                    <label>{t.settings.publicMaxRecords} <span style="color: var(--text-muted); font-weight: normal;">(publicMaxRecords)</span></label>
                     <input type="number" name="publicMaxRecords" min="1" max="10000000" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Most records one list may hold before public forms stop adding more. Currently in effect: {settings.effective.publicMaxRecords}. Default: {settings.defaults.publicMaxRecords}.
-                        Leave empty to use the default.
+                        {t.settings.publicMaxRecordsHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Max upload size (MB) <span style="color: var(--text-muted); font-weight: normal;">(uploadMaxMB)</span></label>
+                    <label>{t.settings.uploadMaxMB} <span style="color: var(--text-muted); font-weight: normal;">(uploadMaxMB)</span></label>
                     <input type="number" name="uploadMaxMB" min="1" max="100" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Largest size of one uploaded file. Currently in effect: {settings.effective.uploadMaxMB}. Default: {settings.defaults.uploadMaxMB}.
-                        Leave empty to use the default.
+                        {t.settings.uploadMaxMBHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Feed cache (minutes) <span style="color: var(--text-muted); font-weight: normal;">(feedCacheMinutes)</span></label>
+                    <label>{t.settings.feedCacheMinutes} <span style="color: var(--text-muted); font-weight: normal;">(feedCacheMinutes)</span></label>
                     <input type="number" name="feedCacheMinutes" min="1" max="1440" step="1">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        How long an external RSS / Atom feed in <code>data-t-source</code> is used before it is fetched again (1 to 1440).
-                        Currently in effect: {settings.effective.feedCacheMinutes}. Default: {settings.defaults.feedCacheMinutes}.
-                        Leave empty to use the default.
+                        {t.settings.feedCacheMinutesHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Admin password</label>
+                    <label>{t.settings.adminPassword}</label>
                     <p style="font-size: 0.85rem;">
-                        Status:
-                        <strong data-t-if="settings.adminPasswordSet">Set</strong>
-                        <strong data-t-if="!settings.adminPasswordSet">Not set</strong>
+                        {t.settings.status}
+                        <strong data-t-if="settings.adminPasswordSet">{t.settings.set}</strong>
+                        <strong data-t-if="!settings.adminPasswordSet">{t.settings.notSet}</strong>
                     </p>
                     <input type="password" name="adminPassword" autocomplete="new-password" minlength="8">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Needed to save data and to open protected pages on the published site. It is stored only as a
-                        hash. At least 8 characters. Leave empty to keep the current one. Changing or removing it logs
-                        every administrator out.
+                        {t.settings.adminPasswordHelp}
                     </p>
                     <p data-t-if="settings.env.adminPassword" style="font-size: 0.85rem; color: #f59e0b;">
-                        The environment variable {settings.env.adminPassword} is set, so it is used and the saved password is not.
+                        {t.settings.envAdminPassword}
                     </p>
                     <label style="font-weight: normal;">
-                        <input type="checkbox" name="removeAdminPassword" style="width: auto; margin: 0 0.5rem 0 0; vertical-align: middle;"> Remove the admin password
+                        <input type="checkbox" name="removeAdminPassword" style="width: auto; margin: 0 0.5rem 0 0; vertical-align: middle;"> {t.settings.removeAdminPassword}
                     </label>
                 </div>
 
                 <div style="margin-top: 2.5rem; border-top: 1px solid var(--border, #333); padding-top: 1.5rem;">
-                    <span class="section-label">Email</span>
+                    <span class="section-label">{t.settings.email}</span>
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        The account that sends the notification and the auto-reply of forms marked <code>data-t-notify</code>.
-                        Without a User name no mail is sent. Gmail needs an app password and iCloud Mail needs an app-specific
-                        password: enter that as the Password.
+                        {t.settings.emailHelp}
                     </p>
                 </div>
 
                 <div class="form-group">
-                    <label>Mail service <span style="color: var(--text-muted); font-weight: normal;">(mailService)</span></label>
+                    <label>{t.settings.mailService} <span style="color: var(--text-muted); font-weight: normal;">(mailService)</span></label>
                     <select name="mailService">
-                        <option value="">(none)</option>
+                        <option value="">{t.settings.none}</option>
                         <option value="gmail">Gmail</option>
                         <option value="icloud">iCloud Mail</option>
-                        <option value="other">Other</option>
+                        <option value="other">{t.settings.other}</option>
                     </select>
                 </div>
 
                 <div class="form-group">
-                    <label>SMTP server <span style="color: var(--text-muted); font-weight: normal;">(smtpHost)</span></label>
+                    <label>{t.settings.smtpHost} <span style="color: var(--text-muted); font-weight: normal;">(smtpHost)</span></label>
                     <input type="text" name="smtpHost" maxlength="253" autocomplete="off">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Only for Other. Gmail and iCloud Mail fill in the server themselves.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.smtpHostHelp}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>Port <span style="color: var(--text-muted); font-weight: normal;">(smtpPort)</span></label>
+                    <label>{t.common.port} <span style="color: var(--text-muted); font-weight: normal;">(smtpPort)</span></label>
                     <input type="number" name="smtpPort" min="1" max="65535" step="1">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Only for Other.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.onlyOther}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>Encryption <span style="color: var(--text-muted); font-weight: normal;">(smtpSecurity)</span></label>
+                    <label>{t.settings.smtpSecurity} <span style="color: var(--text-muted); font-weight: normal;">(smtpSecurity)</span></label>
                     <select name="smtpSecurity">
-                        <option value="">(none)</option>
+                        <option value="">{t.settings.none}</option>
                         <option value="ssl">SSL/TLS</option>
                         <option value="starttls">STARTTLS</option>
                     </select>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Only for Other. Sending without encryption is not offered.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.smtpSecurityHelp}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>User name <span style="color: var(--text-muted); font-weight: normal;">(smtpUser)</span></label>
+                    <label>{t.common.userName} <span style="color: var(--text-muted); font-weight: normal;">(smtpUser)</span></label>
                     <input type="text" name="smtpUser" maxlength="254" autocomplete="off">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Usually the email address. Leave empty to send no mail.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.smtpUserHelp}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>Password</label>
+                    <label>{t.common.password}</label>
                     <p style="font-size: 0.85rem;">
-                        Status:
-                        <strong data-t-if="settings.smtpPasswordSet">Password saved</strong>
-                        <strong data-t-if="!settings.smtpPasswordSet">No password saved</strong>
+                        {t.settings.status}
+                        <strong data-t-if="settings.smtpPasswordSet">{t.settings.passwordSaved}</strong>
+                        <strong data-t-if="!settings.smtpPasswordSet">{t.settings.passwordNotSaved}</strong>
                     </p>
                     <input data-t-if="settings.smtpPasswordSet" type="password" name="smtpPassword" autocomplete="new-password"
-                        maxlength="1024" placeholder="Leave empty to keep">
+                        maxlength="1024" placeholder="{t.settings.keepEmpty}">
                     <input data-t-if="!settings.smtpPasswordSet" type="password" name="smtpPassword" autocomplete="new-password"
                         maxlength="1024">
                     <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        Stored in this project's <code>_sys/secrets.json</code>, never shown again and kept out of Git.
-                        Leave empty to keep the current one.
+                        {t.settings.smtpPasswordHelp}
                     </p>
                     <label style="font-weight: normal;">
-                        <input type="checkbox" name="removeSmtpPassword" style="width: auto; margin: 0 0.5rem 0 0; vertical-align: middle;"> Remove the mail password
+                        <input type="checkbox" name="removeSmtpPassword" style="width: auto; margin: 0 0.5rem 0 0; vertical-align: middle;"> {t.settings.removeSmtpPassword}
                     </label>
                 </div>
 
                 <div class="form-group">
-                    <label>Notify to <span style="color: var(--text-muted); font-weight: normal;">(notifyTo)</span></label>
+                    <label>{t.settings.notifyTo} <span style="color: var(--text-muted); font-weight: normal;">(notifyTo)</span></label>
                     <input type="email" name="notifyTo" maxlength="254">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">The address that receives the notifications. Empty means the User name.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.notifyToHelp}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>From <span style="color: var(--text-muted); font-weight: normal;">(mailFrom)</span></label>
+                    <label>{t.settings.mailFrom} <span style="color: var(--text-muted); font-weight: normal;">(mailFrom)</span></label>
                     <input type="email" name="mailFrom" maxlength="254">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Must be an email address. Empty uses the User name, which then has to be an address.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.mailFromHelp}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>Auto-reply subject <span style="color: var(--text-muted); font-weight: normal;">(autoreplySubject)</span></label>
+                    <label>{t.settings.autoreplySubject} <span style="color: var(--text-muted); font-weight: normal;">(autoreplySubject)</span></label>
                     <input type="text" name="autoreplySubject" maxlength="200">
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">For forms marked <code>data-t-autoreply</code>. Empty uses a default in the language of the form's page.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.autoreplySubjectHelp}</p>
                 </div>
 
                 <div class="form-group">
-                    <label>Auto-reply text <span style="color: var(--text-muted); font-weight: normal;">(autoreplyText)</span></label>
+                    <label>{t.settings.autoreplyText} <span style="color: var(--text-muted); font-weight: normal;">(autoreplyText)</span></label>
                     <textarea name="autoreplyText" rows="5" maxlength="5000"
                         style="width: 100%; box-sizing: border-box; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--card-border); border-radius: 12px; padding: 0.8rem 1rem; color: var(--text-main); font: inherit; font-size: 1rem; resize: vertical;"></textarea>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Never contains what the visitor sent. Empty uses a default.</p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted);">{t.settings.autoreplyTextHelp}</p>
                 </div>
 
                 <div style="margin-top: 2rem; display: flex; gap: 1rem;">
-                    <button type="submit" class="btn-primary">Save</button>
-                    <a href="/project.html?id={?project}" class="btn-secondary">Cancel</a>
+                    <button type="submit" class="btn-primary">{t.common.save}</button>
+                    <a href="/project.html?id={?project}" class="btn-secondary">{t.common.cancel}</a>
                 </div>
             </form>
 
             <form method="POST" action="/_sys/studio/settings/test-mail?project={?project}" style="margin-top: 1.5rem;">
                 <p style="font-size: 0.85rem; color: var(--text-muted);">
-                    Save first, then send a test mail to Notify to. When it does not arrive, the reason the mail server gave is shown here.
+                    {t.settings.testMailHelp}
                 </p>
-                <button type="submit" class="btn-secondary">Send a test mail</button>
-                <p data-t-if="_sys.query.mail=sent" style="color: #22c55e;">Test mail sent. Check the inbox of Notify to.</p>
+                <button type="submit" class="btn-secondary">{t.settings.testMail}</button>
+                <p data-t-if="_sys.query.mail=sent" style="color: #22c55e;">{t.settings.testMailSent}</p>
                 <p data-t-if="_sys.query.mail=failed" style="color: #ef4444;">{_sys.query.error}</p>
             </form>
         </div>

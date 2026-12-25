@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Import | Bracify Studio</title>
+    <title>{t.import.title} | Bracify Studio</title>
     <link data-t-source="check" href="_sys/studio/import.json?project={?project}&entity={?entity}&import={?import}">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
@@ -13,85 +13,85 @@
 <body data-t-include="_parts/layout.html">
 
     <div data-t-content="main-content" class="stack">
-        <a href="/data/entity.html?project={?project}&entity={?entity}" class="back">&larr; Back to {?entity}</a>
+        <a href="/data/entity.html?project={?project}&entity={?entity}" class="back">{t.import.back}</a>
 
-        <span class="section-label">Import</span>
+        <span class="section-label">{t.import.title}</span>
         <h1>{?entity}</h1>
 
         <div class="card" data-t-if="!check">
-            <p class="message-error">The file could not be checked. Go back and choose it again.</p>
+            <p class="message-error">{t.import.checkFailed}</p>
         </div>
 
         <div class="card" data-t-if="check.isEnded">
-            <p class="message-warning">This check of a file has ended: it was not used for 30 minutes, Studio was closed, or another file was chosen. Nothing was changed.</p>
-            <p class="hint">Go back and choose the file again.</p>
+            <p class="message-warning">{t.import.ended}</p>
+            <p class="hint">{t.import.chooseAgain}</p>
         </div>
 
         <div class="card" data-t-if="check.isRunning">
-            <p>The import is running.</p>
-            <div class="actions"><a href="/data/import.html?project={?project}&entity={?entity}&import={?import}" class="btn-secondary">Show the result</a></div>
+            <p>{t.import.running}</p>
+            <div class="actions"><a href="/data/import.html?project={?project}&entity={?entity}&import={?import}" class="btn-secondary">{t.import.showResult}</a></div>
         </div>
 
         <div class="card" data-t-if="check.isDone">
-            <p class="message-ok">Imported: {check.result.text}.</p>
+            <p class="message-ok">{t.import.done}</p>
             <p data-t-if="check.result.passwordNotice" class="message-warning">{check.result.passwordNotice}</p>
             <p data-t-if="check.result.fileNotice" class="message-warning">{check.result.fileNotice}</p>
-            <p class="hint">The data as it was before is under Backups, as "Before an import".</p>
+            <p class="hint">{t.import.doneBackup}</p>
             <div class="actions">
-                <a href="/data/entity.html?project={?project}&entity={?entity}" class="btn-primary">Show the records</a>
-                <a href="/data/backups.html?project={?project}" class="btn-secondary">Backups</a>
+                <a href="/data/entity.html?project={?project}&entity={?entity}" class="btn-primary">{t.import.showRecords}</a>
+                <a href="/data/backups.html?project={?project}" class="btn-secondary">{t.common.backups}</a>
             </div>
         </div>
 
         <p data-t-if="check.notice" class="message-error">{check.notice}</p>
 
         <div class="card" data-t-if="check.problem">
-            <p class="hint">File: {check.fileName}</p>
+            <p class="hint">{t.import.fileName}</p>
             <p class="message-error">{check.problem}</p>
             <form method="POST" action="/_sys/studio/transfer/import/options?project={?project}&entity={?entity}&import={?import}">
                 <div class="form-group">
-                    <label for="encoding-problem">Text encoding</label>
+                    <label for="encoding-problem">{t.import.encoding}</label>
                     <select id="encoding-problem" name="encoding">
                         <option data-t-list="check.encodings" data-t-if="check.encodings.isSelected" value="{check.encodings.value}" selected>{check.encodings.label}</option>
                         <option data-t-list="check.encodings" data-t-if="check.encodings.isOther" value="{check.encodings.value}">{check.encodings.label}</option>
                     </select>
                 </div>
-                <button type="submit" class="btn-secondary">Update the preview</button>
+                <button type="submit" class="btn-secondary">{t.import.update}</button>
             </form>
             <form method="POST" action="/_sys/studio/transfer/import/cancel?project={?project}&entity={?entity}&import={?import}">
-                <button type="submit" class="btn-secondary">Cancel</button>
+                <button type="submit" class="btn-secondary">{t.common.cancel}</button>
             </form>
         </div>
 
         <div data-t-if="check.isWaiting !check.problem" class="stack">
             <div class="card">
-                <span class="section-label">Result</span>
-                <p class="hint">File: {check.fileName} ({check.readAs}). Nothing is changed until you press "Import".</p>
+                <span class="section-label">{t.import.result}</span>
+                <p class="hint">{t.import.fileReadAs}</p>
 
                 <div data-t-if="check.hasErrors">
-                    <p class="message-error">{check.errorText}: correct the file and choose it again, or change the settings below.</p>
+                    <p class="message-error">{t.import.correct}</p>
                     <ul>
                         <li data-t-list="check.errors" class="wrap">{check.errors}</li>
                     </ul>
-                    <p data-t-if="check.hasMoreErrors" class="hint">Only the first ones are shown.</p>
+                    <p data-t-if="check.hasMoreErrors" class="hint">{t.import.firstOnly}</p>
                 </div>
 
                 <table class="data-table" data-t-if="check.hasCounts">
                     <tbody>
-                        <tr><th>Added</th><td>{check.counts.added}</td></tr>
-                        <tr><th>Changed</th><td>{check.counts.updated}</td></tr>
-                        <tr><th>Not changed</th><td>{check.counts.unchanged}</td></tr>
-                        <tr data-t-if="check.hasSkipped"><th>Skipped (the id is in the data already)</th><td>{check.counts.skipped}</td></tr>
-                        <tr data-t-if="check.hasRemoved"><th class="message-error">Removed</th><td class="message-error">{check.counts.removed}</td></tr>
+                        <tr><th>{t.import.added}</th><td>{check.counts.added}</td></tr>
+                        <tr><th>{t.import.changed}</th><td>{check.counts.updated}</td></tr>
+                        <tr><th>{t.import.unchanged}</th><td>{check.counts.unchanged}</td></tr>
+                        <tr data-t-if="check.hasSkipped"><th>{t.import.skipped}</th><td>{check.counts.skipped}</td></tr>
+                        <tr data-t-if="check.hasRemoved"><th class="message-error">{t.import.removed}</th><td class="message-error">{check.counts.removed}</td></tr>
                     </tbody>
                 </table>
-                <p data-t-if="check.hasRemoved" class="message-error">These records are not in the file and are removed: {check.removedIds}</p>
-                <p data-t-if="check.hasSkipped !check.allSkipped" class="hint">The skipped records stay as they are. To change them, choose "Update records with the same id" below and press "Update the preview".</p>
-                <p data-t-if="check.allSkipped" class="message-warning">Every record of the file is in the data already, so there is nothing to add. To change the records that are there, choose "Update records with the same id" below and press "Update the preview".</p>
-                <p data-t-if="check.nothing" class="message-warning">The data is the same as the file already, so there is nothing to import.</p>
+                <p data-t-if="check.hasRemoved" class="message-error">{t.import.removedAbout}</p>
+                <p data-t-if="check.hasSkipped !check.allSkipped" class="hint">{t.import.skippedAbout}</p>
+                <p data-t-if="check.allSkipped" class="message-warning">{t.import.allSkipped}</p>
+                <p data-t-if="check.nothing" class="message-warning">{t.import.nothing}</p>
 
                 <div data-t-if="check.hasWarnings">
-                    <p class="message-warning">Check these first:</p>
+                    <p class="message-warning">{t.import.checkFirst}</p>
                     <ul>
                         <li data-t-list="check.warnings" class="wrap">{check.warnings}</li>
                     </ul>
@@ -100,21 +100,21 @@
                 <div class="actions">
                     <form data-t-if="check.canImport" method="POST" action="/_sys/studio/transfer/import/run?project={?project}&entity={?entity}&import={?import}">
                         <input type="hidden" name="expect" value="{check.expect}">
-                        <button type="submit" class="btn-primary">Import</button>
+                        <button type="submit" class="btn-primary">{t.import.run}</button>
                     </form>
                     <form method="POST" action="/_sys/studio/transfer/import/cancel?project={?project}&entity={?entity}&import={?import}">
-                        <button type="submit" class="btn-secondary">Cancel</button>
+                        <button type="submit" class="btn-secondary">{t.common.cancel}</button>
                     </form>
                 </div>
-                <p data-t-if="check.canImport" class="hint">A backup is made just before. Either everything is imported or nothing.</p>
+                <p data-t-if="check.canImport" class="hint">{t.import.backupFirst}</p>
             </div>
 
             <div class="card" data-t-if="check.hasChanges">
-                <span class="section-label">Examples of what changes</span>
-                <p data-t-if="check.usesDates" class="hint">Check that the day and the month of the dates did not change places. If they did, choose another "Date order" below.</p>
+                <span class="section-label">{t.import.changeExamples}</span>
+                <p data-t-if="check.usesDates" class="hint">{t.import.checkDates}</p>
                 <table class="data-table">
                     <thead>
-                        <tr><th>id</th><th>Field: before &rarr; after</th></tr>
+                        <tr><th>id</th><th>{t.import.beforeAfter}</th></tr>
                     </thead>
                     <tbody>
                         <tr data-t-list="check.changes">
@@ -126,10 +126,10 @@
             </div>
 
             <div class="card" data-t-if="check.hasAdded">
-                <span class="section-label">Examples of what is added</span>
+                <span class="section-label">{t.import.addExamples}</span>
                 <table class="data-table">
                     <thead>
-                        <tr><th>id</th><th>Fields</th></tr>
+                        <tr><th>id</th><th>{t.import.fields}</th></tr>
                     </thead>
                     <tbody>
                         <tr data-t-list="check.added">
@@ -141,25 +141,25 @@
             </div>
 
             <form class="card" method="POST" action="/_sys/studio/transfer/import/options?project={?project}&entity={?entity}&import={?import}">
-                <span class="section-label">How to import</span>
-                <p data-t-if="check.isSingle" class="hint">This data holds one record, so the import updates it.</p>
+                <span class="section-label">{t.import.how}</span>
+                <p data-t-if="check.isSingle" class="hint">{t.import.single}</p>
                 <div class="form-group" data-t-if="!check.isSingle">
-                    <label for="mode">What to do with the records</label>
+                    <label for="mode">{t.import.mode}</label>
                     <select id="mode" name="mode">
                         <option data-t-list="check.modes" data-t-if="check.modes.isSelected" value="{check.modes.value}" selected>{check.modes.label}</option>
                         <option data-t-list="check.modes" data-t-if="check.modes.isOther" value="{check.modes.value}">{check.modes.label}</option>
                     </select>
-                    <p class="hint">"Replace all records" removes the records that are not in the file.</p>
+                    <p class="hint">{t.import.replaceAbout}</p>
                 </div>
                 <div class="form-group" data-t-if="check.usesDates">
-                    <label for="dates">Date order</label>
+                    <label for="dates">{t.import.dateOrder}</label>
                     <select id="dates" name="dates">
                         <option data-t-list="check.dates" data-t-if="check.dates.isSelected" value="{check.dates.value}" selected>{check.dates.label}</option>
                         <option data-t-list="check.dates" data-t-if="check.dates.isOther" value="{check.dates.value}">{check.dates.label}</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="encoding">Text encoding</label>
+                    <label for="encoding">{t.import.encoding}</label>
                     <select id="encoding" name="encoding">
                         <option data-t-list="check.encodings" data-t-if="check.encodings.isSelected" value="{check.encodings.value}" selected>{check.encodings.label}</option>
                         <option data-t-list="check.encodings" data-t-if="check.encodings.isOther" value="{check.encodings.value}">{check.encodings.label}</option>
@@ -169,7 +169,7 @@
                     <input type="hidden" name="targets" value="{check.targetsKey}">
                     <table class="data-table mapping">
                         <thead>
-                            <tr><th>Column of the file</th><th>Goes to the field</th></tr>
+                            <tr><th>{t.import.column}</th><th>{t.import.goesTo}</th></tr>
                         </thead>
                         <tbody>
                             <tr data-t-list="check.columns">
@@ -179,15 +179,15 @@
                                         <option value="{check.columns.chosen.value}" selected>{check.columns.chosen.label}</option>
                                         <option data-t-list="check.columns.others" value="{check.columns.others.value}">{check.columns.others.label}</option>
                                     </select>
-                                    <span data-t-if="check.columns.isLocked" class="hint">Not imported (a password or a file)</span>
-                                    <span data-t-if="check.columns.isInvalid" class="hint">This name cannot be used for a new field.</span>
+                                    <span data-t-if="check.columns.isLocked" class="hint">{t.import.locked}</span>
+                                    <span data-t-if="check.columns.isInvalid" class="hint">{t.import.invalidName}</span>
                                 </td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
                 <div class="actions">
-                    <button type="submit" class="btn-secondary">Update the preview</button>
+                    <button type="submit" class="btn-secondary">{t.import.update}</button>
                 </div>
             </form>
         </div>

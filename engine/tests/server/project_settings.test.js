@@ -520,8 +520,10 @@ test('#118 Studio settings page', async (t) => {
         });
 
         await t.test('error from a failed save is shown', async () => {
-            const html = await page('/settings.html?project=u&error=' + encodeURIComponent('maxLimit must be a non-negative integer'));
+            const html = await page('/settings.html?project=u&' + server.studioError('maxLimit must be a non-negative integer'));
             assert.ok(html.includes('maxLimit must be a non-negative integer'));
+            // Only a message that Studio made (#128)
+            assert.ok(!(await page('/settings.html?project=u&error=' + encodeURIComponent('maxLimit must be a non-negative integer'))).includes('non-negative'));
         });
 
         await t.test('a failed save followed through the redirect shows the error and not "Saved."', async () => {

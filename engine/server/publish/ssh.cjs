@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 const UserError = require('../user-error.cjs');
+const { t } = require('../studio-i18n/index.cjs');
 
 // The real SSH transport over ssh2 (Issue #105, part 2). ssh2 is required lazily, so the engine that runs on the
 // user's server (which does not need it) never loads it.
@@ -20,8 +21,8 @@ const fingerprintOf = (key) => 'SHA256:' + crypto.createHash('sha256').update(ke
 
 // Settles with `promise`, or fails after `ms` or when `closed` (a promise that resolves when the connection ends) settles first
 const withTimeout = (promise, ms, what, closed) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new UserError(`The server did not answer in time (${what}).`)), ms);
-    if (closed) closed.then(() => reject(new UserError('The connection to the server was lost.')));
+    const timer = setTimeout(() => reject(new UserError(t('ssh.slow', { what }))), ms);
+    if (closed) closed.then(() => reject(new UserError(t('ssh.lost'))));
     promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
 });
 
@@ -31,9 +32,9 @@ const withActivity = (start, ms, what, closed) => new Promise((resolve, reject) 
     let timer = null;
     let settled = false;
     const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
-    const touch = () => { if (settled) return; clearTimeout(timer); timer = setTimeout(() => finish(reject, new UserError(`The server stopped answering (${what}).`)), ms); };
+    const touch = () => { if (settled) return; clearTimeout(timer); timer = setTimeout(() => finish(reject, new UserError(t('ssh.stopped', { what }))), ms); };
     touch();
-    if (closed) closed.then(() => finish(reject, new UserError('The connection to the server was lost.')));
+    if (closed) closed.then(() => finish(reject, new UserError(t('ssh.lost'))));
     try { start(touch, (e, v) => (e ? finish(reject, e) : finish(resolve, v))); } catch (e) { finish(reject, e); }
 });
 
@@ -41,23 +42,23 @@ const friendly = (err, { host, port }, state) => {
     const msg = String((err && err.message) || err);
     let e;
     if (state.mismatch) {
-        e = new UserError(`The server's key is different from the one recorded on the first publish (${state.fingerprint}). If the server was rebuilt, choose "Forget server" and publish again with the password. Otherwise, do not continue: this may not be your server.`);
+        e = new UserError(t('publish.error.keyMismatch', { fingerprint: state.fingerprint }));
         e.hostKeyMismatch = true;
         return e;
     }
-    if (err && (err.code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg))) e = new UserError(`Cannot connect to ${host}:${port}: the connection was refused. Check the address and the port, and that SSH is running on the server.`);
-    else if (err && (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN/.test(msg))) e = new UserError(`Cannot find the server "${host}". Check the address.`);
-    else if (err && (err.code === 'ETIMEDOUT' || err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH' || /Timed out|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(msg))) e = new UserError(`Cannot reach ${host}:${port}: the server did not answer in time. Check the address, the port and the firewall.`);
+    if (err && (err.code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg))) e = new UserError(t('ssh.refused', { host, port }));
+    else if (err && (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN/.test(msg))) e = new UserError(t('ssh.notFound', { host }));
+    else if (err && (err.code === 'ETIMEDOUT' || err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH' || /Timed out|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(msg))) e = new UserError(t('ssh.unreachable', { host, port }));
     else if (/Cannot parse privateKey|passphrase|Malformed OpenSSH private key|Unsupported key format/i.test(msg)) {
-        e = new UserError('The private key could not be read. Check that the whole key is pasted and that the passphrase is right.');
+        e = new UserError(t('ssh.key'));
         e.authFailed = true;
         return e;
     } else if (/authentication methods failed|Authentication failed|All configured/i.test(msg) || (err && err.level === 'client-authentication')) {
-        e = new UserError('The server did not accept the login. Check the user name and the password or key.');
+        e = new UserError(t('publish.error.login'));
         e.authFailed = true;
         return e;
     } else {
-        e = new UserError(`Could not connect to ${host}:${port}: ${msg.split('\n')[0].slice(0, 200)}`);
+        e = new UserError(t('ssh.other', { host, port, reason: msg.split('\n')[0].slice(0, 200) }));
     }
     e.connectFailed = true;
     return e;
@@ -113,13 +114,13 @@ async function connect(opts) {
                         if (done) return;
                         done = true;
                         clearTimeout(timer);
-                        reject(new UserError('The connection to the server was lost.'));
+                        reject(new UserError(t('ssh.lost')));
                     });
                     const timer = setTimeout(() => {
                         if (done) return;
                         done = true;
                         try { stream.close(); } catch { /* ignore */ }
-                        reject(new UserError('A step on the server took too long and was stopped.'));
+                        reject(new UserError(t('ssh.stepSlow')));
                     }, timeout);
                     stream.on('data', (d) => { if (stdout.length < MAX_OUTPUT) stdout += d.toString('utf8'); });
                     stream.stderr.on('data', (d) => { if (stderr.length < MAX_OUTPUT) stderr += d.toString('utf8'); });

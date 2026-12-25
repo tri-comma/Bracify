@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="{t.lang}">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Projects | Bracify Studio</title>
+    <title>{t.common.projects} | Bracify Studio</title>
     <link data-t-source="projects" href="_sys/studio/projects.json">
     <link data-t-source="studio" href="_sys/studio/studio.json">
     <link rel="stylesheet" href="common.css">
@@ -14,20 +14,20 @@
 <body data-t-include="_parts/layout.html">
 
     <div data-t-content="main-content">
-        <h1>Projects</h1>
+        <h1>{t.common.projects}</h1>
 
         <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
-        <p data-t-if="_sys.query.notice=removed" class="message-ok">Removed from the list. The folder and its files were not deleted.</p>
-        <p data-t-if="_sys.query.notice=imported" class="message-ok">Projects from an earlier list were added.</p>
+        <p data-t-if="_sys.query.notice=removed" class="message-ok">{t.projects.removed}</p>
+        <p data-t-if="_sys.query.notice=imported" class="message-ok">{t.projects.imported}</p>
 
-        <p data-t-if="projects.unreadable" class="message-error">The project list could not be read. See the log (Help &gt; Show log).</p>
-        <p data-t-if="projects.none" class="hint">No projects yet. Make a new one, or open the folder of a site you already have.</p>
+        <p data-t-if="projects.unreadable" class="message-error">{t.common.listUnreadable}</p>
+        <p data-t-if="projects.none" class="hint">{t.projects.none}</p>
 
         <div class="actions" style="margin-bottom: 2rem;">
-            <a href="new.html" class="btn-primary">New project</a>
+            <a href="new.html" class="btn-primary">{t.projects.new}</a>
             <form method="POST" action="/_sys/studio/projects/open" class="actions">
-                <input data-t-if="!studio.desktop" type="text" name="path" aria-label="Folder" placeholder="Full path of the folder" style="width: 20rem;" required>
-                <button type="submit" class="btn-secondary">Open project</button>
+                <input data-t-if="!studio.desktop" type="text" name="path" aria-label="{t.common.folder}" placeholder="{t.common.fullPath}" style="width: 20rem;" required>
+                <button type="submit" class="btn-secondary">{t.projects.open}</button>
             </form>
         </div>
 
@@ -37,24 +37,24 @@
                 <div class="path">{projects.items.path}</div>
 
                 <p class="status">
-                    <span data-t-if="projects.items.running"><span class="status-dot running"></span>Running</span>
-                    <span data-t-if="!projects.items.running !projects.items.missing"><span class="status-dot"></span>Stopped</span>
-                    <span data-t-if="projects.items.missing" class="message-warning">Folder not found</span>
+                    <span data-t-if="projects.items.running"><span class="status-dot running"></span>{t.common.running}</span>
+                    <span data-t-if="!projects.items.running !projects.items.missing"><span class="status-dot"></span>{t.common.stopped}</span>
+                    <span data-t-if="projects.items.missing" class="message-warning">{t.common.folderNotFound}</span>
                 </p>
 
                 <div class="actions">
-                    <a data-t-if="projects.items.running" href="{projects.items.url}" target="_blank" class="btn-primary">Open preview</a>
+                    <a data-t-if="projects.items.running" href="{projects.items.url}" target="_blank" class="btn-primary">{t.common.openPreview}</a>
                     <form data-t-if="!projects.items.running !projects.items.missing" method="POST" action="/_sys/server/start">
                         <input type="hidden" name="id" value="{projects.items.id}">
                         <input type="hidden" name="data-t-redirect" value="/index.html">
-                        <button type="submit" class="btn-primary">Start preview</button>
+                        <button type="submit" class="btn-primary">{t.common.startPreview}</button>
                     </form>
                     <form data-t-if="projects.items.running" method="POST" action="/_sys/server/stop">
                         <input type="hidden" name="id" value="{projects.items.id}">
                         <input type="hidden" name="data-t-redirect" value="/index.html">
-                        <button type="submit" class="btn-secondary">Stop preview</button>
+                        <button type="submit" class="btn-secondary">{t.common.stopPreview}</button>
                     </form>
-                    <a href="project.html?id={projects.items.id}" class="btn-secondary">Manage</a>
+                    <a href="project.html?id={projects.items.id}" class="btn-secondary">{t.projects.manage}</a>
                 </div>
             </div>
         </div>

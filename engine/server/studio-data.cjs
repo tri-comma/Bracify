@@ -20,6 +20,8 @@ const { logUrl } = require('./log-text.cjs');
 const { StudioBackups, failureText, dataFileText, isDamage } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
 const { looksLikePassword, short, listed } = require('./transfer-plan.cjs');
+const i18n = require('./studio-i18n/index.cjs');
+const { t, number } = i18n;
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
@@ -30,30 +32,16 @@ const PAGE = 50; // records on a page of the Data screen
 const WORDS_MAX = 200; // characters of a search: longer ones would not fit into the address of the page
 const EXTRA_MAX = 200; // fields shown on the Data screen that no form can have
 
-// Plain-language names of the refusal reasons (#124); the internal keys never reach the screen
-const PROTECTION_LABELS = [
-    ['rate', 'Too many sends from one visitor'],
-    ['honeypot', 'Caught by the hidden field'],
-    ['tooFast', 'Sent too quickly after the page opened'],
-    ['token', 'Page opened too long ago, or not opened at all'],
-    ['cap', 'Record limit reached'],
-    ['size', 'Form too large']
-];
+// The refusal reasons (#124) in the order of the screen, which shows the plain words of protection.*
+const PROTECTION_REASONS = ['rate', 'honeypot', 'tooFast', 'token', 'cap', 'size'];
 
-// The data file of an entity (#148): sync.json without a file, and why Studio does not write a file (plain words, for the screen)
+// The data file of an entity (#148): sync.json without a file
 const NO_DATA_FILE = { file: false, password: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
-const UNWRITABLE = {
-    formsUnread: 'Edits here are saved to the data only, because a page of the project could not be read, so it is not known whether this entity has a password field. Close other programs that have the files of the project open, then open this screen again.',
-    duplicateIds: 'Edits here are saved to the data only, because some records in the file have the same id. Give each record its own id in the file, and edits are saved to the file again.',
-    notRecords: 'Edits here are saved to the data only, because the file has items that are not records (text or numbers, for example). Remove them from the file, and edits are saved to the file again.',
-    singleObject: 'Edits here are saved to the data only, because the file holds one record and the data now has more than one. "Save to the file" writes them all as a list, and edits are saved to the file again. If there should be only one record (site settings, for example), then open the file and leave only the record you need, without [ ] and without its id. If you already did, press "Use the file".',
-    password: 'Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file. Change the data with "Edit" or with a form on a page of the project. Changing the file instead can remove the passwords from the data.'
-};
 // What the screen says after an edit that could not be written to the file (the record itself is saved)
 const fileNotice = (entity, r) => {
     if (!r || r.written) return null;
-    if (r.error) return `Saved to the data, but _sys/data/${entity}.json could not be written (another program may have it open). Press "Save to the file" to write it later.`;
-    if (r.raced) return `Saved to the data only: _sys/data/${entity}.json was changed at the same moment. Choose below which to keep.`;
+    if (r.error) return t('data.fileNotWritten', { entity });
+    if (r.raced) return t('data.fileRaced', { entity });
     return null;
 };
 // The stored value with the sent one written into it. A list keeps its rows: a sent one goes into the row of the same number (an empty
@@ -173,9 +161,9 @@ class StudioData {
     // { id -> project path } via Studio's own 'projects' entity
     async resolveProjectPath(id) {
         const record = await this.projects.findRecord(id);
-        if (!record.path) throw new UserError(`Project has no path: ${id}`);
+        if (!record.path) throw new UserError(t('error.projectNoPath', { id }));
         const p = path.resolve(record.path);
-        if (!(await folders.statFolder(p))) throw new UserError('Project path not found');
+        if (!(await folders.statFolder(p))) throw new UserError(t('error.projectPath'));
         return p;
     }
 
@@ -198,14 +186,14 @@ class StudioData {
     // A feed is identified by its URL (the href without the `_` conditions); only a feed of the project's HTML is
     // described (null otherwise). urlParam is the URL encoded for a query (links and forms of the Studio pages).
     async describeFeed(id, url) {
-        if (typeof url !== 'string' || !url) throw new UserError('Invalid feed URL');
+        if (typeof url !== 'string' || !url) throw new UserError(t('feed.invalidUrl'));
         const feed = this.feedsFor(await this.resolveProjectPath(id)).describe(url);
         if (!feed) return null;
-        return { ...feed, urlParam: encodeURIComponent(feed.url), count: feed.items.length, hasError: !!feed.error, fetched: !!feed.fetchedAt };
+        return { ...feed, error: i18n.translateKnown('feed.error.', feed.error), urlParam: encodeURIComponent(feed.url), count: feed.items.length, countText: t('feed.items', { n: feed.items.length }), hasError: !!feed.error, fetched: !!feed.fetchedAt };
     }
 
     checkEntity(entity) {
-        if (!scanner.isValidEntityName(entity)) throw new UserError('Invalid entity name');
+        if (!scanner.isValidEntityName(entity)) throw new UserError(t('data.invalidEntity'));
     }
 
     async withProjectDb(projectId, fn) {
@@ -275,7 +263,7 @@ class StudioData {
         const all = await dbm.find(entity, {});
         const schema = await this.schemaFor(dbm, projectPath, entity, all);
         const fields = (schema ? schema.fields : []).filter(f => f.name !== 'id');
-        const out = { q: typed.slice(0, WORDS_MAX).replace(/[\ud800-\udbff]$/, ''), notice: isLong ? `The words to search for can have up to ${WORDS_MAX} characters. All records are shown.` : '', hasSearch: words !== '', rows: [], columns: [] };
+        const out = { q: typed.slice(0, WORDS_MAX).replace(/[\ud800-\udbff]$/, ''), notice: isLong ? t('browse.tooLong', { max: WORDS_MAX }) : '', hasSearch: words !== '', rows: [], columns: [] };
 
         let known = null; // the password and file fields; null when they are not known
         try { known = fieldNamesOf(await scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } }), entity); } catch (e) { /* not known */ }
@@ -286,8 +274,7 @@ class StudioData {
         if (words) {
             const view = names && searchView([...names, ...passwords]);
             if (view) { filters._q = words; options.view = r => extra.hide(view(r)); }
-            else out.notice = names ? 'The records cannot be searched, because a form of the project has a password field whose name is only a { }: any field may be a password. All records are shown.'
-                : 'The records cannot be searched, because a page of the project could not be read, so it is not known which fields are passwords. Close other programs that have the files of the project open, then search again. All records are shown.';
+            else out.notice = t(names ? 'browse.anyPassword' : 'browse.formsUnread');
         }
         const secret = secretNames([...(names || []).filter(n => !fields.some(f => f.name === n && f.type === 'file')), ...passwords]);
         const sortable = [...(names ? fields.filter(f => !secret.touches(f.name)).map(f => f.name) : []), ...extra.sortable, 'id', ...Bracify.RECORD_META];
@@ -306,15 +293,14 @@ class StudioData {
             label, canSort: sortable.includes(name), fixed: !sortable.includes(name), mark: name !== sort ? '' : order === 'desc' ? ' \u25BC' : ' \u25B2',
             href: address({ sort: name, order: name === sort && order === 'asc' ? 'desc' : 'asc', page: '' })
         });
-        const number = (n) => n.toLocaleString('en-US');
         return Object.assign(out, {
             sort, order: sort ? order : '',
-            columns: [column('id'), ...fields.map(f => column(f.name)), ...extra.names.map(n => column(n, short(n))), column('_created_at', 'Created'), column('_updated_at', 'Updated')],
+            columns: [column('id'), ...fields.map(f => column(f.name)), ...extra.names.map(n => column(n, short(n))), column('_created_at', t('browse.created')), column('_updated_at', t('browse.updated'))],
             // Only what the screen shows: all of it is in the source of the page
             rows: this.rowsFor(records, fields, projectId, projectPath).map(({ id, cells, createdText, updatedText }, i) => ({ id, cells, extras: extra.cells(records[i], projectId), createdText, updatedText })),
-            extraNotice: extra.notice(dbm.isBuiltIn(entity)), notEditable: extra.names.length ? `Not editable here: ${listed(extra.names)}. Saving keeps their values.` : '',
+            extraNotice: extra.notice(dbm.isBuiltIn(entity)), notEditable: extra.names.length ? t('browse.notEditable', { names: listed(extra.names) }) : '',
             isEmpty: !records.length, total,
-            range: records.length ? `${number((page - 1) * PAGE + 1)}\u2013${number((page - 1) * PAGE + records.length)} of ${number(total)}` : '',
+            range: records.length ? t('browse.range', { from: number((page - 1) * PAGE + 1), to: number((page - 1) * PAGE + records.length), total: number(total) }) : '',
             previous: page > 1 ? address({ page: page > 2 ? String(page - 1) : '' }) : '', next: page < pages ? address({ page: String(page + 1) }) : '',
             self: address({}), clear: address({ q: '', page: '' }),
             canImport: dbm.isBuiltIn(entity), isExternal: !dbm.isBuiltIn(entity)
@@ -342,7 +328,7 @@ class StudioData {
             return value;
         };
         const remove = (object, key) => { delete object[key]; };
-        const mark = (object, key) => { if (displayValue(object[key]) !== '') object[key] = 'Hidden'; };
+        const mark = (object, key) => { if (displayValue(object[key]) !== '') object[key] = t('browse.hidden'); };
         // The fields with such a value in any record: their order would tell something about it
         const partly = new Set();
         for (const r of records) for (const name of shown) if (!partly.has(name)) inner(r[name], (object, key) => { if (displayValue(object[key]) !== '') partly.add(name); });
@@ -355,14 +341,15 @@ class StudioData {
             },
             cells: (record, project) => names.map(name => {
                 const raw = record[name];
-                if (isHidden(name)) return { value: displayValue(raw) === '' ? '' : 'Hidden', isNotFileLink: true };
+                if (isHidden(name)) return { value: displayValue(raw) === '' ? '' : t('browse.hidden'), isNotFileLink: true };
                 const link = fileLink(raw, project);
                 return link ? { value: link.name, fileUrl: link.url, isFileLink: true } : { value: displayValue(inner(structuredClone(raw), mark)), isNotFileLink: true };
             }),
             notice: (canImport) => [
-                shown.length && `These fields can be seen but not edited here, because their names have characters other than A-Z, a-z, 0-9, "_", "-" and ".": ${listed(shown)}.${canImport ? ' To change them, use "Export CSV", correct the table, and import it with "Update records with the same id".' : ''}`,
-                (shown.length < names.length || partly.size > 0) && 'Values of fields whose names look like a password are not shown.',
-                found.size > EXTRA_MAX && `Only the first ${EXTRA_MAX} of these fields are shown.`
+                shown.length && t('browse.extra', { names: listed(shown) }),
+                shown.length && canImport && t('browse.extraImport'),
+                (shown.length < names.length || partly.size > 0) && t('browse.extraPassword'),
+                found.size > EXTRA_MAX && t('browse.extraMax', { max: EXTRA_MAX })
             ].filter(Boolean).join(' ')
         };
     }
@@ -385,7 +372,7 @@ class StudioData {
             const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
             const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
             const today = obj(doc.today), total = obj(doc.total);
-            const rows = PROTECTION_LABELS.map(([key, label]) => ({ label, today: num(today[key]), total: num(total[key]) }));
+            const rows = PROTECTION_REASONS.map(key => ({ label: t(`protection.${key}`), today: num(today[key]), total: num(total[key]) }));
             const nearCap = Object.entries(obj(doc.nearCap))
                 .filter(([name, v]) => /^[A-Za-z0-9_-]+$/.test(name) && v && typeof v === 'object' && Number.isFinite(v.count) && Number.isFinite(v.cap))
                 .map(([entity, v]) => ({ entity, count: v.count, cap: v.cap }));
@@ -397,9 +384,9 @@ class StudioData {
         }
     }
 
-    // The notify form of an entity (its page's language and its labels) for the inbox page (#108): the first form with
-    // data-t-notify, else the first form of the entity; English and no labels without any. Includes are read from the project.
-    inboxContext(projectPath, entity) {
+    // The labels of an entity for the inbox page (#108): those of its first form with data-t-notify, else of its first form;
+    // none without a form. Includes are read from the project.
+    inboxLabels(projectPath, entity) {
         const root = path.resolve(projectPath);
         const resolve = (includePath) => {
             const f = path.resolve(root, String(includePath));
@@ -414,11 +401,11 @@ class StudioData {
             const page = '/' + path.relative(root, file).split(path.sep).join('/');
             for (const f of scanner.scanWriteForms(html, resolve, null, null, { page })) {
                 if (f.entity !== entity || f.kind === 'DELETE') continue;
-                if (f.notify) return { lang: f.lang, labels: f.labels };
-                if (!fallback) fallback = { lang: f.lang, labels: f.labels };
+                if (f.notify) return f.labels;
+                if (!fallback) fallback = f.labels;
             }
         }
-        return fallback || { lang: 'en', labels: {} };
+        return fallback || {};
     }
 
     // SSR data fetcher for virtual hrefs (returns undefined when href is not a studio href)
@@ -428,7 +415,7 @@ class StudioData {
         const kind = m[1];
         const q = Object.fromEntries(new URLSearchParams(m[2] || ''));
         try {
-            if (kind === 'studio') return { desktop: this.projects.desktop };
+            if (kind === 'studio') return { desktop: this.projects.desktop, languages: i18n.languages() };
             if (kind === 'projects') return await this.projects.forScreen();
             if (kind === 'project') return await this.projects.forScreen(q.project || '');
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
@@ -446,7 +433,8 @@ class StudioData {
                         ...e,
                         isFeed: false,
                         fieldCount: e.fields.length,
-                        fileCount: e.files.length
+                        fileCount: e.files.length,
+                        filesText: t('data.files', { n: e.files.length })
                     }));
                     // External feeds (#150): read-only rows, one per feed URL (a name shared with an entity or another
                     // feed is still its own row)
@@ -469,7 +457,11 @@ class StudioData {
                     const password = !!kept;
                     // Before singleObject too: its text suggests "Save to the file" (#149)
                     if (password && (!reason || reason === 'singleObject')) reason = kept;
-                    return { ...st, password, unwritable: reason ? UNWRITABLE[reason] : '' };
+                    return {
+                        ...st, password, unwritable: reason ? t(`sync.${reason}`) : '',
+                        fileText: t('count.records', { n: st.fileCount }), dataText: t('count.only', { n: st.dataCount }),
+                        removedText: t('sync.removed', { n: st.removed }), replacedText: t('sync.replaced', { n: st.replaced })
+                    };
                 }
                 const schema = await this.schemaFor(dbm, projectPath, q.entity);
                 const fields = schema ? schema.fields : [];
@@ -505,19 +497,19 @@ class StudioData {
             const body = req.body || {};
             const fail = (e) => {
                 this.logger(`[Studio] ${action} error: ${e.message}`);
-                this.server.redirectBack(req, res, e.userSafe ? e.message : e.dataFile ? dataFileText(e) : 'Internal Server Error');
+                this.server.redirectBack(req, res, e.userSafe ? e.message : e.dataFile ? dataFileText(e) : t('error.internal'));
             };
             try {
                 this.checkEntity(q.entity);
                 const result = await this.withProjectDb(q.project, async (dbm, projectPath) => {
                     const schema = await this.schemaFor(dbm, projectPath, q.entity);
-                    if (!schema) throw new UserError(`Unknown entity: ${q.entity}`);
+                    if (!schema) throw new UserError(t('data.unknownEntity', { entity: q.entity }));
 
                     if (action === 'scaffold') {
                         const files = scanner.scaffoldFiles(schema);
                         const targets = Object.keys(files).map(rel => path.join(projectPath, rel));
-                        for (const t of targets) {
-                            if (fs.existsSync(t)) throw new UserError(`File already exists: ${path.relative(projectPath, t).split(path.sep).join('/')}`);
+                        for (const file of targets) {
+                            if (fs.existsSync(file)) throw new UserError(t('data.fileExists', { file: path.relative(projectPath, file).split(path.sep).join('/') }));
                         }
                         // The pages load ../bracify.js: local (file://) mode needs the engine next to the project. Copied first, never overwritten.
                         try { fs.copyFileSync(path.join(__dirname, '../lib/engine.cjs'), path.join(projectPath, 'bracify.js'), fs.constants.COPYFILE_EXCL); }
@@ -537,7 +529,7 @@ class StudioData {
                     const fileOptions = { toFile: !(await keptOutOfFile(projectPath, q.entity)) };
 
                     if (action === 'delete') {
-                        if (!q.id) throw new UserError('Record id is required');
+                        if (!q.id) throw new UserError(t('data.recordId'));
                         // The record's files go with it (declared file fields only, after the removal, and only what no record refers to)
                         const names = schema.fields.filter(f => f.type === 'file').map(f => f.name);
                         const doomed = [];
@@ -547,9 +539,9 @@ class StudioData {
                         return result;
                     }
 
-                    if (action !== 'create' && !q.id) throw new UserError('Record id is required');
+                    if (action !== 'create' && !q.id) throw new UserError(t('data.recordId'));
                     const existing = action === 'create' ? null : (await dbm.find(q.entity, { id: q.id }))[0];
-                    if (action !== 'create' && !existing) throw new UserError(`Record not found: ${q.id}`);
+                    if (action !== 'create' && !existing) throw new UserError(t('data.recordNotFound', { id: q.id }));
                     // The fields the screen only shows (lists, groups of values): nothing sent for them is used, and they are not checked
                     const fixed = new Set(schema.fields.filter(f => isFixed(f, schema.fields, existing ? getPath(existing, f.name) : undefined)).map(f => f.name));
                     const editable = schema.fields.filter(f => !fixed.has(f.name));
@@ -565,7 +557,7 @@ class StudioData {
                     // (a file field is never checked: it cannot be sent from here)
                     const checkSchema = action === 'create' ? { ...schema, fields: editable.filter(f => f.type !== 'file') } : { ...schema, fields: editable.filter(f => scanner.getPath(data, f.name) !== undefined) };
                     if (!errors.length) errors.push(...scanner.validateRecord(checkSchema, data));
-                    if (errors.length) throw new UserError(errors.join('; '));
+                    if (errors.length) throw new UserError(errors.join(t('field.separator')));
                     const present = Array.from(plan.keys()).filter(n => scanner.getPath(data, n) !== undefined);
                     // Checkboxes missing from the body become false (the edit form lists every schema field); others are kept
                     scanner.coerceRecord(plan, data);
@@ -621,7 +613,7 @@ class StudioData {
                 this.server.redirectBack(req, res, null);
             } catch (e) {
                 this.logger(`[Studio] settings error: ${e.message}`);
-                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+                this.server.redirectBack(req, res, e.userSafe ? e.message : t('error.internal'));
             }
         });
         // Test mail (#108): sends with the saved settings, then goes back to the settings screen with a notice or the reason
@@ -629,7 +621,7 @@ class StudioData {
             if (!this.server.checkOrigin(req, res)) return;
             const id = (req.query || {}).project;
             const back = (tail) => res.redirect(303, `/settings.html?project=${encodeURIComponent(String(id || ''))}${tail}`);
-            const fail = (reason) => back('&mail=failed&error=' + encodeURIComponent(`Could not send the test mail: ${reason}`));
+            const fail = (reason) => back('&mail=failed&' + this.server.studioError(t('settings.testMailFailed', { reason })));
             try {
                 const projectPath = await this.resolveProjectPath(id);
                 const result = await this.server.notifier.sendTestMail(settings.mailConfig(projectPath));
@@ -638,7 +630,22 @@ class StudioData {
                 fail(result.error);
             } catch (e) {
                 this.logger('[Studio] test mail error');
-                fail(e.userSafe ? e.message : 'Internal Server Error');
+                fail(e.userSafe ? e.message : t('error.internal'));
+            }
+        });
+        // The display language (#128)
+        app.post('/_sys/studio/language', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            const { language } = req.body || {};
+            const back = (tail) => res.redirect(303, `/language.html?${tail}`);
+            if (!i18n.isChoice(language)) return back(this.server.studioError(t('language.invalid')));
+            try {
+                await i18n.save(db, language);
+                this.server.languageChanged();
+                back('notice=changed');
+            } catch (e) {
+                this.logger(`[Studio] language error: ${e.message}`);
+                back(this.server.studioError(t('language.notSaved')));
             }
         });
         this.projects.register(app);
@@ -655,15 +662,15 @@ class StudioData {
             if (!this.server.checkOrigin(req, res)) return;
             const q = req.query || {};
             try {
-                if (typeof q.url !== 'string' || !q.url) throw new UserError('Invalid feed URL');
+                if (typeof q.url !== 'string' || !q.url) throw new UserError(t('feed.invalidUrl'));
                 const feeds = this.feedsFor(await this.resolveProjectPath(q.project));
                 const feed = feeds.describe(q.url);
-                if (!feed) throw new UserError(`Not a feed of the project: ${q.url.slice(0, 200)}`);
+                if (!feed) throw new UserError(t('feed.notOne', { url: q.url.slice(0, 200) }));
                 const entry = await feeds.refresh(feed.url);
-                this.server.redirectBack(req, res, entry.error ? `Could not fetch the feed: ${entry.error}` : null);
+                this.server.redirectBack(req, res, entry.error ? t('feed.fetchFailed', { error: i18n.translateKnown('feed.error.', entry.error) }) : null);
             } catch (e) {
                 this.logger(`[Studio] feed error: ${e.message}`);
-                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+                this.server.redirectBack(req, res, e.userSafe ? e.message : t('error.internal'));
             }
         });
         // Resolving a disagreement between the data file and the data (#148): use=file replaces the data with the file
@@ -675,18 +682,18 @@ class StudioData {
             const use = body.use;
             try {
                 this.checkEntity(q.entity);
-                if (use !== 'file' && use !== 'data') throw new UserError('Choose "Use the file" or "Save to the file".');
+                if (use !== 'file' && use !== 'data') throw new UserError(t('sync.choose'));
                 const notice = await this.backups.guarded(q.project, { kind: 'file', entities: [q.entity] }, async ({ dbm, projectPath, backup }) => {
                     const state = await dbm.seedState(q.entity);
-                    if (!state || !state.file) throw new UserError(`There is no data file for ${q.entity}.`);
+                    if (!state || !state.file) throw new UserError(t('sync.noFile', { entity: q.entity }));
                     // An entity with a password field is never written to its file, whoever asks (the file may go to Git or be published)
                     const kept = use === 'data' ? await keptOutOfFile(projectPath, q.entity) : '';
-                    if (kept === 'formsUnread') throw new UserError(`Nothing was written to _sys/data/${q.entity}.json, because a page of the project could not be read, so it is not known whether ${q.entity} has a password field. Close other programs that have the files of the project open, and try again.`);
+                    if (kept === 'formsUnread') throw new UserError(t('sync.keptUnread', { entity: q.entity }));
                     if (kept) {
-                        throw new UserError(`${q.entity} has a password field, so it is never written to _sys/data/${q.entity}.json. Change the data with "Edit" or with a form on a page of the project.`);
+                        throw new UserError(t('sync.keptPassword', { entity: q.entity }));
                     }
                     if (use === 'file') {
-                        if (state.invalid) throw new UserError(`_sys/data/${q.entity}.json is not valid JSON. Fix the file first.`);
+                        if (state.invalid) throw new UserError(t('sync.invalidJson', { entity: q.entity }));
                         // The data changed since the screen was shown (a form, for example): nothing is changed, the screen shows it anew
                         if (state.dataHash !== body.expect) return false;
                         await backup();
@@ -695,14 +702,14 @@ class StudioData {
                     const r = await dbm.writeSeedFile(q.entity);
                     if (r && r.error) {
                         this.logger(`[Studio] could not write _sys/data/${q.entity}.json: ${r.error.message}`);
-                        throw new UserError(`_sys/data/${q.entity}.json could not be written (another program may have it open). Close it and try again.`);
+                        throw new UserError(t('sync.notWritten', { entity: q.entity }));
                     }
                     return null;
                 });
-                this.server.redirectBack(req, res, notice === false ? 'The data changed after this screen was shown, so nothing was changed. Check the numbers again and choose.' : null);
+                this.server.redirectBack(req, res, notice === false ? t('sync.stale') : null);
             } catch (e) {
                 this.logger(`[Studio] sync error: ${e.refused ? 'the backup could not be made' : e.message}`);
-                this.server.redirectBack(req, res, failureText(e, 'Internal Server Error'));
+                this.server.redirectBack(req, res, failureText(e, t('error.internal')));
             }
         });
         // Inbox page (#108): <entity>/inbox.html, never overwritten. Reads the project's HTML only (no database is opened, so
@@ -714,16 +721,16 @@ class StudioData {
                 this.checkEntity(q.entity);
                 const projectPath = await this.resolveProjectPath(q.project);
                 const schema = scanner.scan(projectPath).find(e => e.entity === q.entity);
-                if (!schema) throw new UserError(`Unknown entity: ${q.entity}`);
+                if (!schema) throw new UserError(t('data.unknownEntity', { entity: q.entity }));
                 const target = path.join(projectPath, q.entity, 'inbox.html');
-                if (fs.existsSync(target)) throw new UserError(`File already exists: ${q.entity}/inbox.html`);
-                const html = scanner.inboxFile(schema, this.inboxContext(projectPath, q.entity));
+                if (fs.existsSync(target)) throw new UserError(t('data.fileExists', { file: `${q.entity}/inbox.html` }));
+                const html = scanner.inboxFile(schema, { labels: this.inboxLabels(projectPath, q.entity) });
                 fs.mkdirSync(path.join(projectPath, q.entity), { recursive: true });
                 fs.writeFileSync(target, html, { encoding: 'utf-8', flag: 'wx' });
                 this.server.redirectBack(req, res, null);
             } catch (e) {
                 this.logger(`[Studio] inbox error: ${e.message}`);
-                this.server.redirectBack(req, res, e.userSafe ? e.message : 'Internal Server Error');
+                this.server.redirectBack(req, res, e.userSafe ? e.message : t('error.internal'));
             }
         });
     }

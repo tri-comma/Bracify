@@ -16,6 +16,7 @@ const sqlite3 = require('sqlite3');
 const { createFakeSsh, createKeyStore } = require('../helpers/fake-ssh.cjs');
 const scripts = require('../../server/publish/scripts.cjs');
 const publisher = require('../../server/publish/publisher.cjs');
+const i18n = require('../../server/studio-i18n/index.cjs');
 const sshMod = require('../../server/publish/ssh.cjs');
 const EngineServer = require('../../server/index.cjs');
 const { registerProject } = require('../helpers/studio.cjs');
@@ -440,7 +441,7 @@ test('#105 publishes to the same server run one after another; other servers are
 });
 
 test('#105 publish.html lets long tokens wrap (fingerprint, URL, key path)', () => {
-    const html = fs.readFileSync(path.join(STUDIO_SRC, 'publish.html'), 'utf8');
+    const html = i18n.page(fs.readFileSync(path.join(STUDIO_SRC, 'publish.html'), 'utf8')); // with the texts of the screen (#128)
     for (const marker of ['{publish.target.fingerprint}', '{publish.target.url}', '{publish.keyPath}']) {
         const at = html.indexOf(marker);
         assert.ok(at > 0, marker);

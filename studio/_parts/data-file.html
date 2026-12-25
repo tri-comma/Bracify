@@ -1,32 +1,32 @@
 <div class="card" data-t-if="datafile.cannotOpen">
-    <span class="section-label">Data file</span>
-    <p class="message-error">The data of this project cannot be opened right now.</p>
-    <p>The file <code>_sys/data.db</code> is not necessarily damaged: another program may be using it, or the folder may not be connected. <strong>Do not move or delete the files in <code>_sys</code>, and do not delete any backup.</strong></p>
+    <span class="section-label">{t.datafile.title}</span>
+    <p class="message-error">{t.datafile.cannotOpen}</p>
+    <p>{t.datafile.cannotOpenWhy}</p>
     <ol>
-        <li>Stop the preview, close other programs that have the project open, and open this screen again.</li>
-        <li>If this message is still here, restart the computer, and check that the project folder is connected and that you may write to it.</li>
-        <li>If it still cannot be opened, quit Studio, make a copy of the whole project folder, and open the copy with "Open project".</li>
+        <li>{t.datafile.closeOthers}</li>
+        <li>{t.datafile.restart}</li>
+        <li>{t.datafile.openCopy}</li>
     </ol>
 </div>
 <div class="card" data-t-if="datafile.isDamaged datafile.hasBackup">
-    <span class="section-label">Data file</span>
-    <p class="message-error">The data file of this project is damaged.</p>
-    <p>The file <code>_sys/data.db</code> is damaged, so some or all records cannot be read. Your backups are not the cause: <strong>do not delete any backup.</strong></p>
-    <p>First stop the preview, close other programs that have the project open, and open this screen again. If this message is still here, write down these steps, because the message disappears once you begin:</p>
+    <span class="section-label">{t.datafile.title}</span>
+    <p class="message-error">{t.datafile.damaged}</p>
+    <p>{t.datafile.damagedWithBackup}</p>
+    <p>{t.datafile.writeDown}</p>
     <ol>
-        <li>If a kind of data still shows its records, save it with "Export JSON".</li>
-        <li>Quit Studio. In the <code>_sys</code> folder of the project, move the file <code>data.db</code>, and every file whose name starts with <code>data.db-</code>, to another folder. Do not delete them. Do not move the folder called <code>data</code>.</li>
-        <li>Open Studio again. No records are shown yet, except those of data files (<code>_sys/data/*.json</code>). Before you start the preview, go to "Backups", press "Restore..." at the newest backup from before the problem, check every kind of data, and press "Restore". The data files do not change; if one was newer than the backup, press "Use the file" on the screen of that data afterwards.</li>
-        <li>Import the files of step 1 with "Update records with the same id" to get back what was added after the backup.</li>
+        <li>{t.datafile.step1}</li>
+        <li>{t.datafile.step2}</li>
+        <li>{t.datafile.step3}</li>
+        <li>{t.datafile.step4}</li>
     </ol>
 </div>
 <div class="card" data-t-if="datafile.isDamaged !datafile.hasBackup">
-    <span class="section-label">Data file</span>
-    <p class="message-error">The data file of this project is damaged.</p>
-    <p>The file <code>_sys/data.db</code> is damaged, so some or all records cannot be read, and there is no backup that can be used. <strong>Do not move or delete any file of the project.</strong></p>
+    <span class="section-label">{t.datafile.title}</span>
+    <p class="message-error">{t.datafile.damaged}</p>
+    <p>{t.datafile.damagedNoBackup}</p>
     <ol>
-        <li>Stop the preview, close other programs that have the project open, and open this screen again.</li>
-        <li>If this message is still here, save the kinds of data that still show their records with "Export JSON".</li>
-        <li>Look for a copy of the project folder made before the problem.</li>
+        <li>{t.datafile.closeOthers}</li>
+        <li>{t.datafile.saveReadable}</li>
+        <li>{t.datafile.lookForCopy}</li>
     </ol>
 </div>

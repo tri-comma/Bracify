@@ -649,11 +649,12 @@ test('#148 Studio: a disagreement shows on the entity screen; edits go to the da
     writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
 
     let d = await server.studioData.fetch('_sys/studio/sync.json?project=s3&entity=list');
-    assert.deepStrictEqual(sync(d), { file: true, password: false, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '' });
+    assert.deepStrictEqual(sync(d), { file: true, password: false, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '',
+        fileText: '1 record', dataText: '3', removedText: '2 records that are not in the file are deleted', replacedText: '1 record changes to what the file says' });
     let page = await (await fetch(`${base}/data/entity.html?project=s3&entity=list`)).text();
     assert.match(page, /The file and the data disagree/);
     assert.match(page, /2 records that are not in the file are deleted/);
-    assert.match(page, /1 records change to what the file says/);
+    assert.match(page, /1 record changes to what the file says/);
     assert.match(page, new RegExp(`name="expect" value="${d.dataHash}"`));
     assert.match(page, /Data received from forms goes into the file too/);
     assert.match(page, /name="use" value="file"/);
@@ -705,7 +706,7 @@ test('#148 sync.json for an entity without a file', async () => {
     await setup();
     await addProject('s5');
     const d = await server.studioData.fetch('_sys/studio/sync.json?project=s5&entity=nothing');
-    assert.deepStrictEqual(sync(d), { ...NO_FILE, password: false, dataCount: 0 });
+    assert.deepStrictEqual(sync(d), { ...NO_FILE, password: false, dataCount: 0, fileText: '0 records', dataText: '0', removedText: '0 records that are not in the file are deleted', replacedText: '0 records change to what the file says' });
 });
 
 test('#148 Studio screen: data with form changes (dataChanged), the Save to the file warning, and no write to the file', async () => {
@@ -728,7 +729,7 @@ test('#148 Studio screen: data with form changes (dataChanged), the Save to the 
     assert.doesNotMatch(page, /Kept in step with/);
     assert.match(page, /Data received from forms goes into the file too/);
     assert.match(page, new RegExp(`name="expect" value="${d.dataHash}"`));
-    assert.match(page, /1 records that are not in the file are deleted/);
+    assert.match(page, /1 record that is not in the file is deleted/);
 });
 
 test('#148 Studio screen: why a file is not written (duplicate ids, password field)', async () => {

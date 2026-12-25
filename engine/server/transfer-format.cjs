@@ -1,15 +1,11 @@
 // The files of Studio's export and import (docs/ja/data-transfer.md): CSV and JSON as text, the "'" that protects a cell from the
 // spreadsheet, the text encodings. No side effects, and nothing here logs: a file is not trusted, and may hold personal data.
 const UserError = require('./user-error.cjs');
+const { t, number } = require('./studio-i18n/index.cjs');
 
 // Fixed limits of a file that is imported
 const LIMITS = { bytes: 10 * 1024 * 1024, records: 50000, columns: 200, cells: 1000000, depth: 50 };
-const count = (n) => n.toLocaleString('en-US');
-const TOO_MANY = {
-    columns: `The file has more than ${LIMITS.columns} columns.`,
-    records: `The file has more than ${count(LIMITS.records)} records. Split it into smaller files.`,
-    cells: `The file has more than ${count(LIMITS.cells)} cells. Split it into smaller files.`
-};
+const tooMany = (what) => new UserError(t(`file.${what}`, { max: number(LIMITS[what]) }));
 
 // --- The protecting "'" ---
 // Spreadsheets run a cell that starts with = + - @ as a formula, and rewrite a text that reads as a number, a date, a time or
@@ -34,8 +30,8 @@ const risky = (value) => {
     if (core.length <= 11 && SAFE_NUMBER.test(core)) return false; // 42, 4.5: read as a number, the text stays the same
     const s = half(core);
     // One space for a run of them: the patterns would take a time that grows with the square of the run
-    const t = s.trim().replace(/\s+/g, ' ');
-    return FORMULA.test(s) || READ_AS_VALUE.some(r => r.test(t));
+    const text = s.trim().replace(/\s+/g, ' ');
+    return FORMULA.test(s) || READ_AS_VALUE.some(r => r.test(text));
 };
 const guard = (text) => (risky(text) ? "'" + text : text);
 const unguard = (cell) => (cell[0] === "'" && risky(cell) ? cell.slice(1) : cell);
@@ -77,44 +73,44 @@ function parseCsv(text) {
                 let doubled = false;
                 for (;;) {
                     at = text.indexOf('"', at);
-                    if (at < 0) throw new UserError(`Row ${line}: a cell starts with a quotation mark (") that is never closed. Save the file again as CSV from your spreadsheet.`);
+                    if (at < 0) throw new UserError(t('file.quoteOpen', { line }));
                     if (text[at + 1] !== '"') break;
                     doubled = true;
                     at += 2;
                 }
                 cell = text.slice(start, at++);
                 if (doubled) cell = cell.replace(/""/g, '"');
-                if (at < text.length && ![sep, '\r', '\n'].includes(text[at])) throw new UserError(`Row ${line}: there is text after a closing quotation mark ("). Save the file again as CSV from your spreadsheet.`);
+                if (at < text.length && ![sep, '\r', '\n'].includes(text[at])) throw new UserError(t('file.quoteAfter', { line }));
             } else {
                 plain.lastIndex = at;
                 cell = plain.exec(text)[0];
                 at += cell.length;
             }
             row.push(cell);
-            if (row.length > LIMITS.cells) throw new UserError(TOO_MANY.columns);
+            if (row.length > LIMITS.cells) throw tooMany('columns');
             if (text[at] !== sep) break;
             at++;
         }
         if (text[at] === '\r' && text[at + 1] === '\n') at += 2; else at++;
         if (row.every(c => c === '')) continue;
-        if (++records > LIMITS.records + 1) throw new UserError(TOO_MANY.records);
+        if (++records > LIMITS.records + 1) throw tooMany('records');
         // The header does not count. Empty cells at the end may belong to no column: they count below, once the columns are known.
         if (records > 1) {
             while (row[row.length - 1] === '') row.pop();
-            if ((cells += row.length) > LIMITS.cells) throw new UserError(TOO_MANY.cells);
+            if ((cells += row.length) > LIMITS.cells) throw tooMany('cells');
         }
         rows.push({ line, cells: row });
     }
-    if (!rows.length) throw new UserError('The file is empty.');
+    if (!rows.length) throw new UserError(t('file.empty'));
     const header = rows.shift().cells;
     // Columns after the last name with nothing in them: some spreadsheets write them
     let width = header.length;
     while (width > 0 && header[width - 1] === '' && rows.every(r => !r.cells[width - 1])) width--;
-    if (width > LIMITS.columns) throw new UserError(TOO_MANY.columns);
-    if (rows.length * width > LIMITS.cells) throw new UserError(TOO_MANY.cells);
+    if (width > LIMITS.columns) throw tooMany('columns');
+    if (rows.length * width > LIMITS.cells) throw tooMany('cells');
     header.length = width;
     for (const r of rows) {
-        if (r.cells.length > width) throw new UserError(`Row ${r.line} has more cells than the first row. Check that the first row has a name for every column.`);
+        if (r.cells.length > width) throw new UserError(t('file.width', { line: r.line }));
         while (r.cells.length < width) r.cells.push('');
     }
     return { header: header.map(unguard), rows };
@@ -162,36 +158,37 @@ function inspect(value) {
 
 // { single: whether the file holds one record without [ ], rows: [{ line, record }] }
 function parseJson(text) {
-    if (depthOf(text) > LIMITS.depth) throw new UserError(`The file has lists or groups nested more than ${LIMITS.depth} deep.`);
+    if (depthOf(text) > LIMITS.depth) throw new UserError(t('file.depth', { max: LIMITS.depth }));
     let data;
     try { data = JSON.parse(text); } catch (e) {
         // The message of the error holds a piece of the file: only the place is used
         const found = String(e.message).match(/at position (\d+)(?: \(line \d+ column \d+\))?$/);
         const before = found ? text.slice(0, Number(found[1])).split(/\r\n|\r|\n/) : null;
-        throw new UserError('The file is not valid JSON' + (before ? ` (near line ${before.length}, column ${before[before.length - 1].length + 1}).` : '.'));
+        throw new UserError(before ? t('file.jsonAt', { line: before.length, column: before[before.length - 1].length + 1 }) : t('file.json'));
     }
     const single = data !== null && typeof data === 'object' && !Array.isArray(data);
     const list = single ? [data] : data;
-    if (!Array.isArray(list)) throw new UserError('The file must hold a list of records.');
-    if (list.length > LIMITS.records) throw new UserError(TOO_MANY.records);
+    if (!Array.isArray(list)) throw new UserError(t('file.notList'));
+    if (list.length > LIMITS.records) throw tooMany('records');
     let cells = 0;
     list.forEach((record, i) => {
-        if (record === null || typeof record !== 'object' || Array.isArray(record)) throw new UserError(`Record ${i + 1} is not a record (a group of names and values).`);
+        if (record === null || typeof record !== 'object' || Array.isArray(record)) throw new UserError(t('file.notRecord', { line: i + 1 }));
         const names = Object.keys(record).length;
-        if (names > LIMITS.columns) throw new UserError(`Record ${i + 1} has more than ${LIMITS.columns} fields.`);
+        if (names > LIMITS.columns) throw new UserError(t('file.fields', { line: i + 1, max: LIMITS.columns }));
         cells += names;
     });
-    if (cells > LIMITS.cells) throw new UserError(TOO_MANY.cells);
+    if (cells > LIMITS.cells) throw tooMany('cells');
     return { single, rows: list.map((record, i) => ({ line: i + 1, record })) };
 }
 
 // --- Text encodings ---
-const ENCODINGS = [['auto', 'Detect automatically'], ['utf-8', 'UTF-8'], ['shift_jis', 'Shift_JIS']];
+// [value, the key of its text, or its name]
+const ENCODINGS = [['auto', 'import.encodings.auto'], ['utf-8', '', 'UTF-8'], ['shift_jis', '', 'Shift_JIS']];
 const BOMS = [['utf-8', [0xEF, 0xBB, 0xBF]], ['utf-16le', [0xFF, 0xFE]], ['utf-16be', [0xFE, 0xFF]]];
 
 // { text, encoding: the one it was read with }. wanted: one of ENCODINGS
 function decodeText(bytes, wanted = 'auto') {
-    if (bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] < 5) throw new UserError('This is an Excel workbook (.xlsx) or a ZIP file. Save it as CSV in Excel, and choose that file.');
+    if (bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] < 5) throw new UserError(t('file.excel'));
     const bom = BOMS.find(([, mark]) => mark.every((b, i) => bytes[i] === b));
     const tries = bom ? [bom[0]] : wanted === 'auto' ? ['utf-8', 'shift_jis'] : [wanted];
     for (const encoding of tries) {
@@ -200,10 +197,7 @@ function decodeText(bytes, wanted = 'auto') {
         if (text.includes('\u0000')) break;
         return { text, encoding };
     }
-    throw new UserError(wanted === 'auto' || bom ? 'The file could not be read as text. Save it as CSV (UTF-8) or JSON, and choose it again.' : 'The file could not be read with this text encoding. Choose another one.');
+    throw new UserError(t(wanted === 'auto' || bom ? 'file.notText' : 'file.encoding'));
 }
 
-// A number with its word: "1 record", "1,200 records"
-const counted = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
-
-module.exports = { counted, LIMITS, ENCODINGS, UNSAFE_NAMES, risky, guard, unguard, guardNumber, quote, csvLine, parseCsv, parseJson, inspect, decodeText };
+module.exports = { LIMITS, ENCODINGS, UNSAFE_NAMES, risky, guard, unguard, guardNumber, quote, csvLine, parseCsv, parseJson, inspect, decodeText };

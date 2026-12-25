@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { t } = require('@bracify/engine/server/studio-i18n/index.cjs');
 
 // Starting the Studio server, without anything of Electron so that the tests start it in the same way.
 // options: SystemServer, studioDir, dataDir, historyFile, logger, chooseFolder(options), showFolder(path), and
@@ -31,7 +32,7 @@ async function startStudio({ SystemServer, studioDir, dataDir, historyFile, logg
 }
 
 // Why Studio could not start: { reason, newList } (newList: only a damaged list can be replaced; one that is in use or cannot
-// be written is not damaged). reason is a key of START_REASONS in text.js.
+// be written is not damaged). reason: see gui.reason.* of studio-i18n.
 function startProblem(error) {
     const code = String((error && error.code) || '');
     if (/^SQLITE_(CORRUPT|NOTADB)/.test(code)) return { reason: 'list', newList: true };
@@ -42,4 +43,10 @@ function startProblem(error) {
     return { reason: 'other', newList: false };
 }
 
-module.exports = { startStudio, startProblem };
+// What the dialog says about it. paths: { dataDir, list }
+function startDetail({ reason, newList }, paths) {
+    const help = newList ? t('gui.newListHelp') : reason === 'list' ? t('gui.listHelp') : '';
+    return t(`gui.reason.${reason}`, paths) + (help ? `\n\n${help}` : '');
+}
+
+module.exports = { startStudio, startProblem, startDetail };

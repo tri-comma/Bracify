@@ -483,8 +483,10 @@ test('#108 settings.html: the Email card', async (t) => {
         const sentPage = await page('/settings.html?project=u&mail=sent');
         assert.notStrictEqual(sentPage, plain);
         assert.ok(/test mail/i.test(sentPage.replace(plain, '')) || (sentPage.match(/test mail/gi) || []).length > (plain.match(/test mail/gi) || []).length, 'a notice about the test mail');
-        const err = await page('/settings.html?project=u&error=' + encodeURIComponent('Could not send the test mail: nope'));
+        const err = await page('/settings.html?project=u&' + server.studioError('Could not send the test mail: nope'));
         assert.ok(err.includes('Could not send the test mail: nope'));
+        // Only a message that Studio made (#128)
+        assert.ok(!(await page('/settings.html?project=u&error=' + encodeURIComponent('Could not send the test mail: nope'))).includes('nope'));
     });
 });
 

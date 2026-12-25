@@ -5,8 +5,9 @@ const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const folders = require('./studio-folders.cjs');
-const TEXT = require('./studio-text.cjs');
+const i18n = require('./studio-i18n/index.cjs');
 const Bracify = require('../lib/engine.cjs');
+const { t } = i18n;
 
 // Studio's project list (Issue #129, docs/ja/studio.md). Registered by studio-data.cjs, so it exists only on the system
 // server (manageProjects).
@@ -28,15 +29,36 @@ const hasTarget = (rec) => !!(rec.publish_host || rec.publish_url);
 // Two names of one file: macOS and Windows do not tell upper and lower case apart
 const nameKey = (name) => { const n = name.normalize('NFC'); return process.platform === 'linux' ? n : n.toLowerCase(); };
 
-const WRITE_MESSAGES = { EACCES: TEXT.NOT_ALLOWED, EPERM: TEXT.NOT_ALLOWED, EROFS: TEXT.NOT_ALLOWED, ENOSPC: TEXT.DISK_FULL, ENOENT: TEXT.NOT_FOUND, ENAMETOOLONG: TEXT.NAME_LONG };
+const WRITE_MESSAGES = { EACCES: 'folder.notAllowed', EPERM: 'folder.notAllowed', EROFS: 'folder.notAllowed', ENOSPC: 'folder.diskFull', ENOENT: 'folder.notFound', ENAMETOOLONG: 'name.long' };
+
+const folderDialog = (kind, params) => ({ title: t(`choose.${kind}Title`, params), buttonLabel: t(`choose.${kind}Button`) });
+
+// index.html of a new project
+const starterPage = () => `<!DOCTYPE html>
+<html lang="${i18n.current()}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${t('scaffold.starterTitle')}</title>
+    <script src="bracify.js"></script>
+</head>
+
+<body>
+    <h1>${t('scaffold.starterHeading')}</h1>
+    <p>${t('scaffold.starterText')}</p>
+</body>
+
+</html>
+`;
 
 // The name of a new project is the name of its folder, valid on every system so that the folder can be moved to another one
 function checkFolderName(value) {
     const name = str(value).trim();
-    if (!name) throw new UserError(TEXT.NAME_EMPTY);
-    if (/[\\/:*?"<>|\x00-\x1f\x7f]/.test(name) || name.startsWith('.') || name.endsWith('.')) throw new UserError(TEXT.NAME_CHARACTERS);
-    if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*(\..*)?$/i.test(name)) throw new UserError(TEXT.NAME_WINDOWS);
-    if (Array.from(name).length > 80 || Buffer.byteLength(name) > 200) throw new UserError(TEXT.NAME_LONG);
+    if (!name) throw new UserError(t('name.empty'));
+    if (/[\\/:*?"<>|\x00-\x1f\x7f]/.test(name) || name.startsWith('.') || name.endsWith('.')) throw new UserError(t('name.characters'));
+    if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*(\..*)?$/i.test(name)) throw new UserError(t('name.windows'));
+    if (Array.from(name).length > 80 || Buffer.byteLength(name) > 200) throw new UserError(t('name.long'));
     return name;
 }
 
@@ -59,9 +81,9 @@ class StudioProjects {
 
     // The project with this id, unless it was removed from the list
     async findRecord(id) {
-        if (!id || typeof id !== 'string') throw new UserError('Project id is required');
+        if (!id || typeof id !== 'string') throw new UserError(t('error.projectId'));
         const record = ((await db.find('projects', { id })) || [])[0];
-        if (!record || record.removed) throw new UserError(`Project not found: ${id}`);
+        if (!record || record.removed) throw new UserError(t('error.projectNotFound', { id }));
         return record;
     }
 
@@ -71,7 +93,7 @@ class StudioProjects {
     update(id, fields) {
         const run = async () => {
             const record = ((await db.find('projects', { id: String(id) })) || [])[0];
-            if (!record) throw new UserError(`Project not found: ${id}`);
+            if (!record) throw new UserError(t('error.projectNotFound', { id }));
             await db.save('projects', record.id, { ...record, ...(typeof fields === 'function' ? fields(record) : fields), id: record.id });
         };
         const job = this.writes.then(run, run);
@@ -165,14 +187,15 @@ class StudioProjects {
         };
     }
 
-    refuseWork(id, then) {
+    // what: 'Folder' (to change it) or 'Remove' (the project)
+    refuseWork(id, what) {
         const { publishing, exporting } = this.work(id);
-        if (publishing) throw new UserError(TEXT.PUBLISHING(then));
-        if (exporting) throw new UserError(TEXT.EXPORTING(then));
+        if (publishing) throw new UserError(t(`work.publishing${what}`));
+        if (exporting) throw new UserError(t(`work.exporting${what}`));
     }
 
     refusePreview(id) {
-        if (this.server.processManager.get(id) || this.server.processManager.starting.has(id)) throw new UserError(TEXT.STOP_FIRST);
+        if (this.server.processManager.get(id) || this.server.processManager.starting.has(id)) throw new UserError(t('work.previewFolder'));
     }
 
     // Saves `fields` unless `check` throws. It is asked again after the save: a preview or a publish that read the record
@@ -189,8 +212,8 @@ class StudioProjects {
     // --- Folders ---
 
     async chooseFolder(options) {
-        if (!this.desktop) throw new UserError(TEXT.DESKTOP_ONLY);
-        if (this.dialogOpen) throw new UserError(TEXT.DIALOG_OPEN);
+        if (!this.desktop) throw new UserError(t('error.desktopOnly'));
+        if (this.dialogOpen) throw new UserError(t('error.dialogOpen'));
         this.dialogOpen = true;
         try {
             const picked = await this.server.chooseFolderHandler(options);
@@ -202,7 +225,7 @@ class StudioProjects {
     async askFolder(options, typed) {
         if (this.desktop) return this.chooseFolder(options);
         const text = str(typed).trim().replace(/^(["'])(.*)\1$/s, '$2').trim();
-        if (!path.isAbsolute(text)) throw new UserError(TEXT.FULL_PATH);
+        if (!path.isAbsolute(text)) throw new UserError(t('folder.fullPath'));
         return text;
     }
 
@@ -216,10 +239,10 @@ class StudioProjects {
 
     async checkFolder(folder) {
         const here = await folders.look(folder);
-        if (!here.stat) throw new UserError(TEXT.NOT_FOUND);
+        if (!here.stat) throw new UserError(t('folder.notFound'));
         const above = await folders.lineage(here.path);
         const own = await this.studioFolders();
-        if (above.some(a => [...own.data, ...own.app].some(o => folders.same(a, o)))) throw new UserError(TEXT.STUDIO_FOLDER);
+        if (above.some(a => [...own.data, ...own.app].some(o => folders.same(a, o)))) throw new UserError(t('folder.ofStudio'));
         return { ...here, above, own };
     }
 
@@ -227,9 +250,9 @@ class StudioProjects {
     async checkSite(folder) {
         const here = await this.checkFolder(folder);
         const home = await folders.lineage(os.homedir());
-        if (folders.isDisk(here.path) || home.some(h => folders.same(h, here))) throw new UserError(TEXT.TOO_WIDE);
+        if (folders.isDisk(here.path) || home.some(h => folders.same(h, here))) throw new UserError(t('folder.tooWide'));
         for (const o of here.own.data) {
-            if ((await folders.lineage(o.path)).some(l => folders.same(l, here))) throw new UserError(TEXT.STUDIO_FOLDER);
+            if ((await folders.lineage(o.path)).some(l => folders.same(l, here))) throw new UserError(t('folder.ofStudio'));
         }
         return here;
     }
@@ -237,7 +260,7 @@ class StudioProjects {
     // --- Operations: each returns the page to go to ---
 
     async open(typed) {
-        const picked = await this.askFolder(TEXT.CHOOSE_SITE, typed);
+        const picked = await this.askFolder(folderDialog('site'), typed);
         if (!picked) return '/index.html';
         return this.exclusive(async () => {
             const here = await this.checkSite(picked);
@@ -261,14 +284,14 @@ class StudioProjects {
 
     async create(typedName, typedParent) {
         const name = checkFolderName(typedName);
-        const picked = await this.askFolder(TEXT.CHOOSE_PLACE(name), typedParent);
+        const picked = await this.askFolder(folderDialog('place', { name }), typedParent);
         if (!picked) return `/new.html?name=${enc(name)}`;
         return this.exclusive(async () => {
             const parent = await this.checkFolder(picked);
             const target = path.join(parent.path, name);
             const known = await this.located();
             const inside = known.find(p => !p.rec.removed && p.stat && parent.above.some(a => folders.same(a, p)));
-            if (inside) throw new UserError(TEXT.INSIDE(inside.rec.name));
+            if (inside) throw new UserError(t('folder.inside', { name: inside.rec.name }));
             // Records of a folder that was there before
             const gone = [];
             for (const p of known) {
@@ -276,7 +299,7 @@ class StudioProjects {
                 if (p.path === target || folders.same(await folders.look(path.dirname(p.path)), parent)) gone.push(p.rec);
             }
             const pointing = gone.find(r => !r.removed);
-            if (pointing) throw new UserError(TEXT.POINTS_THERE(pointing.name));
+            if (pointing) throw new UserError(t('folder.pointsThere', { name: pointing.name }));
 
             const id = await this.makeProject(name, target);
             // A removed record of the old folder would send the new site to the old one's server later
@@ -289,7 +312,7 @@ class StudioProjects {
     // was made here is deleted, never recursively.
     async makeProject(name, target) {
         try { fs.mkdirSync(target); } catch (e) {
-            if (e.code === 'EEXIST') throw new UserError(TEXT.EXISTS(name));
+            if (e.code === 'EEXIST') throw new UserError(t('folder.exists', { name }));
             throw e;
         }
         const made = [];
@@ -299,7 +322,7 @@ class StudioProjects {
             try { fs.writeFileSync(fd, content); } finally { fs.closeSync(fd); }
         };
         try {
-            write('index.html', TEXT.STARTER_PAGE);
+            write('index.html', starterPage());
             write('bracify.js', fs.readFileSync(ENGINE_FILE));
             if (settings.ensureTimeZone(target)) made.push(path.join(target, '_sys', 'settings.json'));
             return await this.add({ name, path: target });
@@ -312,9 +335,9 @@ class StudioProjects {
 
     async changeFolder(id, typed) {
         const before = await this.findRecord(id);
-        const check = () => { this.refusePreview(id); this.refuseWork(id, TEXT.THEN_FOLDER); };
+        const check = () => { this.refusePreview(id); this.refuseWork(id, 'Folder'); };
         check();
-        const picked = await this.askFolder(TEXT.CHOOSE_FOLDER(before.name), typed);
+        const picked = await this.askFolder(folderDialog('folder', { name: before.name }), typed);
         if (!picked) return projectPage(id);
         return this.exclusive(async () => {
             const rec = await this.findRecord(id);
@@ -322,7 +345,7 @@ class StudioProjects {
             const others = (await this.located()).filter(p => folders.same(p, here));
             if (others.some(p => p.rec.id === rec.id)) return projectPage(id);
             const listed = others.find(p => !p.rec.removed);
-            if (listed) throw new UserError(TEXT.USED_BY(listed.rec.name));
+            if (listed) throw new UserError(t('folder.usedBy', { name: listed.rec.name }));
             await this.updateUnless(rec, { path: here.path }, check);
             // A hidden record of this folder has no more use, unless it is the only way back to its published site
             for (const p of others) if (!hasTarget(p.rec)) await db.remove('projects', { id: p.rec.id });
@@ -333,11 +356,11 @@ class StudioProjects {
     async edit(id, body) {
         await this.findRecord(id);
         const name = str(body.name).trim();
-        if (!name) throw new UserError(TEXT.NAME_EMPTY);
-        if (Array.from(name).length > MAX_NAME) throw new UserError(TEXT.NAME_LONG);
+        if (!name) throw new UserError(t('name.empty'));
+        if (Array.from(name).length > MAX_NAME) throw new UserError(t('name.long'));
         const text = str(body.port).trim();
         const port = Number(text);
-        if (text && !(/^\d+$/.test(text) && port >= 1 && port <= 65535)) throw new UserError(TEXT.PORT);
+        if (text && !(/^\d+$/.test(text) && port >= 1 && port <= 65535)) throw new UserError(t('name.port'));
         await this.update(id, { name, port: text ? port : '' });
         return projectPage(id, '&notice=saved');
     }
@@ -345,7 +368,7 @@ class StudioProjects {
     // Only hides the record: the folder and its files are never touched
     async remove(id) {
         const rec = await this.findRecord(id);
-        await this.updateUnless(rec, { removed: true, removed_at: this.server.now().toISOString() }, () => this.refuseWork(id, TEXT.THEN_REMOVE));
+        await this.updateUnless(rec, { removed: true, removed_at: this.server.now().toISOString() }, () => this.refuseWork(id, 'Remove'));
         await this.server.processManager.stopWhenStarted(id);
         await this.update(id, { status: 'stopped', pid: '' });
         return '/index.html?notice=removed';
@@ -353,9 +376,9 @@ class StudioProjects {
 
     async show(id) {
         const rec = await this.findRecord(id);
-        if (typeof this.server.showFolderHandler !== 'function') throw new UserError(TEXT.DESKTOP_ONLY);
+        if (typeof this.server.showFolderHandler !== 'function') throw new UserError(t('error.desktopOnly'));
         const folder = str(rec.path) ? path.resolve(rec.path) : '';
-        if (!folder || !(await folders.statFolder(folder))) throw new UserError(TEXT.NOT_FOUND);
+        if (!folder || !(await folders.statFolder(folder))) throw new UserError(t('folder.notFound'));
         const page = path.join(folder, 'index.html');
         await this.server.showFolderHandler(fs.existsSync(page) ? page : folder);
         return projectPage(id);
@@ -369,7 +392,7 @@ class StudioProjects {
                 res.redirect(303, await run(id, body));
             } catch (e) {
                 this.logger(`[Studio] projects/${name} error: ${e && (e.userSafe ? e.message : e.stack || e.message)}`);
-                const text = e && e.userSafe ? e.message : (name === 'create' && e && WRITE_MESSAGES[e.code]) || TEXT.UNEXPECTED;
+                const text = e && e.userSafe ? e.message : t((name === 'create' && e && WRITE_MESSAGES[e.code]) || 'error.unexpected');
                 res.redirect(303, this.server.withError(errorPage(id, body), text));
             }
         });
