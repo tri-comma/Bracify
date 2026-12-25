@@ -45,6 +45,14 @@ When the settings screen saves, it keeps entries Bracify does not know.
 | How often external feeds are fetched again ([external feeds](./attributes.md#external-feeds-rss--atom)) | "Feed cache (minutes)" on the settings screen (`feedCacheMinutes`; a whole number from 1 to 1440) | 30 | None | Implemented |
 | Maximum size of an uploaded file ([file uploads](./files.md#validation)) | "Max upload size (MB)" on the settings screen (`uploadMaxMB`; a whole number from 1 to 100, per file) | 5 | None | Implemented |
 
+## Settings of Studio itself
+
+Settings for the whole of Studio on this computer, not for a project. They are stored in `.bracify/studio/data.db` in your home folder. They are never written to a project folder and are not part of a publish or an export.
+
+| Setting | Studio screen | Default | Override environment variable | Status |
+|---|---|---|---|---|
+| Studio's display language ([display language](./studio.md#display-language)) | "Language / 言語" in the menu at the top of every screen (same as this computer, 日本語, English) | The language of the computer; English when that is neither Japanese nor English | None | Implemented |
+
 ## Runtime settings (users never touch them)
 
 Values Bracify decides automatically when it sets up a server. Users do not need to set them.

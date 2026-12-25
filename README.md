@@ -40,11 +40,11 @@ Bracifyは「マークアップだけでアプリが作れる」というシン�
 
 [Releases](https://github.com/tri-comma/Bracify/releases) から、お使いの PC に合う `Bracify-Studio-…zip` をダウンロードし、展開して起動します（Node.js は不要）。手順は[インストールと起動](./docs/ja/install.md)にあります。「Source code」は Studio ではないので選ばないでください。`Bracify-Studio-` で始まる zip がまだ無いときと Linux では、[ソースから起動](./docs/ja/deployment.md#開発フロー)してください。
 
-Studio が起動したら、「New project」で新しいプロジェクトを作ります（フォルダと `index.html` ができます）。画面の詳細は [Studio](./docs/ja/studio.md) を参照してください。
+Studio が起動したら、「新しく作る」で新しいプロジェクトを作ります（フォルダと `index.html` ができます）。画面の詳細は [Studio](./docs/ja/studio.md) を参照してください。
 
 ### 2. HTMLの作成
 
-できた `index.html` をいつものエディタで開き（Studio の「Show files」で場所を表示できます）、以下の内容に書き換えます。
+できた `index.html` をいつものエディタで開き（Studio の「ファイルを表示」で場所を表示できます）、以下の内容に書き換えます。
 
 ```html
 <!DOCTYPE html>
@@ -74,7 +74,7 @@ Studio が起動したら、「New project」で新しいプロジェクトを�
 
 ### 4. 実行
 
-Studio で「Start preview」を押し、「Open preview」を押すと、ブラウザに `Hello Bracify!` と表示されます。
+Studio で「プレビューを開始」を押し、「プレビューを開く」を押すと、ブラウザに `Hello Bracify!` と表示されます。
 サーバーは起動時に `index.html` と `info.json` を読み込み、メモリ上で SSI（部品結合）を解決してレスポンスを返します。
 ファイルを編集して保存すると、OSレベルの監視により、メモリ上のテンプレートも即座に更新されます。
 
@@ -167,7 +167,7 @@ Chrome / Edge で `index.html` をダブルクリックして開き、プロジ�
 
 ### Studio のデータ管理と雛形生成
 
-Studio は HTML からエンティティとスキーマを自動で拾い、データの一覧・登録・編集・削除と、一覧・編集ページの雛形（Scaffold）生成を行います。
+Studio は HTML からエンティティとスキーマを自動で拾い、データの一覧・登録・編集・削除と、一覧・編集ページの雛形の生成を行います。
 
 ## 現在の制限
 
@@ -176,7 +176,7 @@ Bracify は開発初期のプロジェクトです。次の点を理解した上
 - **ローカルモードは読み取り専用**です。`file://` ではフォームの保存ができません（[#56](https://github.com/tri-comma/Bracify/issues/56)）。
 - **認証は管理者ログインだけです**。公開したサイト（本番モード）では、データの書き込みは管理者だけに限られ、誰でも送れるフォームは `data-t-access="public"` で開放します（[管理者ログインと書き込みの保護](./docs/ja/auth.md)）。一般の利用者のアカウントはまだありません（[#112](https://github.com/tri-comma/Bracify/issues/112)）。
 - **ファイルのアップロードはサーバーモードだけ**です。ローカルモード（`file://`）と静的ビルドは、アップロードしたファイルを扱いません（[ファイルのアップロード](./docs/ja/files.md)）。
-- **公開先は、SSH でログインできる Linux サーバーです**。Studio の「Publish」で、自分のサーバー（VPS など）に公開・更新できます（[デプロイメント](./docs/ja/deployment.md#studio-から公開する)）。特定のホスティングサービス向けの機能はありません。読み取り専用のサイトなら、静的ビルドを静的ホスティングに置くこともできます。
+- **公開先は、SSH でログインできる Linux サーバーです**。Studio の「公開」で、自分のサーバー（VPS など）に公開・更新できます（[デプロイメント](./docs/ja/deployment.md#studio-から公開する)）。特定のホスティングサービス向けの機能はありません。読み取り専用のサイトなら、静的ビルドを静的ホスティングに置くこともできます。
 
 ## ドキュメント
 
@@ -185,7 +185,7 @@ Bracify は開発初期のプロジェクトです。次の点を理解した上
 | ファイル | 内容 |
 | --- | --- |
 | [`docs/ja/README.md`](./docs/ja/README.md) | ドキュメントの目次 |
-| [`docs/ja/studio.md`](./docs/ja/studio.md) | Bracify Studio（プロジェクトの一覧、プレビュー、データ管理、Scaffold） |
+| [`docs/ja/studio.md`](./docs/ja/studio.md) | Bracify Studio（プロジェクトの一覧、プレビュー、データ管理、公開、表示言語） |
 | [`docs/ja/project-structure.md`](./docs/ja/project-structure.md) | プロジェクト構成、レンダリング仕様（SSR / CSR / SPA）、クライアント側エンジンの読み込み |
 | [`docs/ja/attributes.md`](./docs/ja/attributes.md) | カスタム属性（`data-t-include` `data-t-source` `data-t-list` `data-t-if` など）、フォームとデータ保存 |
 | [`docs/ja/pipes.md`](./docs/ja/pipes.md) | パイプ（加工フィルタ）と標準フィルタ |

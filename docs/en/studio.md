@@ -15,6 +15,19 @@ To get and start Studio, see [Install and Start](./install.md).
 - **Outside links**: Pages outside Studio, such as previews, published sites and the documentation, open in your usual browser.
 - **Log**: "Help" > "Show log" in the menu shows the file with the log of Studio and the previews. Use it when something goes wrong.
 
+### Display language
+
+Studio's screens can be shown in Japanese and English. At first they follow the language of the computer. When that is neither Japanese nor English, they are in English.
+
+- **To change it**: on any screen, press "Language / 言語" in the menu at the top, and press the button of a language. It changes right away. "Language / 言語" and the names of the languages ("日本語" and "English") look the same in every language, so you can go back even from a language you cannot read. "Same as this computer" goes back to how it was at first.
+- **What changes**: the screens, the errors and notices, and the app's menu and dialogs change. A Studio screen that is open somewhere else too, such as a browser tab, changes when you reload it. Texts that were already written, such as the log of an earlier publish, stay in the language of that time.
+- **What does not change**: the pages and data of your site, and the texts of published sites. The log is mostly in English. Texts returned by a server or another program are shown as they came (mostly in English). The windows for choosing a file, and texts of the browser's own parts such as "Choose File", are in the language of the computer.
+- **The language of pages Studio makes**: the page of a new project and the scaffolds of the Data Manager (list and edit pages, inbox page) are made in the display language of that moment (`<html lang>` and texts such as buttons). Pages that already exist do not change when you change the display language.
+- **Where it is stored**: as a [setting of Studio itself](./settings.md#settings-of-studio-itself), not in a project. It is not part of a publish or an export.
+- **When Studio cannot start**: what appears before the setting can be read is in the language of the computer.
+
+This documentation uses the names of the English screens. [Studio Terms](./studio-terms.md) lists the Japanese ones next to them.
+
 ### Where the project list is stored
 
 The project list is stored in `.bracify/studio/data.db` in your home folder. It is not stored in Studio's own app folder, so the list stays when you replace Studio with a new version.
@@ -51,7 +64,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - `POST /_sys/server/start` and `POST /_sys/server/stop` (field: `id`) start and stop it, then redirect (303) to `data-t-redirect`, else the Referer, else `/`. On failure, `?error=message` is appended.
   - Free ports are searched upward from "Port" (3000 when empty), and the port actually used is saved in "Port". A port that another app uses is never chosen.
   - When Studio ends, even unexpectedly, the previews end too.
-- **Protection of Studio's operations**: Studio and its previews can be opened only on the computer that runs Studio. Studio accepts operations only from its own screens; calls from other sites and from pages in a preview are refused with 403. The project list cannot be changed through the [Data API](./data-api.md).
+- **Protection of Studio's operations**: Studio and its previews can be opened only on the computer that runs Studio. Studio accepts operations only from its own screens; calls from other sites and from pages in a preview are refused with 403. The project list cannot be changed through the [Data API](./data-api.md). `?error=message` comes with a mark (`errorKey`) that shows the text was written by Studio, and a text whose mark does not match is not shown. This keeps an address made by somebody else from showing false instructions.
 - **Data Manager**:
   - Automatically collects entities and schema from the project's HTML, and provides data listing, create/edit/delete (CRUD) and scaffolding. The pages are `studio/data/index.html?project=<id>` (entity list) and `studio/data/entity.html?project=<id>&entity=<name>` (schema, records, create form), all JavaScript-free SSR forms.
   - **Entity discovery**: scans every `*.html` in the project (excluding `node_modules`, `_sys` and files and folders starting with `.`; `_parts` is included) and collects entities from:
@@ -108,6 +121,10 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - SSR data source: `_sys/studio/export.json?project=<id>`. Returns the export folder (`{export.dir}`), the list of what does not work on a static host (`export.warnings`; each item has `page` (the page path) and `kind` (`form`, `query`, `admin` or `today`)), the list of names starting with `.` that are not exported (`export.leftOut`; each item has `name`, the path, ending with `/` for a folder), and the record of the last export (`{export.last.at}`, `{export.last.files}`).
   - The export folder and the list of files written last time (with a hash of each file's content) are stored in Studio's own `projects` record (`exportDir`, `exportFiles`).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
+- **Display language**:
+  - The "Language / 言語" screen (`studio/language.html`; how to use it: [display language](#display-language)).
+  - `POST /_sys/studio/language` (field: `language` = `auto` (the language of the computer), `ja` or `en`): saves it and redirects (303) to `/language.html`. With any other value nothing is saved and `?error=` is appended.
+  - SSR data source: `studio.languages` of `_sys/studio/studio.json` (each item has `value`, `label` and `isSelected`).
 
 ## 3. Automatic preview updates
 
