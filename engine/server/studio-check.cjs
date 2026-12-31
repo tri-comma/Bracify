@@ -156,6 +156,7 @@ class StudioCheck {
         const isName = rule === 'name' || ATTRIBUTE_RULES.has(rule);
         const note = rule === 'name' ? t('check.asText') : rule === 'if-name' ? t('check.spaces') : '';
         if (values.like) return { fix: t('check.like', values), note };
+        if (values.inList) return { fix: t('check.inList', values), note };
         if (isName) return { fix: t('check.load'), note };
         if (rule === 'content-unmatched' && !values.names) return { fix: t('check.noContent'), note };
         return { fix: t(`check.${rule}.fix`, values), note };

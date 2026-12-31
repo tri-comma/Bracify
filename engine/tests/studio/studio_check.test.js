@@ -73,6 +73,17 @@ test('a part of several pages is listed once, with its pages', async () => {
     assert.deepStrictEqual(items.map(i => [i.file, i.pagesText]), [['_parts/a.html', 'When loaded in 4 pages, such as 1.html, 2.html, 3.html']]);
 });
 
+test('a field in a list without the name of the list: what to write', async () => {
+    const { id } = await add({ 'index.html': page('<p data-t-list="articles">{title}</p>') });
+    const line = async () => textOf((await open(`/check.html?project=${id}`)).querySelector('.findings'));
+    const en = await line();
+    assert.ok(en.includes('Write {articles.title} (inside a list, the name of the list comes first).'), en);
+    await studio.post('/_sys/studio/language', { language: 'ja' });
+    const ja = await line();
+    assert.ok(ja.includes('{articles.title} と書いてください'), ja);
+    await studio.post('/_sys/studio/language', { language: 'auto' });
+});
+
 test('the fields of data.db count, and the file is only read', async () => {
     const { id, dir } = await add({ 'index.html': page('{articles.note} {articles.nothing}<form method="post" action="/_sys/data/site.json?_method=PUT"><input name="title"></form>') });
     const dbm = await db.openProject(dir);

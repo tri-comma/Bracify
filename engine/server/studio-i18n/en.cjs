@@ -385,6 +385,7 @@ module.exports = {
     'check.attribute.text': '{attr}="{value}": this page has no data named "{name}".',
     'check.name.text': 'This page has no data named "{name}" ({raw}).',
     'check.like': 'Did you mean "{like}"?',
+    'check.inList': 'Write {{inList}} (inside a list, the name of the list comes first).',
     'check.load': 'Load the data with data-t-source, or correct the name.',
     'check.asText': 'To show { } as text, write \\{.',
     'check.spaces': 'A space in a condition means "and". A value cannot have spaces.',

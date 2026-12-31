@@ -385,6 +385,7 @@ module.exports = {
     'check.attribute.text': '{attr}="{value}" の「{name}」というデータは、このページにありません。',
     'check.name.text': '「{raw}」の「{name}」というデータは、このページにありません。',
     'check.like': '「{like}」の打ち間違いではありませんか。',
+    'check.inList': '{{inList}} と書いてください（一覧の中では、一覧の名前を前に付けます）。',
     'check.load': 'data-t-source でデータを読み込むか、名前を直してください。',
     'check.asText': '{ } を文字として見せるなら、\\{ と書きます。',
     'check.spaces': '条件の空白は「かつ」の意味です。値に空白は使えません。',

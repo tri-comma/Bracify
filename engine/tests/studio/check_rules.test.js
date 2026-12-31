@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const { check, LIMITS } = require('../../server/check/index.cjs');
 const { isNear } = require('../../server/check/rules.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
+const Projects = require('../../server/studio-projects.cjs');
 const Templates = require('../../server/studio-templates.cjs');
 const i18n = require('../../server/studio-i18n/index.cjs');
 const { TEMPLATES_SRC, tempDir, removeTempDirs, snapshot } = require('../helpers/studio.cjs');
@@ -82,6 +83,20 @@ test('names that look alike', () => {
     for (const [a, b] of [['tag', 'tags'], ['new', 'news'], ['site', 'menu'], ['item', 'team'], ['article', 'author'], ['x', 'y'], ['products', 'projects2']]) assert.ok(!isNear(a, b), `${a} ${b}`);
 });
 
+// The engine takes the element out, so nothing inside it is used
+const EDIT = '<form data-t-scope="article" method="post" action="/_sys/data/articles.json"><h2 data-t-if="article">{article.title}</h2><h2 data-t-if="!article">New</h2><ul data-t-if="article.tags"><li data-t-list="article.tags">{article.tags}</li></ul><input name="title"></form>';
+passes('inside an element that is taken out', [[EDIT]]);
+finds('an element that is taken out, but nothing inside it', [
+    ['W if-name index.html:5', '<div data-t-if="false"><p data-t-list="old">{old.a}</p></div>'],
+    ['W if-name index.html:5', '<div data-t-if="article"><form data-t-scope="category">{category.name}</form></div>'],
+    ['W if-name index.html:5', `<div data-t-if="debug"><p data-t-if="late">{late.title}{artcles.title}</p></div><link data-t-source="late" href="_sys/data/articles.json">`],
+    ['E list-name index.html:5', '<p data-t-list="artcles" title="{old.a}">{artcles.title}{title}<i data-t-list="old">{old.x}</i></p>'],
+    // It stays: the value is another one, or has an empty one
+    [['E name index.html:5', 'W if-name index.html:5'], '<p data-t-if="products:ne=1">{artcles.title}</p>'],
+    [['E name index.html:5', 'W if-name index.html:5'], '<p data-t-if="products.x=1,">{artcles.title}</p>'],
+    ['E name index.html:5', '<p data-t-if="!products">{artcles.title}</p>']
+]);
+
 finds('data used before its source', [
     ['E source-order index.html:5', '<ul><li data-t-list="books">{books.title}</li></ul><link data-t-source="books" href="_sys/data/books.json">'],
     ['W source-order index.html:5', '<p>{books.title}</p><link data-t-source="books" href="_sys/data/books.json">'],
@@ -145,9 +160,9 @@ passes('includes', [
     ['<div data-t-include="_parts/l.html"><p data-t-content="any">x</p></div>', {}, { '_parts/l.html': '<main data-t-content></main>' }]
 ]);
 
-finds('conditions', ['articles.status == A', 'articles.x==A', 'articles.x > 3', 'articles.x>3', 'articles && _sys.query.q', 'articles.x = A', 'articles.x!=A', 'articles.x:eq=1', '!articles.x=A', '!articles>x', '!articles.x:ne=foo', '=x', '!']
+finds('conditions', ['articles.status == A', 'articles.x==A', 'articles.x > 3', 'articles.x>3', 'articles && _sys.query.q', 'articles.x = A', 'articles.x!=A', 'articles.x:eq=1', '!articles.x=A', '!articles>x', '!articles.x:ne=foo', '!articles.x:ne=a,b', '=x', '!']
     .map(c => ['E if-format index.html:5', `<p data-t-if="${c.replace(/&/g, '&amp;')}">x</p>`]));
-passes('conditions', ['_sys.query.q=', '!articles.x=true,false', 'articles.a:ne=x&gt;y', 'articles.a=x:y', 'articles.price:gte=3 articles.price:lt=5', 'articles.id={?id}', '{?flag}', 'articles.a={articles.b | default: \'x y\'}']
+passes('conditions', ['_sys.query.q=', '!articles.x=true,false', '!articles:ne=true', '!products:ne=false', '!articles.x:ne={?q}', '!articles.x:ne=', '!articles:lt=1', '!articles.price:gte=3', 'articles.a:ne=x&gt;y', 'articles.a=x:y', 'articles.price:gte=3 articles.price:lt=5', 'articles.id={?id}', '{?flag}', 'articles.a={articles.b | default: \'x y\'}']
     .map(c => [`<p data-t-if="${c}">x</p>`]));
 
 finds('pipes', [
@@ -246,6 +261,23 @@ test('a page with the element twice does not stand for a page without the proble
     files['b.html'] = files['a.html'];
     assert.deepStrictEqual((await run(files)).found, ['W if-name _parts/a.html:1']);
 });
+test('a part that shows its elements only on the pages with their data', async () => {
+    const ARTICLE = '<link data-t-source="article" href="_sys/data/articles.json?id={?id}">', CATEGORY = '<link data-t-source="category" href="_sys/data/categories.json?id={?c}">';
+    const using = (part, ...heads) => run({ '_parts/n.html': part, ...Object.fromEntries(heads.map((head, i) => [`${i}.html`, page('<div data-t-include="_parts/n.html"></div>', { head })])) });
+    const CATEGORIES = '<link data-t-source="categories" href="_sys/data/categories.json">';
+    for (const attr of ['data-t-if', 'data-t-list']) {
+        const crumb = `<p ${attr}="article"><a href="/?c={category.id}">{category.name}</a> &gt; {article.title}</p>`;
+        assert.deepStrictEqual((await using(crumb, ARTICLE + CATEGORY, CATEGORIES)).found, [], attr);
+    }
+    assert.deepStrictEqual((await using(EDIT.replace(/<ul.*<\/ul>/, ''), ARTICLE, ARTICLES)).found, [], 'a form for a new record and for an old one');
+    // Whether it is shown is only known at the visit
+    assert.deepStrictEqual((await using('<p data-t-if="_sys.query.id">{article.title}</p>', ARTICLE, ARTICLES)).found, ['W name _parts/n.html:1']);
+    assert.deepStrictEqual((await using('<div data-t-if="_sys.query.id"><b>{article.title}</b></div>', ARTICLES)).found, ['W name _parts/n.html:1']);
+    assert.deepStrictEqual((await using('<div data-t-if="_sys.query.id"><p data-t-scope="artcles">{title}</p></div>', ARTICLES)).found.filter(f => f.includes('scope-name')), ['W scope-name _parts/n.html:1']);
+    assert.deepStrictEqual((await using('<p data-t-scope="artcles">{artcles.title}</p>', ARTICLES)).found.filter(f => f.includes('scope-name')), ['E scope-name _parts/n.html:1']);
+    // Written in the page itself
+    assert.deepStrictEqual(await of('<p data-t-if="_sys.query.id">{artcles.title}</p>'), ['E name index.html:5']);
+});
 test('a { } of a part is wrong as soon as one page does not have the data', async () => {
     const files = { '_parts/layout.html': '<h1>{artcles.title}</h1><main data-t-content></main>', 'a.html': inLayout(ARTICLES), 'b.html': inLayout('<link data-t-source="artcles" href="_sys/data/articles.json">') };
     const r = await run(files);
@@ -269,6 +301,10 @@ test('the examples, the templates, a blank project and the pages that Studio mak
     assert.deepStrictEqual([example.found, example.skipped], [[], []]);
     for (const language of ['ja', 'en']) {
         i18n.choose(language);
+        const blank = Object.fromEntries(Projects.prototype.starterFiles().map(f => [f.rel, f.content]));
+        assert.deepStrictEqual(Object.keys(blank), ['index.html']);
+        const { found, skipped } = await run(blank);
+        assert.deepStrictEqual([found, skipped], [[], []], `${language} blank`);
         const templates = new Templates(TEMPLATES_SRC, () => { });
         for (const { id } of templates.list()) {
             const dir = project(Object.fromEntries(templates.files(id).map(f => [f.rel, f.content])));

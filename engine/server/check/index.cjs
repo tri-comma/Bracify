@@ -344,7 +344,7 @@ class Page {
     }
     missing(name, ctx) {
         const root = name.split('.')[0];
-        if (this.isClosed || ctx.inScope || this.isKnown(name) || (ctx.muted && ctx.muted.has(root))) return null;
+        if (this.isClosed || ctx.inScope || ctx.isGone || this.isKnown(name) || (ctx.muted && ctx.muted.has(root))) return null;
         return { root, later: this.has(this.sources, name), like: this.like(root) };
     }
     like(root) {

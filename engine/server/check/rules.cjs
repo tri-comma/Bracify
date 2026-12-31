@@ -45,6 +45,9 @@ const holesOf = (text) => (text && text.includes('{') && !Bracify.hasNestedPlace
 
 // --- Names of data. page.missing(path, ctx): null for a name that the page has (or that cannot be judged), else { root, like, later } ---
 
+// A part shows something behind a data-t-if: the pages without the data may be those where it is hidden, which only the visit decides
+const mayBeHidden = (page, ctx) => ctx.hasIf && page.isInPart(ctx.at);
+
 // {article.title}: stays on the page as it is written, or is empty inside a list
 function name(page, hole, ctx, where) {
     const key = hole.key.trim(), isSum = Bracify.isArithmeticExpression(key);
@@ -53,13 +56,15 @@ function name(page, hole, ctx, where) {
     for (const path of paths) {
         if (!PATH_RE.test(path)) continue;
         const isSample = ctx.code && !ctx.inList;
-        if (!isSample && !ctx.inScope && !page.isKnown(path)) page.unknownHoles++;
+        if (!isSample && !ctx.isGone && !ctx.inScope && !page.isKnown(path)) page.unknownHoles++;
         const m = page.missing(path, ctx);
         if (!m || isSample) continue;
         const isWord = !path.includes('.') && !hole.pipeExpr; // {title}: outside of a list it may just be a text
-        const isGone = ctx.inList && !isSum;
+        const isEmpty = ctx.inList && !isSum;
+        const isError = (isEmpty || (m.like && !isWord)) && !mayBeHidden(page, ctx);
+        const inList = ctx.list && !isSum && !path.includes('.') ? `${ctx.list}.${path}` : ''; // what it should have been
         if (m.later) sourceOrder(page, m, ctx, where);
-        else if (isGone || m.like || !isWord) page.add('name', isGone || (m.like && !isWord) ? 'error' : 'warning', ctx, m.root, { raw: hole.match, name: m.root, like: m.like }, where);
+        else if (isEmpty || m.like || !isWord) page.add('name', isError ? 'error' : 'warning', ctx, m.root, { raw: hole.match, name: m.root, like: m.like, inList }, where);
     }
 }
 
@@ -77,7 +82,7 @@ function listName(page, value, ctx) {
 // Called after the content: a form for a new record may have a scope without data, which is only wrong when a { } inside needs it
 function scopeName(page, value, m, ctx) {
     if (m.later) sourceOrder(page, m, ctx, { attr: 'data-t-scope' });
-    else page.add('scope-name', 'error', ctx, m.root, { attr: 'data-t-scope', value, name: m.root, like: m.like }, { attr: 'data-t-scope' });
+    else page.add('scope-name', mayBeHidden(page, ctx) ? 'warning' : 'error', ctx, m.root, { attr: 'data-t-scope', value, name: m.root, like: m.like }, { attr: 'data-t-scope' });
 }
 
 // The parts of a condition as the engine reads them: { key, op, value }, every { } as HOLE
@@ -91,7 +96,7 @@ const isBadCondition = ({ key, op, value }) => {
     if (!field || field.endsWith('!') || /[<>&|]/.test(field)) return true;
     if (op === '=' && (/:[a-z]+$/i.test(field) || value.startsWith('='))) return true;
     if (!not || !op) return false;
-    return op !== '=' || (value !== '' && !value.split(',').some(v => v === 'true' || v === 'false' || v.includes(HOLE)));
+    return (op === '=' || op === ':ne=') && (value !== '' && !value.split(',').some(v => v === 'true' || v === 'false' || v.includes(HOLE)));
 };
 
 function ifFormat(page, text, conditions, ctx) {
@@ -100,19 +105,19 @@ function ifFormat(page, text, conditions, ctx) {
     return true;
 }
 
-// Returns the names without data that hide the element, so that the ones inside it do not matter
 function ifName(page, text, conditions, ctx) {
-    const hidden = [];
-    for (const { key, op, value } of conditions) {
+    for (const { key } of conditions) {
         const not = key.startsWith('!'), path = not ? key.slice(1) : key;
         const m = PATH_RE.test(path) && page.missing(path, ctx);
         if (!m) continue;
-        if (!not && op !== ':ne=' && !(op === '=' && value.split(',').includes(''))) hidden.push(m.root);
         if (m.later) sourceOrder(page, m, ctx, { attr: 'data-t-if' });
         else if (!not || m.like) page.add('if-name', 'warning', ctx, m.root, { attr: 'data-t-if', value: text, name: m.root, like: m.like }, { attr: 'data-t-if' });
     }
-    return hidden;
 }
+
+// Whether a name without data makes the engine take the element out, so that nothing inside it matters
+const isRemoved = (page, conditions, ctx) => !page.isClosed && !ctx.inScope && conditions.some(({ key, op, value }) =>
+    PATH_RE.test(key) && op !== ':ne=' && !(op === '=' && value.split(',').includes('')) && !page.isKnown(key));
 
 // A field that no record and no form has. default / ternary: the author expects that it may be missing.
 function fieldName(page, hole, ctx, where) {
@@ -248,11 +253,11 @@ function scriptPath(page, el) {
 
 // --- One page ---
 
-// Goes through the elements in the order of Engine.processNode(). ctx: { at, visit: this time at the element, inList, inScope, code, muted: Set of names }
+// Goes through the elements in the order of Engine.processNode(). ctx: { at, visit: this time at the element, inList, list: its name, inScope, isGone: inside an element that the
+// engine takes out, hasIf: it or an element around it has a data-t-if, code, muted: Set of names }
 function walk(page, el, ctx) {
     const at = el.getAttribute(AT) || ctx.at, tag = el.tagName.toUpperCase();
     ctx = { ...ctx, at, visit: {}, code: ctx.code || ['CODE', 'PRE', 'KBD', 'SAMP'].includes(tag) };
-    const mute = (names) => { if (names.length) ctx = { ...ctx, muted: new Set([...(ctx.muted || []), ...names]) }; };
     const list = el.getAttribute('data-t-list'), condition = el.getAttribute('data-t-if'), scope = el.getAttribute('data-t-scope');
     const attrs = Array.from(el.attributes).filter(a => a.value.includes('{') && !NOT_BOUND.has(a.name) && !a.name.startsWith('on'))
         .flatMap(a => holesOf(a.value).map(hole => [hole, { attr: a.name }]));
@@ -262,23 +267,23 @@ function walk(page, el, ctx) {
 
     if (el.hasAttribute('data-t-source')) page.known.add(el.getAttribute('data-t-source'));
     if (list) {
-        const m = !hasBrace(list) && page.missing(list, ctx);
-        if (!hasBrace(list) && !ctx.inScope && !page.isKnown(list)) page.unknownHoles++;
+        const isMissing = !hasBrace(list) && !ctx.inScope && !page.isKnown(list);
+        if (isMissing && !ctx.isGone) page.unknownHoles++;
         listName(page, list, ctx);
         page.listNames.add(list);
-        if (m) mute([m.root]); // the element is taken out
-        ctx = { ...ctx, inList: true };
+        ctx = { ...ctx, inList: true, list: hasBrace(list) ? '' : list, isGone: ctx.isGone || (isMissing && !page.isClosed) };
     }
     if (condition) {
         const conditions = conditionsOf(condition);
-        if (!ifFormat(page, condition, conditions, ctx)) mute(ifName(page, condition, conditions, ctx));
+        if (!ifFormat(page, condition, conditions, ctx)) ifName(page, condition, conditions, ctx);
+        ctx = { ...ctx, hasIf: true, isGone: ctx.isGone || isRemoved(page, conditions, ctx) };
     }
     let scopeMissing = null;
     const before = page.unknownHoles;
     if (scope && !hasBrace(scope)) {
         if (ctx.inScope || page.isKnown(scope)) ctx = { ...ctx, inScope: true };
         // In a part, the { } inside say more: they are wrong on this page even when another page has the data
-        else if ((scopeMissing = page.missing(scope, ctx)) && !page.isInPart(at)) mute([scopeMissing.root]);
+        else if ((scopeMissing = page.missing(scope, ctx)) && !page.isInPart(at)) ctx = { ...ctx, muted: new Set([...(ctx.muted || []), scopeMissing.root]) };
     }
     for (const [hole, where] of [...attrs, ...texts]) {
         name(page, hole, ctx, where);
@@ -291,7 +296,7 @@ function walk(page, el, ctx) {
 
 function checkPage(page) {
     const { doc } = page;
-    walk(page, doc.documentElement, { at: page.top, inList: false, inScope: false, code: false, muted: null });
+    walk(page, doc.documentElement, { at: page.top, inList: false, list: '', inScope: false, isGone: false, hasIf: false, code: false, muted: null });
     for (const el of doc.querySelectorAll('[data-t-source]')) { sourceHref(page, el); searchWildcard(page, el); privateList(page, el); }
     for (const el of doc.querySelectorAll(`[${INC}]`)) { includePath(page, el); includeCircular(page, el); contentUnmatched(page, el); }
     for (const el of doc.querySelectorAll('[data-t-include]')) includeVisitor(page, el);
