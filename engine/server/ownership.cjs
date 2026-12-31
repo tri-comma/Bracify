@@ -116,10 +116,14 @@ function fieldScope(forms) {
         if (node.isField && isSimple) return value;
         if (Array.isArray(value) && (node.item || node.isField)) {
             // The places stay: a row without any known field is an empty one
-            return Array.from(value, (row, i) => {
+            let isKnown = !value.length;
+            const rows = Array.from(value, (row, i) => {
                 const kept = row === undefined ? undefined : pick(row, node.item || { ...newNode(), isField: true }, `${name}.${i}`, dropped);
+                if (kept !== undefined) isKnown = true;
                 return kept !== undefined ? kept : isObj(row) ? {} : null;
             });
+            // A list with no known field at all was not sent: the stored one stays
+            return isKnown ? rows : undefined;
         }
         if (isObj(value) && node.children.size) {
             const out = pickKeys(value, node, name, dropped);

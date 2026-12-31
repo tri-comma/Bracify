@@ -32,6 +32,8 @@ test('the fields of a send: names in every form, and what is no field', () => {
     assert.deepStrictEqual(limit({ id: 'x', title: 't', more: 1, 題名: 'j', other: 'o' }), { body: { title: 't', more: 1, 題名: 'j' }, left: ['other'] });
     assert.deepStrictEqual(limit({ meta: { a: 1, b: { c: 2, d: 3 }, e: 4 }, tags: ['a', 'b'] }).body, { meta: { a: 1, b: { c: 2 } }, tags: ['a', 'b'] });
     assert.deepStrictEqual(limit({ rows: [{ name: 'a', price: 1 }, { price: 2 }], items: [{ name: 'b' }] }).body, { rows: [{ name: 'a' }, {}], items: [{ name: 'b' }] });
+    assert.deepStrictEqual(limit({ tags: [{ z: 1 }], rows: [{ price: 1 }, { price: 2 }], title: 't' }), { body: { title: 't' }, left: ['tags.0', 'rows.0.price', 'rows.1.price'] });
+    assert.deepStrictEqual(limit({ tags: [] }).body, { tags: [] });
     assert.deepStrictEqual(limit({ meta: null, title: { a: 1 }, 'meta.e': 1, 'meta[z]': 1, _created_by: 1, _mine: { x: 1 }, constructor: 1 }).body, {});
     assert.deepStrictEqual(Object.keys(limit(JSON.parse('{"__proto__":{"title":1},"title":"x"}')).body), ['title']);
     assert.deepStrictEqual(['title', 'tags', 'meta.a', 'meta', 'items.5.name', 'items', 'none', 'constructor'].map(scope.has), [true, true, true, false, true, false, false, false]);
