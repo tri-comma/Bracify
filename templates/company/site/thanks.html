@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>{t.thanks} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.thanks}</h1>
+        <p>{t.thanksText}</p>
+        <p><a href="index.html">{t.toTop}</a></p>
+    </div>
+</body>
+
+</html>

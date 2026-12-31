@@ -1,0 +1,10 @@
+{
+  "title": {
+    "ja": "お店や会社の紹介サイト",
+    "en": "Shop or company site"
+  },
+  "description": {
+    "ja": "トップ、メニュー（商品・サービス）、お問い合わせのフォームがあります。届いた内容は、管理者だけが見られます。",
+    "en": "A top page, a menu of products or services, and a contact form. Only the administrator can read what is sent."
+  }
+}

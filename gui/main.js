@@ -8,6 +8,7 @@ const { openLog } = require('./log');
 const { t, setPcLanguage, setOnChange } = require('@bracify/engine/server/studio-i18n/index.cjs');
 
 const STUDIO_DIR = path.join(__dirname, '..', 'studio');
+const TEMPLATES_DIR = path.join(__dirname, '..', 'templates');
 const QUIT_TIMEOUT_MS = 10000;
 const CRASH_WINDOW_MS = 60000;
 
@@ -164,7 +165,7 @@ async function open() {
     for (;;) {
         try {
             const started = await startStudio({
-                SystemServer, studioDir: STUDIO_DIR, dataDir, logger, chooseFolder, askAboutEarlierList,
+                SystemServer, studioDir: STUDIO_DIR, templatesDir: TEMPLATES_DIR, dataDir, logger, chooseFolder, askAboutEarlierList,
                 historyFile: path.join(app.getPath('userData'), 'history.json'),
                 showFolder: (target) => shell.showItemInFolder(target)
             });

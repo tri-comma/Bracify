@@ -34,6 +34,17 @@
             <p data-t-if="_sys.query.notice=folder" class="message-ok">{t.project.folderChanged}</p>
             <p data-t-if="_sys.query.notice=saved" class="message-ok">{t.common.saved}</p>
 
+            <div class="card" data-t-if="project.isNew">
+                <span class="section-label">{t.project.next}</span>
+                <ol class="steps">
+                    <li>{t.project.nextLook}
+                        <a data-t-if="project.running project.hasAdmin" href="{project.url}admin.html" target="_blank">{t.project.openAdmin}</a></li>
+                    <li>{t.project.nextEdit}</li>
+                    <li>{t.project.nextPassword}</li>
+                    <li>{t.project.nextPublish2}</li>
+                </ol>
+            </div>
+
             <div class="card" data-t-if="project.missing">
                 <p class="message-warning">{t.project.missing}</p>
                 <p>{t.project.missingHelp}</p>

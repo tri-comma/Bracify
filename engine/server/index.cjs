@@ -155,6 +155,7 @@ class EngineServer {
         // The constructor default stays "dev" so code that builds a server without options keeps writing freely.
         this.dev = options.dev !== undefined ? !!options.dev : (options.watch !== false);
         this.dataDir = options.dataDir || null;
+        this.templatesDir = options.templatesDir || null; // Studio only: the templates of "New project" (#111)
         // Studio answers this computer only (#129)
         this.host = options.host || (options.manageProjects ? '127.0.0.1' : null);
         // A preview started by Studio (start.cjs): every request must be made to localhost or an IP address

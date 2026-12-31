@@ -16,6 +16,7 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Record | レコード | One item of the data |
 | Field | 項目 | One value in a record |
 | Schema | 項目の決まり | The types and rules of the fields, read from the forms |
+| Template | テンプレート | A sample site that a new project starts from |
 | Scaffold | 一覧・編集ページの雛形 | Pages that list and edit the data, made as a starting point |
 | Inbox | 受信一覧 | The page where the administrator sees what forms received |
 | Feed | フィード | News from another site (RSS / Atom) |
@@ -73,6 +74,8 @@ Use the words of this table when you change or add a text of Studio. The names o
 | New project | 新しく作る |
 | Open project | フォルダを開く |
 | Project name | プロジェクトの名前 |
+| Template | テンプレート |
+| Blank | 白紙 |
 | Choose where to create it | 作る場所を選ぶ |
 | Create | 作る |
 | Manage | 管理 |
@@ -96,6 +99,8 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Open preview | プレビューを開く |
 | Stop preview | プレビューを停止 |
 | Show files | ファイルを表示 |
+| What to do next | 次にすること |
+| Open the administrator page | 管理者用のページを開く |
 | Change folder | フォルダを変更 |
 | Data | データ |
 | Settings | 設定 |

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="menu" href="_sys/data/menu.json?_sort=order">
+    <title>{t.menu} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.menu}</h1>
+        <div class="item" data-t-list="menu">
+            <h2>{menu.name}</h2>
+            <p>{menu.description}</p>
+            <p class="price">{menu.price}</p>
+        </div>
+    </div>
+</body>
+
+</html>

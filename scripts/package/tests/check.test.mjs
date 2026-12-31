@@ -25,7 +25,7 @@ function makePackage(target) {
     const { resources, executable } = layout(top, target);
     write(executable, 'program');
     for (const f of ['LICENSE.txt', 'LICENSE.electron.txt', 'LICENSES.chromium.html', 'THIRD-PARTY-NOTICES.txt']) write(path.join(top, f), 'license');
-    for (const [from, to] of [['gui', 'app'], ['studio', 'studio'], ['engine', 'node_modules/@bracify/engine']]) {
+    for (const [from, to] of [['gui', 'app'], ['studio', 'studio'], ['templates', 'templates'], ['engine', 'node_modules/@bracify/engine']]) {
         for (const { rel, abs } of listFiles(path.join(head, from))) if (keepRepoFile(rel)) write(path.join(resources, to, rel), fs.readFileSync(abs));
     }
     const appJson = path.join(resources, 'app', 'package.json');

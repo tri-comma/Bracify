@@ -255,6 +255,9 @@ test('decimal places that cannot be kept are pointed out', async () => {
     const warned = async (n) => (await e.plan(csvLine(['n']) + csvLine([n]))).warnings.join().includes('Row 2: n has more digits than can be kept, so the last ones change.');
     for (const n of ['12345678901234.5678', '0.12345678901234567890', "'0.300000000000000001"]) assert.strictEqual(await warned(n), true, n);
     for (const n of ['1.50', '-0.10', '1,200.50', "'0.30000000000000004", "'1.5e-7", '5.', '.5', '0', '0.000', '100', '-12.340']) assert.strictEqual(await warned(n), false, n);
+    // The longest number that is accepted (100 characters), with zeros at the end and with zeros in the middle
+    assert.strictEqual(await warned(`0.1${'0'.repeat(97)}`), false);
+    assert.strictEqual(await warned(`0.1${'0'.repeat(96)}1`), true);
 });
 
 test('"Add new records": a record that is skipped is not checked, but its id is', async () => {

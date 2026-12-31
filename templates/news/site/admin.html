@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="bracify-access" content="admin">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="articles" href="_sys/data/articles.json?_sort=date&_order=desc">
+    <title>{t.admin} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.admin}</h1>
+        <p class="message" data-t-if="_sys.query.saved">{t.saved}</p>
+        <p class="message" data-t-if="_sys.query.deleted">{t.deleted}</p>
+        <p><a class="button" href="edit.html">{t.write}</a></p>
+        <div class="scroll">
+            <table>
+                <tr><th>{t.date}</th><th>{t.title}</th><th>{t.status}</th></tr>
+                <tr data-t-list="articles">
+                    <td>{articles.date | date: 'yyyy/mm/dd'}</td>
+                    <td><a href="edit.html?id={articles.id}">{articles.title}</a></td>
+                    <td><span data-t-if="articles.status=published">{t.published}</span><span data-t-if="articles.status:ne=published">{t.draft}</span></td>
+                </tr>
+            </table>
+        </div>
+    </div>
+</body>
+
+</html>

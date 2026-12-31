@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="bracify-access" content="admin">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="contacts" href="_sys/data/contacts.json?_sort=received_at&_order=desc&_limit=50&_offset={?_offset}">
+    <title>{t.inbox} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.inbox}</h1>
+        <p class="error" data-t-if="_sys.query.error">{_sys.query.error}</p>
+        <p data-t-if="!contacts._total">{t.inboxNone}</p>
+        <div class="item" data-t-list="contacts">
+            <p class="date">{contacts.received_at | date: 'yyyy/mm/dd HH:MM'}</p>
+            <p>{contacts.name}<br>{contacts.email}</p>
+            <p class="text">{contacts.message | lines}</p>
+            <details>
+                <summary>{t.delete}</summary>
+                <p>{t.deleteHelp}</p>
+                <form method="POST" action="/_sys/data/contacts.json?id={contacts.id}&_method=DELETE" data-t-redirect="admin.html">
+                    <button>{t.delete}</button>
+                </form>
+            </details>
+        </div>
+        <p class="pages">
+            <a data-t-if="_sys.query._offset:gt=0" href="admin.html?_offset={_sys.query._offset - 50}">{t.previous}</a>
+            <a data-t-if="contacts._total:gt={_sys.query._offset + 50}" href="admin.html?_offset={_sys.query._offset + 50}">{t.next}</a>
+        </p>
+    </div>
+</body>
+
+</html>

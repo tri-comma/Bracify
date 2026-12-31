@@ -1,0 +1,34 @@
+[
+  {
+    "id": "1",
+    "category": "{t.category1.name}",
+    "count": 12,
+    "name": "{t.item1.name}",
+    "place": "{t.item1.place}",
+    "note": "{t.item1.note}"
+  },
+  {
+    "id": "2",
+    "category": "{t.category1.name}",
+    "count": 3,
+    "name": "{t.item2.name}",
+    "place": "{t.item2.place}",
+    "note": "{t.item2.note}"
+  },
+  {
+    "id": "3",
+    "category": "{t.category2.name}",
+    "count": 40,
+    "name": "{t.item3.name}",
+    "place": "{t.item3.place}",
+    "note": "{t.item3.note}"
+  },
+  {
+    "id": "4",
+    "category": "{t.category3.name}",
+    "count": 5,
+    "name": "{t.item4.name}",
+    "place": "{t.item4.place}",
+    "note": "{t.item4.note}"
+  }
+]

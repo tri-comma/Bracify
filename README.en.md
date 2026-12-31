@@ -40,7 +40,7 @@ Let's start by creating a simple page. It only takes 4 steps.
 
 Download the `Bracify-Studio-…zip` for your computer from [Releases](https://github.com/tri-comma/Bracify/releases), extract it and start Studio (Node.js is not needed). The steps are in [Install and Start](./docs/en/install.md). Do not choose "Source code"; it is not Studio. If there is no zip whose name starts with `Bracify-Studio-` yet, or on Linux, [start from source](./docs/en/deployment.md#development-flow).
 
-Once Studio is running, create a project with "New project" (this makes a folder with an `index.html`). See [Studio](./docs/en/studio.md) for details of the screens.
+Once Studio is running, create a project with "New project" ("Blank" makes a folder with an `index.html`). You can also start from a [template](./docs/en/studio.md#templates): a shop or company site, news, or a list with entry. See [Studio](./docs/en/studio.md) for details of the screens.
 
 ### 2. Create HTML
 

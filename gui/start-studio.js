@@ -3,12 +3,12 @@ const path = require('path');
 const { t } = require('@bracify/engine/server/studio-i18n/index.cjs');
 
 // Starting the Studio server, without anything of Electron so that the tests start it in the same way.
-// options: SystemServer, studioDir, dataDir, historyFile, logger, chooseFolder(options), showFolder(path), and
+// options: SystemServer, studioDir, templatesDir, dataDir, historyFile, logger, chooseFolder(options), showFolder(path), and
 // askAboutEarlierList(files) -> 'retry' | 'skip' | 'quit', asked when an earlier project list could not be read.
 // Resolves { systemServer, url }, or null for 'quit'. On an error everything is closed again before it is thrown.
-async function startStudio({ SystemServer, studioDir, dataDir, historyFile, logger, chooseFolder, showFolder, askAboutEarlierList }) {
+async function startStudio({ SystemServer, studioDir, templatesDir, dataDir, historyFile, logger, chooseFolder, showFolder, askAboutEarlierList }) {
     if (!fs.existsSync(path.join(studioDir, 'index.html'))) throw new Error(`The Studio screens are missing: ${studioDir}`);
-    const systemServer = new SystemServer(logger, dataDir);
+    const systemServer = new SystemServer(logger, dataDir, templatesDir);
     try {
         systemServer.setChooseFolderHandler(chooseFolder);
         systemServer.setShowFolderHandler(showFolder);

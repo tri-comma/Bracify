@@ -415,7 +415,10 @@ class StudioData {
         const kind = m[1];
         const q = Object.fromEntries(new URLSearchParams(m[2] || ''));
         try {
-            if (kind === 'studio') return { desktop: this.projects.desktop, languages: i18n.languages() };
+            if (kind === 'studio') {
+                const templates = this.projects.templates.list();
+                return { desktop: this.projects.desktop, languages: i18n.languages(), templates, hasTemplates: templates.length > 0 };
+            }
             if (kind === 'projects') return await this.projects.forScreen();
             if (kind === 'project') return await this.projects.forScreen(q.project || '');
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));

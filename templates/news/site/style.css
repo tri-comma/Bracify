@@ -1,0 +1,216 @@
+:root {
+    --color: #1d5f8a;
+    --text: #222;
+    --soft: #f5f5f3;
+    --line: #ddd;
+    --alert: #b00020;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    color: var(--text);
+    font-family: system-ui, sans-serif;
+    line-height: 1.8;
+    overflow-wrap: break-word;
+}
+
+a {
+    color: var(--color);
+}
+
+img {
+    max-width: 100%;
+    height: auto;
+}
+
+h1,
+h2,
+h3 {
+    line-height: 1.4;
+    word-break: auto-phrase;
+}
+
+h2 {
+    margin-top: 2.5rem;
+}
+
+header,
+main,
+footer {
+    padding: 1rem max(1rem, calc(50% - 24rem));
+}
+
+header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    border-bottom: 1px solid var(--line);
+}
+
+header .name {
+    margin-right: auto;
+    color: inherit;
+    font-size: 1.1rem;
+    font-weight: bold;
+    text-decoration: none;
+}
+
+footer {
+    margin-top: 3rem;
+    background: var(--soft);
+    font-size: 0.9rem;
+}
+
+.hero {
+    padding: 1rem 0;
+}
+
+.hero img {
+    margin-top: 1rem;
+    border-radius: 8px;
+}
+
+.item {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.item h2,
+.item h3 {
+    margin: 0;
+    font-size: 1.2rem;
+}
+
+.item p {
+    margin: 0.25rem 0;
+}
+
+.item .text {
+    margin: 1rem 0;
+}
+
+.item .text p {
+    margin: 1rem 0;
+}
+
+.item .text h3 {
+    font-size: 1.1rem;
+}
+
+.price {
+    font-weight: bold;
+}
+
+.date,
+.help {
+    color: #666;
+    font-size: 0.9rem;
+}
+
+.message {
+    padding: 0.5rem 1rem;
+    border-left: 4px solid var(--color);
+    background: var(--soft);
+}
+
+.error {
+    color: var(--alert);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 0.5rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    white-space: nowrap;
+}
+
+.scroll {
+    overflow-x: auto;
+}
+
+.photo {
+    width: 4rem;
+}
+
+label {
+    display: block;
+    margin-top: 1rem;
+    font-weight: bold;
+}
+
+input,
+select,
+textarea {
+    width: 100%;
+    padding: 0.6rem;
+    border: 1px solid #888;
+    border-radius: 4px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+
+button,
+.button {
+    display: inline-block;
+    margin-top: 1rem;
+    padding: 0.6rem 1.5rem;
+    border: 0;
+    border-radius: 4px;
+    background: var(--color);
+    color: #fff;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+header button {
+    margin: 0;
+    padding: 0.2rem 0.8rem;
+}
+
+.search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.search input,
+.search select {
+    flex: 1 1 14rem;
+    min-width: 0;
+    width: auto;
+}
+
+.search button {
+    margin: 0;
+}
+
+.pages {
+    display: flex;
+    gap: 1rem;
+}
+
+details {
+    margin-top: 1rem;
+}
+
+details button {
+    margin: 0;
+    background: var(--alert);
+}

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <title>{t.login} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.login}</h1>
+        <p class="error" data-t-if="_sys.query.error">{_sys.query.error}</p>
+        <form method="POST" action="/_sys/auth/login" data-t-redirect="/index.html">
+            <input type="hidden" name="next" value="{_sys.query.next}">
+            <label for="password">{t.password}</label>
+            <input id="password" type="password" name="password" autocomplete="current-password" required>
+            <button>{t.login}</button>
+        </form>
+    </div>
+</body>
+
+</html>

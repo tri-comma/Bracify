@@ -196,7 +196,10 @@ function convertCell(cell, column, stored, info, options) {
 // A decimal number as its digits and the place of its point: 1.50, 0.15e1 and 1.5 are the same
 function digitsOf(text) {
     const [, whole, part = '', exp = '0'] = /^[+-]?(\d*)\.?(\d*)(?:e([+-]?\d+))?$/i.exec(text);
-    const all = (whole + part).replace(/^0+/, ''), digits = all.replace(/0+$/, '');
+    const all = (whole + part).replace(/^0+/, '');
+    let end = all.length;
+    while (end && all[end - 1] === '0') end--; // /0+$/ would start over at every 0 of a long number
+    const digits = all.slice(0, end);
     return digits ? `${digits}e${Number(exp) - part.length + all.length - digits.length}` : '0';
 }
 

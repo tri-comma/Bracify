@@ -5,6 +5,7 @@ const db = require('./db/index.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
 const folders = require('./studio-folders.cjs');
+const StudioTemplates = require('./studio-templates.cjs');
 const i18n = require('./studio-i18n/index.cjs');
 const Bracify = require('../lib/engine.cjs');
 const { t } = i18n;
@@ -13,7 +14,8 @@ const { t } = i18n;
 // server (manageProjects).
 //
 // - POST /_sys/studio/projects/open | create | folder | update | remove | show   (always 303 to a fixed Studio page)
-// - data sources _sys/studio/projects.json, _sys/studio/project.json?project=<id> and _sys/studio/studio.json ({ desktop })
+// - data sources _sys/studio/projects.json, _sys/studio/project.json?project=<id> and _sys/studio/studio.json (what "New
+//   project" can do: { desktop, templates, ... })
 // A removed project keeps its record, hidden with removed / removed_at: the id decides where the published site is on the
 // server, so opening the same folder again must bring back the same id.
 
@@ -24,12 +26,16 @@ const str = (v) => (typeof v === 'string' ? v : '');
 const enc = (v) => encodeURIComponent(str(v));
 const projectPage = (id, extra = '') => `/project.html?id=${enc(id)}${extra}`;
 const byAge = (a, b) => (str(a._created_at) < str(b._created_at) ? -1 : str(a._created_at) > str(b._created_at) ? 1 : 0) || str(a.name).localeCompare(str(b.name)) || (String(a.id) < String(b.id) ? -1 : 1);
+const newPage = (name, template) => `/new.html?name=${enc(name)}&template=${enc(template)}`;
 const hasTarget = (rec) => !!(rec.publish_host || rec.publish_url);
 
 // Two names of one file: macOS and Windows do not tell upper and lower case apart
 const nameKey = (name) => { const n = name.normalize('NFC'); return process.platform === 'linux' ? n : n.toLowerCase(); };
 
 const WRITE_MESSAGES = { EACCES: 'folder.notAllowed', EPERM: 'folder.notAllowed', EROFS: 'folder.notAllowed', ENOSPC: 'folder.diskFull', ENOENT: 'folder.notFound', ENAMETOOLONG: 'name.long' };
+
+// Why a project could not be made, for the screen
+const createProblem = (e) => (e && e.userSafe ? e.message : t((e && WRITE_MESSAGES[e.code]) || 'error.unexpected'));
 
 const folderDialog = (kind, params) => ({ title: t(`choose.${kind}Title`, params), buttonLabel: t(`choose.${kind}Button`) });
 
@@ -67,6 +73,7 @@ class StudioProjects {
         this.studioData = studioData;
         this.server = studioData.server;
         this.logger = studioData.logger;
+        this.templates = new StudioTemplates(this.server.templatesDir, this.logger);
         this.writes = Promise.resolve();
         this.registrations = Promise.resolve();
         this.dialogOpen = false;
@@ -145,6 +152,9 @@ class StudioProjects {
             exporting,
             free: !running && !starting && !publishing && !exporting,
             hasIndex: !!stat && fs.existsSync(path.join(folder, 'index.html')),
+            hasAdmin: !!stat && fs.existsSync(path.join(folder, 'admin.html')),
+            // Made from a template, and neither published nor exported yet: what to do next is shown
+            isNew: !!stat && !!rec.template && !rec.publish_url && !rec.exportFiles,
             desktop: this.desktop
         };
     }
@@ -233,8 +243,8 @@ class StudioProjects {
     async studioFolders() {
         const own = [require('./publish/studio-key.cjs').keyPaths().dir];
         if (this.server.dataDir) own.push(this.server.dataDir);
-        const data = await Promise.all(own.map(folders.look));
-        return { data, app: this.server.currentProjectPath ? [await folders.look(this.server.currentProjectPath)] : [] };
+        const app = [this.server.currentProjectPath, this.server.templatesDir].filter(Boolean);
+        return { data: await Promise.all(own.map(folders.look)), app: await Promise.all(app.map(folders.look)) };
     }
 
     async checkFolder(folder) {
@@ -282,10 +292,21 @@ class StudioProjects {
         });
     }
 
-    async create(typedName, typedParent) {
+    // The files a new project starts with, besides bracify.js. template: what the form sent; nothing is a blank project.
+    starterFiles(template) {
+        if (template === undefined || template === '') return [{ rel: 'index.html', content: starterPage() }];
+        if (!this.templates.list().some(item => item.id === template)) throw new UserError(t('error.template'));
+        try { return this.templates.files(template); } catch (e) {
+            this.logger(`[Studio] The template "${template}" cannot be used: ${e.stack || e.message}`);
+            throw new UserError(t('error.template'));
+        }
+    }
+
+    async create(typedName, typedParent, template) {
         const name = checkFolderName(typedName);
+        const files = this.starterFiles(template);
         const picked = await this.askFolder(folderDialog('place', { name }), typedParent);
-        if (!picked) return `/new.html?name=${enc(name)}`;
+        if (!picked) return newPage(name, template);
         return this.exclusive(async () => {
             const parent = await this.checkFolder(picked);
             const target = path.join(parent.path, name);
@@ -301,7 +322,7 @@ class StudioProjects {
             const pointing = gone.find(r => !r.removed);
             if (pointing) throw new UserError(t('folder.pointsThere', { name: pointing.name }));
 
-            const id = await this.makeProject(name, target);
+            const id = await this.makeProject(name, target, files, template);
             // A removed record of the old folder would send the new site to the old one's server later
             for (const r of gone) await db.remove('projects', { id: r.id });
             return projectPage(id, '&notice=created');
@@ -309,27 +330,36 @@ class StudioProjects {
     }
 
     // Makes the folder and its files and registers it. Nothing that exists is written over, and after a failure only what
-    // was made here is deleted, never recursively.
-    async makeProject(name, target) {
+    // was made here is deleted, never recursively. files: [{ rel, content }]
+    async makeProject(name, target, files, template) {
+        const all = [...files, { rel: 'bracify.js', content: fs.readFileSync(ENGINE_FILE) }];
         try { fs.mkdirSync(target); } catch (e) {
             if (e.code === 'EEXIST') throw new UserError(t('folder.exists', { name }));
             throw e;
         }
-        const made = [];
-        const write = (file, content) => {
-            const fd = fs.openSync(path.join(target, file), 'wx');
-            made.push(path.join(target, file));
-            try { fs.writeFileSync(fd, content); } finally { fs.closeSync(fd); }
+        const made = [], madeDirs = [target];
+        const makeDir = (dir) => {
+            if (madeDirs.includes(dir)) return;
+            makeDir(path.dirname(dir));
+            fs.mkdirSync(dir);
+            madeDirs.push(dir);
         };
         try {
-            write('index.html', starterPage());
-            write('bracify.js', fs.readFileSync(ENGINE_FILE));
+            for (const { rel, content } of all) {
+                const file = path.join(target, rel);
+                makeDir(path.dirname(file));
+                const fd = fs.openSync(file, 'wx');
+                made.push(file);
+                try { fs.writeFileSync(fd, content); } finally { fs.closeSync(fd); }
+            }
             if (settings.ensureTimeZone(target)) made.push(path.join(target, '_sys', 'settings.json'));
-            return await this.add({ name, path: target });
+            return await this.add({ name, path: target, ...(template ? { template } : {}) });
         } catch (e) {
             for (const f of made) try { fs.unlinkSync(f); } catch (e2) { /* gone */ }
-            for (const d of [path.join(target, '_sys'), target]) try { fs.rmdirSync(d); } catch (e2) { /* not there, or not empty */ }
-            throw e;
+            for (const d of [path.join(target, '_sys'), ...madeDirs.reverse()]) try { fs.rmdirSync(d); } catch (e2) { /* not there, or not empty */ }
+            if (!fs.existsSync(target)) throw e;
+            this.logger(`[Studio] ${target} could not be deleted after this error: ${e.stack || e.message}`);
+            throw new UserError([createProblem(e), t('new.leftOver', { path: target })].join(' '));
         }
     }
 
@@ -392,12 +422,12 @@ class StudioProjects {
                 res.redirect(303, await run(id, body));
             } catch (e) {
                 this.logger(`[Studio] projects/${name} error: ${e && (e.userSafe ? e.message : e.stack || e.message)}`);
-                const text = e && e.userSafe ? e.message : t((name === 'create' && e && WRITE_MESSAGES[e.code]) || 'error.unexpected');
+                const text = name === 'create' ? createProblem(e) : e && e.userSafe ? e.message : t('error.unexpected');
                 res.redirect(303, this.server.withError(errorPage(id, body), text));
             }
         });
         route('open', (id, body) => this.open(body.path), () => '/index.html');
-        route('create', (id, body) => this.create(body.name, body.parent), (id, body) => `/new.html?name=${enc(body.name)}`);
+        route('create', (id, body) => this.create(body.name, body.parent, body.template), (id, body) => newPage(body.name, body.template));
         route('folder', (id, body) => this.changeFolder(id, body.path), (id) => projectPage(id));
         route('update', (id, body) => this.edit(id, body), (id) => projectPage(id));
         route('remove', (id) => this.remove(id), (id) => projectPage(id));
