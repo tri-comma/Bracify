@@ -22,13 +22,13 @@ node $W/m113.cjs files
 LOW=()                                             # H-05・H-06 の「読めない」項目でだけ変える
 prod() { BRACIFY_TRUST_PROXY=1 BRACIFY_DATA_DIR=$W/pub "${LOW[@]}" node $R/engine/start.cjs $D 4600 >> $W/prod.log 2>&1 & PRODPID=$!; sleep 3; }
 dev() { node $R/engine/start.cjs $D 4601 --dev >> $W/dev.log 2>&1 & DEVPID=$!; sleep 3; }
-again() { kill $PRODPID; wait $PRODPID || true; prod; }      # 本番の起動し直し（HTML を直したら必ず）
+again() { kill $PRODPID; wait $PRODPID || true; prod; admin; }  # 本番の起動し直し（HTML を直したら必ず。管理者のログインは切れるので、やり直す）
 prod; dev
 node $W/m113.cjs studio > $W/studio.log 2>&1 & sleep 4       # Webhook の受け取り 4791 も兼ねる
 ```
 
 - **`$P` は本番**（公開したサイトの代わり。データと会員は `$W/pub`）、**`$V` は開発モード**（プレビュー。データと会員は `$D/_sys`）、**`$S` は Studio**（プロジェクト `p` は `$D`。データは `$V` と同じ）。断りが無ければ `$P` で行う。
-- 本番は HTML の変更を見ないので、`$D` のページを変えたら `again`。最初に戻すときは `$P`・`$V` を止め、`rm -rf "${W:?}/pub" "${D:?}"`、`node $W/m113.cjs files`、`prod; dev`、下の「登場する人」。
+- 本番は HTML の変更を見ないので、`$D` のページを変えたら `again`（ブラウザの管理者も、ログインし直す）。最初に戻すときは `$P`・`$V` を止め、`rm -rf "${W:?}/pub" "${D:?}"`、`node $W/m113.cjs files`、`prod; dev`、下の「登場する人」。
 - ブラウザでは、会員 2 人と管理者を別の `newContext({ locale: 'ja-JP' })` にする（同じブラウザでは片方しかログインできない）。フォームはページを開いて 2 秒以上たってから送る。ログインの回数の制限に当たったら `IP=10.0.0.2` のように接続元を変える。
 - 終わったら `kill $(jobs -p)` で止め、`rm -rf "${W:?}"`。
 
@@ -38,7 +38,7 @@ ts() { go $1 "$2" | grep -o 'v1\.[0-9]*\.[A-Za-z0-9_-]*' | head -1; }
 send() { local n=$1 p=$2 a=$3 t f x=(); shift 3; t=$(ts $n "$p"); [ -z "$t" ] || sleep 2.2
   for f in "data-t-ts=$t" "data-t-redirect=/ok.html" "$@"; do case $f in @*) x+=(-F "${f#@}");; *) x+=(${F:---data-urlencode} "$f");; esac; done
   go $n "$a" -o /dev/null -w '%{http_code} %{redirect_url}\n' -H "Referer: ${B:-$P}$p" "${x[@]}" | node -e 'console.log(decodeURIComponent(require("fs").readFileSync(0,"utf8").trim().replace(/\+/g," ")))'; }
-js() { local t; t=$(ts $1 /notes.html); [ -z "$t" ] || sleep 2.2; go $1 "$3" -X $2 -w ' %{http_code}\n' -H 'Content-Type: application/json' -H 'Accept: application/json' -d "{\"data-t-ts\":\"$t\",${4#\{}"; }
+js() { local t b=${4#\{}; b=${b%\}}; t=$(ts $1 /notes.html); [ -z "$t" ] || sleep 2.2; go $1 "$3" -X $2 -w ' %{http_code}\n' -H 'Content-Type: application/json' -H 'Accept: application/json' -d "{${b:+$b,}\"data-t-ts\":\"$t\"}"; }
 join() { send $1 /register.html /_sys/auth/register "email=$1@example.com" "name=$1" password=member-pass-1; }
 login() { send $1 /login.html /_sys/auth/login "email=$1@example.com" password=member-pass-1; }
 admin() { send ${1:-adm} /admin-login.html /_sys/auth/login password=admin-pass-113; }
@@ -52,22 +52,22 @@ idof() { db $1 | grep -- "$2" | cut -d' ' -f1; }                      # 例: ido
 member() { db posts | grep -- "$1-post" | sed 's/.*"member":"\([^"]*\).*/\1/'; }
 ```
 
-- `send 名前 ページ 送り先 欄...`: そのページのフォームとして送り、状態コードと移動先を出す。**成功は 302 で `/ok.html`**、**断られると 303 で元のページへ `?error=文` 付き**。ファイルは `F=--form-string send a /papers.html /_sys/data/papers.json v=x "@photo=@$W/p.png;type=image/png"`。
-- `js 名前 メソッド 送り先 JSON`: JSON で送り、本文と状態コードを出す。`rows` の `R[...]` の最後の 3 つは `_mine`・`_created_by`・`_created_by.member`。
+- `send 名前 ページ 送り先 欄...`: そのページのフォームとして送り、状態コードと移動先を出す。**成功は 302（登録・ログインと確認画面は 303）で `/ok.html`**、**断られると 303 で元のページへ `?error=文` 付き**。ファイルは `F=--form-string send a /papers.html /_sys/data/papers.json v=x "@photo=@$W/p.png;type=image/png"`。
+- `js 名前 メソッド 送り先 JSON`: JSON で送り、本文と状態コードを出す（成功は 302 で本文なし。削除は `js a DELETE "/_sys/data/notes.json?id=ID" '{}'`）。`rows` の `R[...]` の最後の 3 つは `_mine`・`_created_by`・`_created_by.member`。
 - **断る文（NG）**: 「対象が見つからないか、自分が登録したものではありません。」（英語のページは It was not found, or you did not create it.）。JSON では `404`。
 
 | ページ | 内容 |
 |---|---|
 | `posts`・`post-edit`・`reserve`・`my-reservations`・`register`・`login`・`index` | **`members.md` の HTML をそのまま**使う。`posts` は `owner`（だれでも読める）、`reservations` は `data-t-read="owner"` |
 | `notes` | `user` の登録、`owner` の更新（`title` は必須・10 文字まで、`題名`・`tags[]`・`meta[a]`・`items.0.name`・外に置いた `outside`、`disabled` の `locked`、名前がデータで決まる欄）と削除、管理者だけの更新（`status`・`approved`） |
-| `reserve-room`・`apply`→`apply-confirm`・`papers`・`pics`・`orders`・`secrets`・`conf`・`open` | 予約に `room_id`・`memo` も送る ／ 確認画面 ／ ファイル（`owner` で読む）／ ファイル（だれでも読む）／ 通知あり ／ `data-t-read="admin"` ／ 1 件だけのデータ ／ だれでも `notes` に登録 |
+| `reserve-room`・`apply`→`apply-confirm`・`papers`・`pics`・`orders`・`secrets`・`conf`・`open` | 予約に `room_id`・`memo` も送る ／ 確認画面 ／ ファイル（`owner` で読む）／ ファイル（だれでも読む）／ 通知あり（ファイル付き）／ `data-t-read="admin"` ／ 1 件だけのデータ ／ だれでも `notes` に登録 |
 | `v-*`・`q-posts`・`q-reservations`・`need`・`rel`・`conf-view`・`v-bad` | **宣言の無いページ**。一覧と件数 ／ 18 の条件（`qs`）／ `data-t-required` ／ 関連データ ／ 1 件 ／ 宣言を間違えたデータ |
 
 ```js m113.cjs
 const fs = require('fs'), path = require('path'), { W, D, R } = process.env, [, , mode, ...args] = process.argv;
 const put = (f, s) => { f = path.join(D, f); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
 const src = (n, q = '', as = n, more = '') => `<link data-t-source="${as}" href="/_sys/data/${n}.json${q}" ${more}>`;
-const page = (body, head = '', lang = 'ja') => `<!DOCTYPE html><html lang="${lang}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><title>t</title><script src="/bracify.js"></script>${head}</head><body><p data-t-if="_sys.query.error">{_sys.query.error}</p>${body}</body></html>`;
+const page = (body, head = '', lang = mode === 'files' && args[0] || 'ja') => `<!DOCTYPE html><html lang="${lang}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><title>t</title><script src="/bracify.js"></script>${head}</head><body><p data-t-if="_sys.query.error">{_sys.query.error}</p>${body}</body></html>`;
 const form = (n, attrs, body) => `<form method="POST" action="/_sys/data/${n}" ${attrs}>${body}<button>送信</button></form>`;
 const list = (...keys) => `<p data-t-list="r">R[${keys.map(k => `{r.${k}}`).join('|')}]</p><b>T={r._total}</b>`, id = '<input type="hidden" name="id" value="{?id}">';
 if (mode === 'files') {
@@ -82,11 +82,11 @@ if (mode === 'files') {
     put('ok.html', page('OK')); put('open.html', page(form('notes.json', 'data-t-access="public"', '<input name="title">')));
     put('apply.html', page(form('applies.json', 'data-t-access="user" data-t-read="owner" data-t-confirm="apply-confirm.html"', '<input name="v" required>'))); put('apply-confirm.html', page('C[{_sys.form.v}]' + form('applies.json?_confirm=1', '', '')));
     for (const [n, read] of [['papers', 'data-t-read="owner"'], ['pics', '']]) put(n + '.html', page(form(n + '.json', `enctype="multipart/form-data" data-t-access="user" ${read}`, '<input name="v"><input type="file" name="photo">') + form(n + '.json?_method=PUT', 'enctype="multipart/form-data" data-t-access="owner"', id + '<input name="v"><input type="file" name="photo">')));
-    put('orders.html', page(form('orders.json', 'data-t-access="user" data-t-read="owner" data-t-notify', '<input type="email" name="email"><input name="v">')));
+    put('orders.html', page(form('orders.json', 'enctype="multipart/form-data" data-t-access="user" data-t-read="owner" data-t-notify', '<input type="email" name="email"><input name="v"><input type="file" name="photo">')));
     put('secrets.html', page(form('secrets.json', 'data-t-access="public" data-t-read="admin"', '<input name="v">'))); put('conf.html', page(form('conf.json?_method=PUT', 'data-t-access="owner" data-t-read="owner"', '<input name="title">')));
     put('reserve-room.html', page(form('reservations.json', 'data-t-access="user"', '<input name="date"><input name="room_id"><input name="memo">')));
     // 見るだけのページ（宣言なし）
-    for (const [n, keys] of Object.entries({ posts: ['title'], reservations: ['date', 'memo'], notes: ['title'], applies: ['v'], papers: ['v', 'photo.url'], pics: ['v', 'photo.url'], orders: ['v'], secrets: ['v'], plain: ['title'] })) put(`v-${n}.html`, page(list('id', ...keys, '_mine', '_created_by', '_created_by.member'), src(n, '', 'r')));
+    for (const [n, keys] of Object.entries({ posts: ['title'], reservations: ['date', 'memo'], notes: ['title'], applies: ['v'], papers: ['v', 'photo.url'], pics: ['v', 'photo.url'], orders: ['v', 'photo.url'], secrets: ['v'], plain: ['title'] })) put(`v-${n}.html`, page(list('id', ...keys, '_mine', '_created_by', '_created_by.member'), src(n, '', 'r')));
     for (const [n, k] of [['posts', 'title'], ['reservations', 'memo']]) { // 条件ごとの件数と中身。?id= と ?m=（会員の ID）を渡す
         const qs = ['id={?id}', `${k}={?w}`, `${k}:ne=x`, `${k}=*{?w}*`, '_q={?w}', `_q={?w}&_q_in=${k}`, `_sort=${k}&_order=desc&_limit=2`, '_limit=2&_offset=1', `_fields=${k}`, `_fields=${k},_mine,_created_by`, '_mine=true', '_mine=false', '_mine:ne=true', '_created_by.member={?m}', '_created_by:ne=x', '_sort=_created_by', '_q={?m}', '_q={?m}&_q_in=_created_by.member'];
         put(`q-${n}.html`, page(qs.map((q, i) => `<p>Q${i + 1}[{q${i + 1}._total}:<i data-t-list="q${i + 1}">{q${i + 1}.${k}}/{q${i + 1}._mine} </i>]</p>`).join(''), qs.map((q, i) => src(n, '?' + q, 'q' + (i + 1))).join('')));
@@ -134,7 +134,7 @@ if (mode === 'studio') (async () => {
 
 ### B・C. 更新と削除、欄の範囲
 
-C では、`a` が自分の `notes` を更新し、`db notes` を見る。管理者があらかじめ `status=ok`・`approved=on` を入れておく。
+C では、`a` が自分の `notes` を更新し、`db notes` を見る。管理者があらかじめ `status=ok`・`approved=on`・`fees.0.v=100` を入れておく。
 
 | ID | 方法 | 操作 | 期待する結果 |
 |---|---|---|---|
@@ -147,7 +147,7 @@ C では、`a` が自分の `notes` を更新し、`db notes` を見る。管理
 | B-07 | H | `Origin: https://example.org` を付けて、`a` の更新と削除を送る。別に、`a` が 2 つ目のブラウザでログインし、1 つ目で登録したものを直す | 前者は 403 で、変わらない。後者はできる（作成者は会員で、ブラウザではない） |
 | B-08 | H | `a` が `conf.html` から `title=x` を送る（`id` なし・`id=__default__`） | NG。`conf` は `CONF-SECRET` のまま。管理者は変えられる |
 | C-01 | H | `題名=日本`・`tags[]=x`・`tags[]=y`・`meta[a]=1`・`items.0.name=n`・`outside=o` と `title` を送る | すべて保存される（`tags` は `["x","y"]`、`meta.a` は `1`） |
-| C-02 | H | `title` に加えて `status=NG`・`body=NG`・`meta.b=NG`・`meta[b]=NG`・`tags.0.z=NG`・`題=NG`・`locked=NG`・`_created_at=2000-01-01T00:00:00.000Z`・`_foo=NG`、URL に `&f=status` を送る。JSON でも送る | `title` だけ変わり、`NG` はどこにも無い。`status` は `ok`、`_created_at` は元のまま。ログに、保存しなかった項目が出る |
+| C-02 | H | `title` に加えて `status=NG`・`body=NG`・`meta.b=NG`・`meta[b]=NG`・`tags.0.z=NG`・`fees.0.v=NG`・`題=NG`・`locked=NG`・`_created_at=2000-01-01T00:00:00.000Z`・`_foo=NG`、URL に `&f=status` を送る。JSON でも送る | `title` だけ変わり、`NG` はどこにも無い。`status` は `ok`、`fees` は `100`、`tags` と `_created_at` は元のまま。ログに、保存しなかった項目が出る |
 | C-03 | H | `data-t-fields=title,status,approved,meta.b` を付け、どれも値を送らない（`title` だけ送る） | `status` は `ok`、`approved` はチェックされたまま。消えも外れもしない |
 | C-04 | H | 登録で `status=NG`・`approved=on`・`題名=日本` を送る（`user` の `notes.html` と、`guest` が `open.html`） | `status`・`approved` は無い。`題名` は、どちらかの登録フォームにある欄なので残る |
 | C-05 | H | 管理者が `items.0.price=100` を入れたあと、`a` が `items.0.name=n2` だけを送る | 一覧が丸ごと置き換わり、`price` は消える（docs の注意どおり） |
@@ -175,7 +175,7 @@ C では、`a` が自分の `notes` を更新し、`db notes` を見る。管理
 | E-06 | H | `v-secrets.html`・`conf-view.html` を `a`・管理者・`guest` で開く。`guest` が `secrets.html` から登録する | 管理者だけに出る。`guest` の登録は保存され、だれでも見られるページには出ない |
 | E-07 | H | `v-posts.html`・`v-notes.html` を 4 人で開く。`D=$W/en node $W/m113.cjs files en` の英語のサイト（`node $R/engine/start.cjs $W/en 4612 &`、`B=http://localhost:4612`）で B-02・B-05 も送る | だれでも読めるデータは全員に全件出て、`_mine` は本人にだけ `true`。最後の 2 つ（作成者）はいつも空で、ID はソースに無い。英語の文は `members.md` の表と同じ |
 | E-08 | H | `go a /_sys/data/reservations.json`（`?id=`・`?_q=` 付き、管理者、`HEAD`、`POST` + `?_method=GET` も）。`/_sys/data.db`・`/_sys/members/accounts.db` も | どれもデータを返さない（`GET` は 403） |
-| E-09 | H | `orders.html` から `a` が送り、`$W/hook.log` を見る。`v-orders.html` を 4 人で開く | 通知は 1 回で、`_created_by`・`_mine`・会員の ID が無い。`v-orders.html` は `a` と管理者だけに出る。メール（通知・自動返信）は L-01 で確かめる |
+| E-09 | H | `orders.html` から `a` が PNG（`photo`）付きで送り、`$W/hook.log` を見る。`v-orders.html` を 4 人で開く | 通知は 1 回で、`_created_by`・`_mine`・会員の ID が無い。`v-orders.html` は `a` と管理者だけに、ファイルの URL も含めて出て、URL は 2 人だけが開ける。メール（通知・自動返信）は L-01 で確かめる |
 | E-10 | 画 | Studio で `reservations` の「一覧・編集ページを作る」と、`orders` の「受信一覧のページを作る」を押し、`again` して `a`・管理者で開く | 作られたページは最初から管理者だけのページ。管理者には全件出て、作成者の ID は無い |
 | E-11 | H | 開いた `v-reservations.html` の応答ヘッダーを見る。`a` の `ETag` を `If-None-Match` に付けて `b`・`guest` で開く。`a` → `guest` → `b` → `a` の順に続けて 20 回、並べても開く。`a` が 1 件足して、すぐ `a` と `b` が開く | ログイン中は `private, no-store`。304 で前の人の内容を使うことは無い。いつも、その人の分だけが出る。足した 1 件は `a` にすぐ出る |
 | E-12 | 画 | `a` が `my-reservations.html` を開き、ログアウトして「戻る」。同じブラウザで `b` がログインし、同じページを開く。ログアウトした直後の古い Cookie（`a.jar` の写し）でも開く・送る | `a` の予約は出ない。古い Cookie は `guest` と同じ扱い |
@@ -219,7 +219,7 @@ C では、`a` が自分の `notes` を更新し、`db notes` を見る。管理
 | ID | 方法 | 操作 | 期待する結果 |
 |---|---|---|---|
 | J-01 | H | 下のコマンドで、宣言の無い同じサイトを 2 つの版で動かす。すべてのページを `guest`・会員・管理者で取って `diff` で比べる（ポート、`data-t-ts`、自動で付いた `id` と日時は除く） | 本文・状態コード・ヘッダーが同じ。`bracify.js` は新しい版のもの |
-| J-02 | H | 2 つの版の `same.html` で、`guest`・会員・管理者が `_created_by=taro`・`_mine=x`・`_created_by.member=z` 付きで登録・更新し、`rows` と `db plain 場所`（`$W/old/_sys` など）を比べる | 同じ。`_created_by` と `_mine` はふつうの項目として保存・表示され、`q1` の `taro`・`x` も残る。会員が送っても作成者は付かない |
+| J-02 | H | 2 つの版の `same.html` で、`guest`・会員・管理者が `_created_by=taro`・`_mine=x` 付きと、`_created_by.member=z` 付きで登録・更新し、`rows` と `db plain 場所`（`$W/old/_sys` など）を比べる | 同じ（`_created_by.member` は、どちらの版でも欄と形が合わず、入力エラーで断られる）。`_created_by` と `_mine` はふつうの項目として保存・表示され、`q1` の `taro`・`x` も残る。会員が送っても作成者は付かない |
 | J-03 | H | 2 つの版の `pics.html`（`owner` のフォームは無い）で会員と管理者がファイルを送り、4 人で開く | 同じ（会員のものは管理者だけ、管理者のものは全員） |
 | J-04 | H | `new` の `settings.json` から `members` を消し、`guest`・管理者で J-01・J-02 をくり返す | 同じ。`members` フォルダは増えない |
 | J-05 | H | `old` を止め、その `$W/old` を新しい版で起動し、`db plain $W/old/_sys` を前後で比べる。次に `same.html` のフォームに `data-t-read="owner"` を足して起動し直す | 既存のレコードは 1 文字も変わらない。宣言を足しても、もとの `_created_by: taro` は作成者にならず、管理者にだけ見え、値は出ない |
