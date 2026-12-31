@@ -212,6 +212,9 @@ You can display data by writing `{datasource_name.item_name}` in the HTML text o
   <p>City: {user.address.city}</p>
   ```
 
+- **Placeholders side by side**:
+  Placeholders written with nothing between them, such as `{user.last}{user.first}`, each show their value. This also works inside attribute values.
+
 - **Automatic data relations (lookup)**:
   When several data sources are loaded with `data-t-source`, you can follow a foreign key to related data using plain dot notation. For `article.category`, if the object has no `category` property but has `category_id` (or `categoryId`), Bracify automatically finds the record whose `id` matches in the data source named after the plural of `category` (`categories`). No extra attributes or syntax are needed.
 

@@ -113,6 +113,15 @@ The server records the number of refused sends (per reason) and the entities abo
 - The values of [password fields](./data-api.md#password-fields) are handed only to pages with this `<meta>` (in development mode too).
 - On a page with [`data-t-required`](./attributes.md#answering-404-when-there-is-no-data-data-t-required) too, the login is checked before whether there is data. Write the `<meta>` in the page or a layout. If it is only inside a part chosen by data (`data-t-include="{...}"`), the difference in the answers can tell people who are not logged in whether the data exists.
 
+### The list and edit pages Studio makes
+
+"Scaffold" in Studio puts this `<meta>` from the start on pages that show what was sent through a form anyone may send (one with an email field or `data-t-notify`) ([scaffold](./studio.md#2-screens-and-features)).
+
+- In the preview they open without logging in. On a published site, set the [admin password](#setting-the-admin-password) and log in to open them. They are not part of a [static export](./deployment.md#what-does-not-work-on-a-static-host).
+- **To remove it**: when the content may be seen by everyone, delete the line `<meta name="bracify-access" content="admin">` in the `<head>` of `index.html`. Anyone can then see the records of that entity (fields that are not in the list can be read in the page source too). "Edit" and "Delete" stay for the administrator only. We recommend keeping the line in `edit.html` (only the administrator edits).
+- If there are password fields, their values are handed to the two pages with this `<meta>` too. The input in `edit.html` shows the value, and saving it empty removes the password ([password fields](./data-api.md#password-fields)).
+- Pages that already exist are not changed. To protect them, write the `<meta>` above in their `<head>`.
+
 ## Using the login state (`{_sys.user.role}`)
 
 When you are logged in as the administrator, `{_sys.user.role}` is `admin`. It is empty when you are not logged in.
