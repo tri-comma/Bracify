@@ -153,7 +153,7 @@ Opening the "Publish" screen runs the same check. If there are errors, it shows 
 | Level | What it finds | How to fix it |
 |---|---|---|
 | Error | The name in `data-t-list`, `data-t-scope` or `{name.field}` differs from the name of the loaded data (such as `{artcle.title}`) | Use the name written in `data-t-source`. To show `{ }` as text, write `\{` |
-| Warning | The page does not load data with the name in `{name.field}` or `data-t-if` (and no name is similar). A name inside a `data-t-if` of a part is a warning even if another name is similar | Load the data with `data-t-source`, or fix the name |
+| Warning | The page does not load data with the name in `{name.field}` or `data-t-if` (and no name is similar). A name inside a `data-t-if` of a part (`data-t-scope` too), and a `data-t-scope` without which only a list is not shown, are warnings even if another name is similar | Load the data with `data-t-source`, or fix the name |
 | Warning | A field name is in neither the saved data nor a form (such as `{article.titel}`) | Use the name of the field in the data |
 | Error / Warning | Data is used before its `data-t-source` (an error for a list, a warning otherwise) | Write `data-t-source` before the place that uses it |
 | Error | The `href` of `data-t-source` does not have the right form (such as `../_sys/data/...`) | Write `_sys/data/<entity>.json`, also on a page in a folder |
