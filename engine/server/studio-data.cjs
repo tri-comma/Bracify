@@ -36,7 +36,7 @@ const EXTRA_MAX = 200; // fields shown on the Data screen that no form can have
 const PROTECTION_REASONS = ['rate', 'honeypot', 'tooFast', 'token', 'cap', 'size'];
 
 // The data file of an entity (#148): sync.json without a file
-const NO_DATA_FILE = { file: false, password: false, conflict: false, dataChanged: false, invalid: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
+const NO_DATA_FILE = { file: false, password: false, conflict: false, dataChanged: false, invalid: false, isSame: false, fileCount: 0, dataCount: 0, removed: 0, replaced: 0, unwritable: '', dataHash: '' };
 // What the screen says after an edit that could not be written to the file (the record itself is saved)
 const fileNotice = (entity, r) => {
     if (!r || r.written) return null;
@@ -455,10 +455,13 @@ class StudioData {
                     // Passwords are never written to the file, "Save to the file" included: the screen does not offer it
                     const kept = st.file ? await keptOutOfFile(projectPath, q.entity) : '';
                     const password = !!kept;
-                    // Before singleObject too: its text suggests "Save to the file" (#149)
-                    if (password && (!reason || reason === 'singleObject')) reason = kept;
+                    // Before every other reason: their texts say that the file is written again once it is fixed
+                    if (password) reason = kept;
+                    // Written here, but the content is the same: there is nothing to choose (by the file's own reason, not kept)
+                    const isSame = (st.conflict || st.dataChanged) && !st.invalid && !st.removed && !st.replaced
+                        && st.fileCount === st.dataCount && (password || !st.unwritable);
                     return {
-                        ...st, password, unwritable: reason ? t(`sync.${reason}`) : '',
+                        ...st, password, isSame, unwritable: reason ? t(`sync.${reason}`) : '',
                         fileText: t('count.records', { n: st.fileCount }), dataText: t('count.only', { n: st.dataCount }),
                         removedText: t('sync.removed', { n: st.removed }), replacedText: t('sync.replaced', { n: st.replaced })
                     };

@@ -15,6 +15,7 @@ const EngineServer = require('../../server/index.cjs');
 const { registerProject } = require('../helpers/studio.cjs');
 const db = require('../../server/db/index.cjs');
 const sqlite3 = require('sqlite3');
+const { JSDOM } = require('jsdom');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_SRC = path.resolve(__dirname, '../../../studio');
 const cliPath = path.resolve(__dirname, '../../../cli/index.js');
@@ -649,7 +650,7 @@ test('#148 Studio: a disagreement shows on the entity screen; edits go to the da
     writeSeed(dir, 'list', [{ id: 'x', v: 'HAND' }]);
 
     let d = await server.studioData.fetch('_sys/studio/sync.json?project=s3&entity=list');
-    assert.deepStrictEqual(sync(d), { file: true, password: false, conflict: true, dataChanged: false, invalid: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '',
+    assert.deepStrictEqual(sync(d), { file: true, password: false, conflict: true, dataChanged: false, invalid: false, isSame: false, fileCount: 1, dataCount: 3, removed: 2, replaced: 1, unwritable: '',
         fileText: '1 record', dataText: '3', removedText: '2 records that are not in the file are deleted', replacedText: '1 record changes to what the file says' });
     let page = await (await fetch(`${base}/data/entity.html?project=s3&entity=list`)).text();
     assert.match(page, /The file and the data disagree/);
@@ -706,7 +707,7 @@ test('#148 sync.json for an entity without a file', async () => {
     await setup();
     await addProject('s5');
     const d = await server.studioData.fetch('_sys/studio/sync.json?project=s5&entity=nothing');
-    assert.deepStrictEqual(sync(d), { ...NO_FILE, password: false, dataCount: 0, fileText: '0 records', dataText: '0', removedText: '0 records that are not in the file are deleted', replacedText: '0 records change to what the file says' });
+    assert.deepStrictEqual(sync(d), { ...NO_FILE, password: false, isSame: false, dataCount: 0, fileText: '0 records', dataText: '0', removedText: '0 records that are not in the file are deleted', replacedText: '0 records change to what the file says' });
 });
 
 test('#148 Studio screen: data with form changes (dataChanged), the Save to the file warning, and no write to the file', async () => {
@@ -780,6 +781,145 @@ test('Save to the file never writes an entity with a password field: refused, an
     // an entity without a password field still offers it
     const d2 = await server.studioData.fetch('_sys/studio/sync.json?project=s7p&entity=nothing');
     assert.strictEqual(d2.password, false);
+});
+
+// The entity screen, its text and the values of its "use" buttons
+const syncScreen = async (id, entity) => {
+    const d = await server.studioData.fetch(`_sys/studio/sync.json?project=${id}&entity=${entity}`);
+    const html = await (await fetch(`${base}/data/entity.html?project=${id}&entity=${entity}`)).text();
+    const doc = new JSDOM(html).window.document;
+    return { d, text: doc.body.textContent.replace(/\s+/g, ' '), uses: Array.from(doc.querySelectorAll('input[name="use"]'), i => i.value) };
+};
+const USERS_PAGE = '<form method="POST" action="/_sys/data/users.json"><input name="name"><input type="password" name="pass"></form>';
+const CHOICES = /The file and the data disagree|The data has changes that are not in the file|choose one|You can leave this as it is|Kept in step with/;
+
+test('Studio screen: written data with the same content as the file offers only "Save to the file"', async () => {
+    await setup();
+    const dir = await addProject('same');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    // a form adds a record, and it is deleted again
+    const m = await db.openProject(dir);
+    await m.save('list', 'f1', { v: 'FORM' });
+    let s = await syncScreen('same', 'list');
+    assert.deepStrictEqual([s.d.dataChanged, s.d.isSame, s.uses], [true, false, ['file', 'data']]);
+    assert.match(s.text, /choose one/);
+    assert.doesNotMatch(s.text, /You can leave this as it is|have the same content/);
+    await m.remove('list', { id: 'f1' });
+    s = await syncScreen('same', 'list');
+    assert.deepStrictEqual([s.d.dataChanged, s.d.isSame, s.uses], [true, true, ['data']]);
+    assert.match(s.text, /The file and the data have the same content \(_sys\/data\/list\.json\)/);
+    assert.match(s.text, /Data received from forms goes into the file too/);
+    assert.doesNotMatch(s.text, CHOICES);
+    // both changed, to the same content
+    await m.save('list', 'x', { id: 'x', v: 'B' });
+    await m.close();
+    writeSeed(dir, 'list', [{ id: 'x', v: 'B' }]);
+    s = await syncScreen('same', 'list');
+    assert.deepStrictEqual([s.d.isSame, s.uses], [true, ['data']]);
+    assert.doesNotMatch(s.text, CHOICES);
+    // "Save to the file" puts them in step again
+    assert.strictEqual((await post('/_sys/studio/records/sync?project=same&entity=list', { use: 'data' })).status, 303);
+    s = await syncScreen('same', 'list');
+    assert.deepStrictEqual([s.d.conflict, s.d.dataChanged, s.d.isSame, s.uses], [false, false, false, []]);
+    assert.match(s.text, /Kept in step with/);
+});
+
+test('Studio screen: a broken file, or one with duplicate ids, never counts as the same content', async () => {
+    await setup();
+    const dir = await addProject('notsame');
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    writeSeed(dir, 'dup', [{ id: 'a', v: '1' }, { id: 'a', v: '1' }]);
+    const m = await db.openProject(dir);
+    await m.save('list', 'f1', { v: 'FORM' });
+    for (const r of await m.find('list', {})) await m.remove('list', { id: r.id });
+    await m.save('dup', 'f1', { v: 'FORM' });
+    await m.remove('dup', { id: 'f1' });
+    await m.close();
+    writeSeed(dir, 'list', '{ broken', true);
+    const broken = await server.studioData.fetch('_sys/studio/sync.json?project=notsame&entity=list');
+    assert.deepStrictEqual([broken.conflict, broken.invalid, broken.dataCount, broken.isSame], [true, true, 0, false]);
+    const dup = await syncScreen('notsame', 'dup');
+    assert.deepStrictEqual([dup.d.dataChanged, dup.d.isSame], [true, false]);
+    assert.match(dup.text, /some records in the file have the same id/);
+});
+
+test('Studio screen: with a password field there is one button at most, and nothing to choose', async () => {
+    await setup();
+    const dir = await addProject('pwsame', { 'users.html': USERS_PAGE });
+    writeSeed(dir, 'users', [{ id: 'u', name: 'N' }]);
+    const m = await db.openProject(dir);
+    await m.save('users', 'f1', { name: 'F', pass: 'p' });
+    let s = await syncScreen('pwsame', 'users');
+    assert.deepStrictEqual([s.d.dataChanged, s.d.isSame, s.uses], [true, false, ['file']]);
+    assert.match(s.text, /You can leave this as it is\. Press "Use the file" only when/);
+    assert.doesNotMatch(s.text, /choose one|Until you choose/);
+    writeSeed(dir, 'users', [{ id: 'u', name: 'N2' }]);
+    s = await syncScreen('pwsame', 'users');
+    assert.deepStrictEqual([s.d.conflict, s.d.isSame, s.uses], [true, false, ['file']]);
+    assert.match(s.text, /You can leave this as it is\. Press "Use the file" only when/);
+    assert.doesNotMatch(s.text, /choose one|Until you choose/);
+    await m.remove('users', { id: 'f1' });
+    await m.save('users', 'u', { id: 'u', name: 'N2' });
+    await m.close();
+    s = await syncScreen('pwsame', 'users');
+    assert.deepStrictEqual([s.d.isSame, s.uses], [true, []]);
+    assert.ok(s.text.includes(s.d.unwritable));
+    assert.doesNotMatch(s.text, CHOICES);
+    assert.doesNotMatch(s.text, /have the same content/);
+});
+
+test('Studio screen in Japanese: with one button, it does not ask to choose one of two', async () => {
+    await setup();
+    const i18n = require('../../server/studio-i18n/index.cjs');
+    const dir = await addProject('pwja', { 'users.html': USERS_PAGE });
+    for (const entity of ['users', 'list']) writeSeed(dir, entity, [{ id: 'u', name: 'N' }]);
+    const m = await db.openProject(dir);
+    for (const entity of ['users', 'list']) await m.save(entity, 'f1', { name: 'F' });
+    await m.close();
+    i18n.choose('ja');
+    server.languageChanged();
+    try {
+        const one = await syncScreen('pwja', 'users');
+        assert.deepStrictEqual(one.uses, ['file']);
+        assert.match(one.text, /ふだんは、このままでかまいません。/);
+        assert.doesNotMatch(one.text, /どちらかを選/);
+        const two = await syncScreen('pwja', 'list');
+        assert.deepStrictEqual(two.uses, ['file', 'data']);
+        assert.match(two.text, /どちらかを選んでください/);
+    } finally {
+        i18n.choose('auto');
+        server.languageChanged();
+    }
+});
+
+test('Studio screen: while a page cannot be read, the same content shows the reason and no button', async (t) => {
+    await setup();
+    const dir = await addProject('unread', { 'locked.html': '<p>x</p>' });
+    writeSeed(dir, 'list', [{ id: 'x', v: 'A' }]);
+    const m = await db.openProject(dir);
+    await m.save('list', 'f1', { v: 'FORM' });
+    await m.remove('list', { id: 'f1' });
+    await m.close();
+    const read = fs.readFileSync;
+    t.mock.method(fs, 'readFileSync', function (p, ...rest) {
+        if (String(p).endsWith('locked.html')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        return read.call(this, p, ...rest);
+    });
+    const s = await syncScreen('unread', 'list');
+    assert.deepStrictEqual([s.d.isSame, s.d.password, s.uses], [true, true, []]);
+    assert.match(s.text, /because a page of the project could not be read/);
+    assert.doesNotMatch(s.text, CHOICES);
+});
+
+test('Studio screen: with a password field, the reason is the password whatever the file looks like', async () => {
+    await setup();
+    const dir = await addProject('pwreason', { 'users.html': USERS_PAGE });
+    for (const data of [[{ id: 'a', name: '1' }, { id: 'a', name: '2' }], [{ id: 'a', name: '1' }, 'text']]) {
+        writeSeed(dir, 'users', data);
+        const { d, text } = await syncScreen('pwreason', 'users');
+        assert.match(d.unwritable, /passwords are never written to the file/);
+        assert.doesNotMatch(text, /saved to the file again/);
+    }
 });
 
 test('#148 Studio: Use the file with a stale or missing expect changes nothing and goes back with a note', async () => {

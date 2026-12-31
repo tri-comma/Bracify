@@ -239,7 +239,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Studio shows only messages that Studio itself made (#128).
 - Safety fixes:
   - Studio never writes the data file (`_sys/data/*.json`) of an entity that has a password field, "Save to the file" included; the screen no longer offers that button for it.
+    If you pressed "Save to the file" before this change, check that no password is left in the file or in Git, and change any that is.
   - Parsing and fetching external feeds can no longer stall the server for long or leave connections downloading.
+  - A feed that declares its own document type (`<!DOCTYPE ... [ ... ]>`) is not read. The feed's screen in Studio shows the reason.
+  - Finding the image of a feed item in its text takes a short time however many items the feed has. The search stops after 50
+    images per item that are not `http://` or `https://`.
+  - A very long value in `srcset` no longer takes long to process. The result does not change.
   - Static builds treat a page with an upper-case `.HTML` extension as a page too, so an admin-only one is not written out.
   - A value shown inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` or `<noscript>` always stays inside that element. Text
     like the end tag of the element is shown with a space (`< /xmp>`). To show code as it is, use `<pre>`.
@@ -248,6 +253,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
   - A record that is nested very deeply no longer keeps the other records from being sorted or filtered.
   - The packages Bracify uses were updated, and those Studio did not use were removed. We recommend updating Bracify and
     publishing your sites again.
+- A feed link is also read when another attribute of the same `<link>` has a `>` in its value.
+- Studio's entity screen no longer asks you to choose between the file and the data when their content is the same or when there is
+  only one button, and for an entity with a password field it no longer says that fixing the file makes Studio write it again.
 - CSS in a `<style>` inside an `<svg>` no longer loses its braces in lists and `data-t-scope`.
 - The CLI build gives the same result as SSR (#145): `data-t-source` is resolved by the server's own code (conditions,
   `_limit=1`, `_total`, the `_limit` cap, hidden fields of notifying entities) from the project's data (`data.db`, or the
@@ -521,7 +529,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Studio の画面に出すメッセージは、Studio 自身が作ったものだけになりました（#128）。
 - 安全面の修正です。
   - パスワードの項目があるエンティティは、Studio の「ファイルに保存」でもデータのファイル（`_sys/data/*.json`）に書かなくなります。画面にもこのボタンを出しません。
+    この変更の前に「ファイルに保存」を押したことがあれば、ファイルや Git にパスワードが残っていないか確かめ、残っていればそのパスワードを変えてください。
   - 外部のフィードの解析と取得で、サーバーが長く止まったり、通信が続いたりすることがないようにしました。
+  - 独自の文書型の宣言（`<!DOCTYPE ... [ ... ]>`）があるフィードは読みません。理由は Studio のフィードの画面に出ます。
+  - フィードの項目の画像を本文から探す処理が、項目の多いフィードでも短い時間で終わります。`http://`・`https://` でない画像が
+    1 つの項目で 50 個になったら、そこでやめます。
+  - `srcset` のとても長い値の処理に、時間がかからなくなりました。結果は変わりません。
   - 拡張子が大文字の `.HTML` のページも、静的なビルドでページとして扱います。管理者だけが見られるページは書き出しません。
   - `<xmp>`・`<iframe>`・`<noembed>`・`<noframes>`・`<noscript>` の中に表示した値が、いつもその要素の中に収まるようになりました。
     その要素の閉じタグと同じ文字は、空白を入れて `< /xmp>` と表示します。コードをそのまま見せるときは `<pre>` を使ってください。
@@ -529,6 +542,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
   - とても深い入れ子のレコードがあっても、ほかのレコードの並び替えと絞り込みができるようになりました。
   - Bracify が使うパッケージを更新し、Studio が使っていなかったものを外しました。Bracify を更新して、サイトを公開し直すことを
     お勧めします。
+- 同じ `<link>` のほかの属性の値に `>` があっても、フィードのリンクを読み取ります。
+- Studio のデータの種類の画面で、ファイルとデータの内容が同じときや、ボタンが 1 つのときに、どちらかを選ぶ案内を出さなくなりました。
+  パスワードの項目があるエンティティで、ファイルを直すとまたファイルに保存するという、実際と違う案内も出しません。
 - 一覧と `data-t-scope` の中で、`<svg>` の中の `<style>` に書いた CSS の波括弧が消えなくなりました。
 - CLI ビルドが SSR と同じ結果になります（#145）。`data-t-source` をサーバーと同じ処理（条件・`_limit=1`・`_total`・`_limit` の上限・
   通知するエンティティの非公開の項目）で、プロジェクトのデータ（`data.db`。無ければ初期データ）から解決するので、Studio で編集した内容が

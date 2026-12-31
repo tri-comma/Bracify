@@ -174,6 +174,8 @@ const media = (item, local) => {
 // nests 200 levels. 5 MB of `<a/>` would be over a million elements.
 const MAX_ELEMENTS = 100000;
 const MAX_DEPTH = 200;
+// Unusable image URLs read per item before the search for its image stops
+const MAX_BAD_IMAGES = 50;
 // One pass over the text: the number of elements and the nesting depth, stopping at the first limit passed.
 // Returns the reason the document is refused, or ''.
 function tooComplex(xml) {
@@ -227,16 +229,29 @@ function imageOf(item, base, htmlSources) {
     }
     for (const i of kids(item, 'image', NS.itunes)) { const u = httpUrl(i.getAttribute('href'), base); if (u) return u; }
     const seen = new Set();
+    let bad = 0;
     for (const full of htmlSources) {
         // Only the first 64 KB of each source, and each source once (the summary may be the content itself): the image of
         // an item is near its start, and this keeps the search short whatever the item holds
         const html = String(full || '').slice(0, 65536);
         if (!html || seen.has(html)) continue;
         seen.add(html);
-        // [^>]{0,2000}: bounded, so many `<img` without `>` stay linear
-        for (const m of html.matchAll(/<img\b[^>]{0,2000}?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
-            const u = httpUrl(decodeEntities(m[1] ?? m[2] ?? m[3]), base);
+        // The first src within 2,000 characters of each `<img` and before its `>`. The next src and the next `>` are kept
+        // from one `<img` to the next, so the text is read once.
+        const img = /<img\b/gi;
+        const src = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+        let s;
+        let gt = -2; // -1: no `>` is left
+        while (img.exec(html)) {
+            const from = img.lastIndex;
+            if (!s || s.index < from) { src.lastIndex = from; s = src.exec(html); }
+            if (!s) break;
+            if (gt !== -1 && gt < from) gt = html.indexOf('>', from);
+            if ((gt !== -1 && gt < s.index) || s.index - from > 2000) continue;
+            const u = httpUrl(decodeEntities(s[1] ?? s[2] ?? s[3]), base);
             if (u) return u;
+            if (++bad >= MAX_BAD_IMAGES) return '';
+            img.lastIndex = s.index + s[0].length;
         }
     }
     return '';
@@ -410,18 +425,38 @@ function splitHref(href) {
     return { fetchUrl: url.href, conditions };
 }
 
+// Whether a <link> of the page has data-t-source and an href that starts like an absolute URL (h…, or an entity such as
+// &#104;). A `>` inside a quoted value does not end the tag; a tag without an end goes on to the end of the text. Each
+// next match is kept from one `<link` to the next, and no quoted value is passed twice, so the text is read once.
+function mayHaveFeedLink(html) {
+    const link = /<link\b/gi;
+    const source = /\bdata-t-source\b/gi;
+    const href = /\bhref\s*=\s*(?:["']\s*)?(?:h|&)/gi;
+    const token = /=\s*(?:"[^"]*"|'[^']*')|>/g;
+    const next = (re, from, last) => { if (last && last.index >= from) return last; re.lastIndex = from; return re.exec(html); };
+    const passed = new Set(); // quoted values that led to a `>` too early for a previous `<link`, so for this one too
+    let s, h, first;
+    while (link.exec(html)) {
+        const from = link.lastIndex;
+        if (!(s = next(source, from, s)) || !(h = next(href, from, h))) return false;
+        const both = Math.max(s.index, h.index);
+        let t = first = next(token, from, first);
+        while (t && t.index < both && t[0] !== '>' && !passed.has(t.index)) {
+            passed.add(t.index);
+            t = next(token, t.index + t[0].length);
+        }
+        if (!t || t.index > both) return true;
+    }
+    return false;
+}
+
 // The [href, source name] of the feed links of one HTML file, read with the HTML parser the server renders with, so
 // the attribute values (entities such as `&amp;`, `&lowbar;`, `&amp_x` without `;`) are exactly the ones a page asks
 // for. None with a placeholder.
 function feedLinksOf(html) {
     // Most pages use data-t-source for the project's own data: the HTML parser (slow, and on the request path) only reads
-    // a file that has a <link data-t-source> whose href starts like an absolute URL (h…, or an entity such as &#104;)
-    if (!/<link\b[^>]*\bdata-t-source\b[^>]*>/i.test(html)) return [];
-    let candidate = false;
-    for (const m of html.matchAll(/<link\b[^>]*\bdata-t-source\b[^>]*>/gi)) {
-        if (/\bhref\s*=\s*["']?\s*(?:h|&)/i.test(m[0])) { candidate = true; break; }
-    }
-    if (!candidate) return [];
+    // a file that may have a feed link
+    if (!mayHaveFeedLink(html)) return [];
     let doc;
     try { doc = new JSDOM(html).window.document; } catch (e) { return []; }
     const out = [];

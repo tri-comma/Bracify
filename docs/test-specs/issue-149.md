@@ -207,7 +207,7 @@ d.get(\"SELECT value FROM config WHERE name='seed:site'\",(e,c)=>console.log(e||
 | S-12 | 15.2 の公開のしかたで、`{"title":"旧"}` を公開し、公開先で `PUT id=1&title=公開先` | 手元のファイルを `{"title":"手"}` に書き換えて公開し直す → `/` を開く → 公開先でログインし、`PUT title=直した` を送る | 公開し直しても表示は「公開先」のまま、レコードは 1 件、ログに食い違いの警告。`PUT` のあと表示は「直した」 | 自・H | 4・5・10 |
 | S-13 | S-10 と同じ始まり（ファイルは `{"title":"旧","tel":"1"}`、レコードの tel は 99） | 「Save to the file」を押す前に、もうファイルの title を「手」に書き換えてしまった場合の手順: 書き換えた内容（「手」）を控える → 「Save to the file」→ ファイルの title をもう一度「手」に書き換えて保存 | 押す前は「The file and the data disagree.」。押したあとのファイルは `{"title":"旧","tel":"99"}`（**先に書き換えた「手」は消える**ので、控えが要る）。もう一度書き換えると、レコードは `__default__ {title:手,tel:99}` の 1 件、画面は「Kept in step」 | 自・画 | 5 |
 | S-14 | #148 の「書かなかった編集」との組み合わせ。`{"title":"旧"}` → Studio の「Create」で 2 件目を作り、その行を「Delete」（1 件に戻るが、ファイルに無い変更がある） | ファイルを `{"title":"手"}` に書き換える → `/` と画面を開く → `PUT id=1&title=E` → 「Use the file」→ Studio の「Edit」で title を「S」にして「Save」 | 書き換えても**自動では置き換わらず**、表示は「旧」、「The file and the data disagree.」。`PUT` のあとも `__default__` の 1 件。「Use the file」で表示が「手」。一度選んだあとは、「Edit」の内容がファイルにも書かれる（オブジェクトで `id` なし、title は S） | 自・画 | 5・docs |
-| S-15 | #148 の「書かなかった編集」（パスワードの項目）との組み合わせ。`{"title":"旧"}`。`pw.html` に `<form method="POST" action="/_sys/data/site.json?_method=PUT"><input name="title"><input type="password" name="pin"></form>` | Studio の「Edit」で title を「S」にして「Save」→ ファイルを `{"title":"手"}` に書き換える → `/` を開く → `PUT id=1&title=E` → 「Save to the file」 | 「Edit」ではファイルは不変で、「The data has changes ...」。書き換えても表示は「S」のまま、「The file and the data disagree.」。`PUT` のあと `__default__` の 1 件で title は E。「Save to the file」で、ファイルは title が E の 1 件のオブジェクト（`[ ]` も `id` も無い） | 自・画 | 5・docs |
+| S-15 | #148 の「書かなかった編集」（パスワードの項目）との組み合わせ。`{"title":"旧"}`。`pw.html` に `<form method="POST" action="/_sys/data/site.json?_method=PUT"><input name="title"><input type="password" name="pin"></form>` | Studio の「Edit」で title を「S」にして「Save」→ ファイルを `{"title":"手"}` に書き換える → `/` を開く → `PUT id=1&title=E` → Studio の画面を開く | 「Edit」ではファイルは不変で、「The data has changes ...」。書き換えても表示は「S」のまま、「The file and the data disagree.」。`PUT` のあと `__default__` の 1 件で title は E。画面のボタンは「Use the file」だけで、「Save to the file」は出ない。ファイルは `{"title":"手"}` のまま | 自・画 | 5・docs |
 
 ## 10. 同時の `PUT`
 
@@ -307,9 +307,9 @@ d.get(\"SELECT value FROM config WHERE name='seed:site'\",(e,c)=>console.log(e||
 | M-23 | 分かれた 2 件を、もうファイルに書いてしまっている場合。`{"title":"旧"}` を分けて「Save to the file」を押してある | 手順 1 → ボタンが無いので 3 をとばし、4・5 でファイルを `{"title":"編集"}` に直す → 手順 6・7 | 始めは「Kept in step」で、「Save to the file」も「Use the file」も出ない。直して開き直すと、ボタンを押さなくても「Records」が `__default__ {title:編集}` の 1 件。直った | 自・画 | 4 |
 | M-24 | **壊れたファイル・消し忘れの確かめ方**。`{"title":"旧"}` を分けて「Save to the file」を押してある | 手順 5 で次のように書いてしまい、手順 6・7 を行う（順に続けて行う）: ①`{ "title": "編集", }`（余分な `,`） ②`[{"id":"1","title":"編集"}]`（`[ ]` と `id` が残る） ③`[{"title":"編集"}]`（`[ ]` だけ残る）。最後に手順 5 からやり直し、`{"title":"編集"}` と書く | ①〜③とも、**画面は「Kept in step」でボタンも出ず、それでは直っていないことが分からない**。「Records」では分かる: ①2 件のまま（何も失われていない） ②`1` の 1 件 ③`__default__` でない `id` の 1 件。どれも `PUT title=x` は 400。やり直すと「Records」は `__default__` の 1 件だけになり、直った | 自・画 | 4・5.1 |
 | M-25 | **Studio の文に従って直す**。`{"title":"旧"}` を分け、docs を見ずに、画面の文（U-02）だけに従う | ①1 件にしたい場合: 「Save to the file」→ ファイルを開き、`1` のレコードだけを `[ ]` と `id` なしで残して保存 → 画面を開き直す ②一覧にしたい場合: 「Save to the file」を押し、`1` の行を「Edit」で「編集2」にして「Save」 ③「Save to the file」を押さずに、ファイルを `{"title":"編集"}` に直してしまった場合: 画面を開き直し、文の最後のとおり「Use the file」 | ①「Records」は `__default__` の 1 件だけ。直った ②「Kept in step」。ファイルは 2 件の配列で、「編集2」がファイルにも書かれる（文のとおり、編集がまたファイルに保存される） ③開き直すと「The file and the data disagree.」で、U-02 の文と「Use the file」が出る。押すと「Records」は `__default__` の 1 件だけ。直った | 自・画 | 5.1・追記 2 |
-| M-28 | **パスワードの項目がある場合**。サイトに、`title` と `<input type="password" name="pin">` の欄がある `PUT` のフォームのページ `pw.html` を置く。`{"title":"旧"}` → `POST id=1&title=編集&pin=himitsu-1` で 2 件にする | 手順 1〜7。手順 5 で `pin` の行も消し、`{"title":"編集"}` に直す → `pw.html` で title に「編集」、pin に `himitsu-2` を入れて保存 → Studio の画面を開き直し、「Save to the file」も「Use the file」も押さない | 手順 3 のあと、ファイルに `himitsu-1` が**平文で入る**（注意が要ることの確認）。手順 7 で「Records」は `__default__` の 1 件だけ、`pin` は**データからも消えている**。入れ直すと、データの `pin` は `himitsu-2`、**ファイルは `{"title":"編集"}` のまま**。画面に「Save to the file」と「Use the file」が出るが、押さないまま直った（そのあともデータに `pin` が残り、ファイルに `himitsu` の文字は無い） | 自・画 | 4 |
-| M-29 | M-28 の、2 件に分かれた直後（何も押す前）。比べるため、`pw.html` の無い同じデータも見る | Studio の画面を開く → 「Save to the file」を押し、もう一度見る | `pw.html` があるときは `Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file.` が出て、U-02 の文（`because the file holds one record ...`）は**出ない**。押したあとも同じ文が出る。`pw.html` が無いときは、押す前に U-02 の文が出る | 自・画 | 追記 2 |
-| M-34 | M-28 で、pin に `himitsu-2` を入れ直したところまで | 注意に反して「Use the file」を押す | データの `pin` が**消える**（`__default__ {title:編集}` の 1 件。押さない案内が要ることの確認）。ファイルは `{"title":"編集"}` のまま。直った | 自・画 | 4 |
+| M-28 | **パスワードの項目がある場合**。サイトに、`title` と `<input type="password" name="pin">` の欄がある `PUT` のフォームのページ `pw.html` を置く。`{"title":"旧"}` → `POST id=1&title=編集&pin=himitsu-1` で 2 件にする | 「公開済みのサイト」の手順 3〜5 と 7〜14 を手元のプレビューで行う（公開とログインはしない）。手順 10 で title に「編集」、pin に `himitsu-1` を入れて「Save」。「Use the file」は押さない | Studio の画面に「Save to the file」は**出ない**。手順 7 の表示に 2 件の `pin` の値が出る。手順 13 で「Records」は `__default__` の 1 件だけ、データの title は「編集」、`pin` は `himitsu-1`。**ファイルはずっと `{"title":"旧"}` のまま**で、`himitsu` の文字は無い。直った | 自・画 | 4 |
+| M-29 | M-28 の、2 件に分かれた直後（何も押す前）。比べるため、`pw.html` の無い同じデータも見る | Studio の画面を開く | `pw.html` があるときは `Edits here are saved to the data only, because this entity has a password field: passwords are never written to the file.` が出て、U-02 の文（`because the file holds one record ...`）も「Save to the file」も**出ない**。`pw.html` が無いときは、U-02 の文と「Save to the file」が出る | 自・画 | 追記 2 |
+| M-34 | M-28 で直し終えたところ | 注意に反して「Use the file」を押す | データの `pin` が**消え**、title も「旧」に戻る（`__default__ {title:旧}` の 1 件。押さない案内が要ることの確認）。ファイルは `{"title":"旧"}` のまま。バックアップに「Before using the file」が 1 つできる | 自・画 | 4 |
 
 ### 15.2 公開済みのサイト（本番モード）
 
@@ -399,7 +399,7 @@ T-01 のあと、`git -C $R status --short` に、テストが作ったファイ
 | data-api 拒否の表 | `PUT` に `id` が無い（1 件だけのデータを除く） | N-02①, B-02 |
 | 同 | 「ID の値が正しくありません。」（公開フォームから中身の無い `__default__` へ） | E-01, K-05, K-06 |
 | data-api「データのファイル」 | 壊れたときの「Save to the file」の形 | S-04 |
-| 同（#148） | 書かなかった編集は、ファイルを直しても自動では置き換えない。一度選ぶとまた書く | S-14, S-15 |
+| 同（#148） | 書かなかった編集は、ファイルを直しても自動では置き換えない。一度選ぶとまた書く（S-14）。パスワードの項目があるときは書かない（S-15） | S-14, S-15 |
 | data-api「1 件だけのデータ」 | JSON と HTML の例 | D-01, D-02 |
 | 同 | 管理者だけが保存できる、ページの保護 | D-03, K-01 |
 | 同 | 更新、Studio の「Edit」、ファイルの書き換え（入れ子や一覧がある場合） | N-02, U-01, S-08, S-09 |
@@ -417,7 +417,7 @@ T-01 のあと、`git -C $R status --short` に、テストが作ったファイ
 | 同（手元） | 手順 4（もう一方にだけあるものを写す） | M-18 |
 | 同（手元） | 手順 5・6（1 件の形で保存、「Use the file」があれば押す） | M-02〜M-04, M-11, M-19, M-23 |
 | 同（手元） | 手順 7（「Records」で確かめる、余分な `,` や `[ ]`、「Kept in step」では確かめられない） | M-24 |
-| 同（手元） | パスワードの項目があるとき（ファイルに入る、行を消す、入れ直す、「Save to the file」も「Use the file」も押さない） | M-28, M-34 |
+| 同（手元） | パスワードの項目があるとき（手順の前の注意。ファイルを使わずにプレビューのページで直す、「Save to the file」は出ない、「Use the file」は押さない） | M-28, M-34 |
 | 同（手元） | ファイルが無いときは「Records」を見て作る | M-11, M-12, M-18②, M-19② |
 | 同（手元） | ファイルの内容に戻すだけなら 6 と 7 だけ | M-05 |
 | 同（公開済み） | 手順 1（パスワード） | M-22 |
