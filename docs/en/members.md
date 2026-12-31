@@ -283,7 +283,7 @@ A message board where anyone can read the posts, and only the person who wrote o
 
 - **It applies to all of the data.** Written in one place, it limits every page that loads the data, the count (`_total`), searches, sorting, paging and [related data](./attributes.md#data-display-universal-placeholder) to what the person may see. Putting another `id` in the URL gives the same result as when there is no such record.
 - **A mistake means administrator only.** An empty value, or anything but `owner` and `admin`, is treated as `admin`. So are different values in two places. When the forms cannot be read, nobody gets the data. The server's log and "[Check](./studio.md#check)" in Studio tell you.
-- **Where to write it**: on a `<link data-t-source>` that loads the data, or in a form whose `action` is the data (a search form (`GET`) too). It does nothing anywhere else. It also counts in a layout no page uses, and in `.htm` files and files whose name starts with ".".
+- **Where to write it**: on a `<link data-t-source>` that loads the data, or in a form whose `action` is the data. It does nothing anywhere else. It also counts in a layout no page uses, and in `.htm` files and files whose name starts with ".".
 - **When you remove it from every place, everyone who can see a page that loads the data sees it.** When you delete or rewrite a page, check that it is written elsewhere too.
 - **Where it is not found**: it does not work in these places (the same as for [password fields](./data-api.md#password-fields)).
   - An `action` or `href` whose data name is decided by a `{ }`, or a form whose destination is decided by the `formaction` of a button.
