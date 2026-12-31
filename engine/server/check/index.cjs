@@ -305,6 +305,7 @@ class Page {
         this.listNames = new Set();
         this.likes = new Map();
         this.unknownHoles = 0;
+        this.unknownLists = 0;
         this.scripts = Array.from(doc.querySelectorAll('script[src]'));
         const inline = Array.from(doc.querySelectorAll('script:not([src])')).filter(s => !/json/i.test(s.getAttribute('type') || ''));
         this.hasOwnScript = inline.some(s => s.textContent.trim()) || this.scripts.some(s => !/(?:^|\/)bracify\.js(?:[?#]|$)/i.test(s.getAttribute('src')));

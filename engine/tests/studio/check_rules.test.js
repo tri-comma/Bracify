@@ -86,6 +86,13 @@ test('names that look alike', () => {
 // The engine takes the element out, so nothing inside it is used
 const EDIT = '<form data-t-scope="article" method="post" action="/_sys/data/articles.json"><h2 data-t-if="article">{article.title}</h2><h2 data-t-if="!article">New</h2><ul data-t-if="article.tags"><li data-t-list="article.tags">{article.tags}</li></ul><input name="title"></form>';
 passes('inside an element that is taken out', [[EDIT]]);
+// The edit form copied for a new record: the list is not shown, the rest works
+const NEW_FORM = (list, more = '') => `<form data-t-scope="article" method="post" action="/_sys/data/articles.json"><input name="title">${list}${more}</form>`;
+finds('a scope without data that only a list needs', [
+    ['W scope-name index.html:5', NEW_FORM('<i data-t-list="article.tags">{article.tags}</i>')],
+    [['W list-name index.html:5', 'W scope-name index.html:5'], NEW_FORM('<i data-t-list="tags">{tags}</i>')],
+    ['E scope-name index.html:5', NEW_FORM('<i data-t-list="article.tags">{article.tags}</i>', '<b>{article.title}</b>')]
+]);
 finds('an element that is taken out, but nothing inside it', [
     ['W if-name index.html:5', '<div data-t-if="false"><p data-t-list="old">{old.a}</p></div>'],
     ['W if-name index.html:5', '<div data-t-if="article"><form data-t-scope="category">{category.name}</form></div>'],

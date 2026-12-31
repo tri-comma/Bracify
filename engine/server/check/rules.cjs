@@ -76,13 +76,15 @@ function listName(page, value, ctx) {
     const m = !hasBrace(value) && page.missing(value, ctx);
     if (!m) return;
     if (m.later) sourceOrder(page, m, ctx, { attr: 'data-t-list' }, 'error');
-    else page.add('list-name', 'error', ctx, m.root, { attr: 'data-t-list', value, name: m.root, like: m.like }, { attr: 'data-t-list' });
+    // In a scope without data (a form for a new record) the list may be a field of the record: it is just not shown
+    else page.add('list-name', ctx.isScopeMissing ? 'warning' : 'error', ctx, m.root, { attr: 'data-t-list', value, name: m.root, like: m.like }, { attr: 'data-t-list' });
 }
 
-// Called after the content: a form for a new record may have a scope without data, which is only wrong when a { } inside needs it
-function scopeName(page, value, m, ctx) {
+// Called after the content: a form for a new record may have a scope without data, which is only wrong when a { } inside needs it.
+// A list that needs it is just not shown (onlyLists)
+function scopeName(page, value, m, ctx, onlyLists) {
     if (m.later) sourceOrder(page, m, ctx, { attr: 'data-t-scope' });
-    else page.add('scope-name', mayBeHidden(page, ctx) ? 'warning' : 'error', ctx, m.root, { attr: 'data-t-scope', value, name: m.root, like: m.like }, { attr: 'data-t-scope' });
+    else page.add('scope-name', onlyLists || mayBeHidden(page, ctx) ? 'warning' : 'error', ctx, m.root, { attr: 'data-t-scope', value, name: m.root, like: m.like }, { attr: 'data-t-scope' });
 }
 
 // The parts of a condition as the engine reads them: { key, op, value }, every { } as HOLE
@@ -268,7 +270,7 @@ function walk(page, el, ctx) {
     if (el.hasAttribute('data-t-source')) page.known.add(el.getAttribute('data-t-source'));
     if (list) {
         const isMissing = !hasBrace(list) && !ctx.inScope && !page.isKnown(list);
-        if (isMissing && !ctx.isGone) page.unknownHoles++;
+        if (isMissing && !ctx.isGone) page.unknownLists++;
         listName(page, list, ctx);
         page.listNames.add(list);
         ctx = { ...ctx, inList: true, list: hasBrace(list) ? '' : list, isGone: ctx.isGone || (isMissing && !page.isClosed) };
@@ -280,10 +282,12 @@ function walk(page, el, ctx) {
     }
     let scopeMissing = null;
     const before = page.unknownHoles;
+    const listsBefore = page.unknownLists;
     if (scope && !hasBrace(scope)) {
         if (ctx.inScope || page.isKnown(scope)) ctx = { ...ctx, inScope: true };
         // In a part, the { } inside say more: they are wrong on this page even when another page has the data
         else if ((scopeMissing = page.missing(scope, ctx)) && !page.isInPart(at)) ctx = { ...ctx, muted: new Set([...(ctx.muted || []), scopeMissing.root]) };
+        if (scopeMissing) ctx = { ...ctx, isScopeMissing: true };
     }
     for (const [hole, where] of [...attrs, ...texts]) {
         name(page, hole, ctx, where);
@@ -291,7 +295,8 @@ function walk(page, el, ctx) {
         pipeName(page, hole, ctx, where);
     }
     for (let c = el.firstElementChild; c; c = c.nextElementSibling) walk(page, c, ctx);
-    if (scopeMissing && page.unknownHoles > before) scopeName(page, scope, scopeMissing, ctx);
+    const hasHoles = page.unknownHoles > before;
+    if (scopeMissing && (hasHoles || page.unknownLists > listsBefore)) scopeName(page, scope, scopeMissing, ctx, !hasHoles);
 }
 
 function checkPage(page) {
