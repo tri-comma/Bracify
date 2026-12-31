@@ -30,7 +30,7 @@
         <p data-t-if="!items._total">{t.none}</p>
         <div class="scroll">
             <table data-t-if="items._total">
-                <tr><th></th><th>{t.name}</th><th>{t.category}</th><th>{t.place}</th><th>{t.count}</th></tr>
+                <tr><th>{t.photoColumn}</th><th>{t.name}</th><th>{t.category}</th><th>{t.place}</th><th>{t.count}</th></tr>
                 <tr data-t-list="items">
                     <td><img class="photo" data-t-if="items.photo.url" src="{items.photo.url}" alt=""></td>
                     <td><a href="edit.html?id={items.id}">{items.name}</a></td>
