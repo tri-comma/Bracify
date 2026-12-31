@@ -127,12 +127,13 @@ export function checkFolder(top, head, target, folders = buildFolders()) {
 
     compareRepoFiles(path.join(head, 'gui'), path.join(resources, 'app'), 'app', problems);
     compareRepoFiles(path.join(head, 'studio'), path.join(resources, 'studio'), 'studio', problems);
+    compareRepoFiles(path.join(head, 'templates'), path.join(resources, 'templates'), 'templates', problems);
     compareRepoFiles(path.join(head, 'engine'), path.join(resources, 'node_modules', '@bracify', 'engine'), 'node_modules/@bracify/engine', problems);
     comparePackages(resources, head, target, problems);
 
     // Electron's own files name the folders of the people who built Electron, so paths are only looked for in ours
     const resourcesRel = path.relative(top, resources).split(path.sep).join('/');
-    const ours = (rel) => ['app', 'studio', 'node_modules'].some(d => rel.startsWith(`${resourcesRel}/${d}/`)) || rel === 'LICENSE.txt' || rel === 'THIRD-PARTY-NOTICES.txt';
+    const ours = (rel) => ['app', 'studio', 'templates', 'node_modules'].some(d => rel.startsWith(`${resourcesRel}/${d}/`)) || rel === 'LICENSE.txt' || rel === 'THIRD-PARTY-NOTICES.txt';
     const needles = pathNeedles(folders);
     const root = fs.realpathSync(top) + path.sep;
     const native = [];

@@ -60,7 +60,7 @@ export function exportHead(dir) {
     const out = path.join(dir, 'head');
     fs.mkdirSync(out);
     git('-c', 'core.autocrlf=false', 'archive', '--format=tar', '-o', tarFile, 'HEAD',
-        'gui', 'engine', 'studio', 'cli/package.json', 'package.json', 'package-lock.json', 'LICENSE');
+        'gui', 'engine', 'studio', 'templates', 'cli/package.json', 'package.json', 'package-lock.json', 'LICENSE');
     run(process.platform === 'win32' ? winTar() : 'tar', ['-xf', path.join('..', 'head.tar')], { cwd: out });
     fs.rmSync(tarFile);
     return out;

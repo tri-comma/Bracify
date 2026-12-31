@@ -27,12 +27,12 @@ const TOP_NAMES = {
     darwin: names(OUR_FILES, 'Bracify Studio\\.app'),
     linux: names(OUR_FILES, ELECTRON_FILES, 'bracify-studio', 'chrome-sandbox', 'chrome_crashpad_handler', 'lib[^.]+\\.so(\\.\\d+)?')
 };
-const OUR_FOLDERS = ['app', 'studio', 'node_modules'];
+const OUR_FOLDERS = ['app', 'studio', 'templates', 'node_modules'];
 const RESOURCE_NAMES = { win32: names(OUR_FOLDERS), darwin: names(OUR_FOLDERS, 'electron\\.icns', '\\w+\\.lproj'), linux: names(OUR_FOLDERS) };
 export const allowedAtTop = (name, target) => TOP_NAMES[target.platform].test(name);
 export const allowedInResources = (name, target) => RESOURCE_NAMES[target.platform].test(name);
 
-// rel: the path of a file inside gui, engine or studio, with "/"
+// rel: the path of a file inside gui, engine, studio or templates, with "/"
 export const keepRepoFile = (rel) => !inTestDir(rel) && !hasDotName(rel) && !/\.test\.[^/]*$/.test(rel);
 
 // rel: the path of a file inside an npm package, with "/"

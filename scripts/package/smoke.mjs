@@ -196,7 +196,7 @@ async function devtools(url, method, params = {}) {
 async function evaluate(port, expression) {
     const [page] = await openPages(port);
     if (!page) return undefined;
-    const answer = await devtools(page.webSocketDebuggerUrl, 'Runtime.evaluate', { expression, returnByValue: true });
+    const answer = await devtools(page.webSocketDebuggerUrl, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     const problem = answer?.exceptionDetails;
     if (problem) throw new Error(`In the screen of Studio: ${problem.exception?.description || problem.text}`);
     return answer?.result?.value;
@@ -228,7 +228,8 @@ async function startPreview(port, wait) {
     })()`));
 }
 
-async function checkWindow(executable, target, project, work, env) {
+// templates: how many templates the package has
+async function checkWindow(executable, target, project, work, env, templates) {
     const port = await freePort();
     const userData = path.join(work, 'user-data');
     // The list of an earlier version, which Studio takes over: a project without the dialog that chooses a folder
@@ -258,6 +259,10 @@ async function checkWindow(executable, target, project, work, env) {
         if (!(await openPages(port)).length) throw new Error(`The window of Studio is gone\n${studio.output}`);
         fine();
         console.log('Smoke 4/6: Studio opens its window and stays open');
+
+        const choices = await wait('The choices of a new project', () => evaluate(port, `fetch('/new.html').then(r => r.text())
+            .then(html => new DOMParser().parseFromString(html, 'text/html').querySelectorAll('input[name=template]').length)`));
+        if (!templates || choices !== templates + 1) throw new Error(`A new project can start from ${choices} choices, not from the ${templates} templates and a blank page`);
 
         const url = await startPreview(port, wait);
         await expectText(url, [SEED, SAVED]);
@@ -312,7 +317,7 @@ async function smoke() {
         const env = cleanEnv(work, target);
         assertNoNode(env, target);
         const project = await checkEngine(executable, path.join(resources, 'node_modules', '@bracify', 'engine'), work, env);
-        await checkWindow(executable, target, project, work, env);
+        await checkWindow(executable, target, project, work, env, fs.readdirSync(path.join(resources, 'templates')).length);
         const written = changes(before, snapshot(dir));
         if (written.length) throw new Error(`Studio wrote into its own folder:\n${written.map(c => `  - ${c}`).join('\n')}`);
         console.log('Smoke 6/6: nothing was written into the unpacked folder');

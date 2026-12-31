@@ -59,11 +59,12 @@ export function buildSqlite3(npmDir, version, target) {
     if (target.platform === 'darwin') run('strip', ['-S', file]);
 }
 
-// app/ (gui), studio/ and node_modules/ (with @bracify/engine), as they are under resources/
+// app/ (gui), studio/, templates/ and node_modules/ (with @bracify/engine), as they are under resources/
 export function stageFiles(head, npmDir, packages, work) {
     const stage = path.join(work, 'stage');
     copyFiles(path.join(head, 'gui'), path.join(stage, 'app'), keepRepoFile);
     copyFiles(path.join(head, 'studio'), path.join(stage, 'studio'), keepRepoFile);
+    copyFiles(path.join(head, 'templates'), path.join(stage, 'templates'), keepRepoFile);
     copyFiles(path.join(head, 'engine'), path.join(stage, 'node_modules', '@bracify', 'engine'), keepRepoFile);
     for (const p of packages) {
         copyFiles(path.join(npmDir, p.key), path.join(stage, p.path), rel => keepPackageFile(p.name, rel), rel => rel === 'node_modules');
@@ -90,7 +91,7 @@ export async function packageApp({ head, stage, packages, work, target, version,
         prune: false,
         junk: false,
         ignore: () => false,
-        extraResource: [path.join(stage, 'studio'), path.join(stage, 'node_modules')],
+        extraResource: ['studio', 'templates', 'node_modules'].map(name => path.join(stage, name)),
         download: { checksums: require('electron/checksums.json') }
     });
     if (!built) throw new Error('packager made nothing');
@@ -109,7 +110,7 @@ async function build() {
     const target = hostTarget();
     const version = headVersion();
     checkTag(version);
-    const changed = git('status', '--porcelain', '--', 'gui', 'engine', 'studio', 'package.json', 'package-lock.json', 'LICENSE');
+    const changed = git('status', '--porcelain', '--', 'gui', 'engine', 'studio', 'templates', 'package.json', 'package-lock.json', 'LICENSE');
     if (changed) console.warn(`Not committed, so NOT in the package:\n${changed}`);
 
     const work = makeTemp(BUILD_TMP_PREFIX);

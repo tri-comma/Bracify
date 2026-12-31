@@ -39,7 +39,7 @@ test('what may be directly in the unpacked folder and in resources', () => {
     for (const [platform, known] of Object.entries(top)) {
         for (const n of [...ours, ...known]) assert.ok(allowedAtTop(n, { platform }), `${platform} ${n}`);
         for (const n of ['LICENSE', 'version', 'notes.txt', 'data.json', 'gui', '.env', 'a.js', 'LICENSE.txt.bak']) assert.ok(!allowedAtTop(n, { platform }), `${platform} ${n}`);
-        for (const n of ['app', 'studio', 'node_modules']) assert.ok(allowedInResources(n, { platform }), n);
+        for (const n of ['app', 'studio', 'templates', 'node_modules']) assert.ok(allowedInResources(n, { platform }), n);
         for (const n of ['engine', 'app.asar', 'default_app.asar', 'notes.txt', 'app2']) assert.ok(!allowedInResources(n, { platform }), n);
         for (const n of ['electron.icns', 'en.lproj', 'zh_CN.lproj', 'es_419.lproj']) assert.strictEqual(allowedInResources(n, { platform }), platform === 'darwin', n);
     }
