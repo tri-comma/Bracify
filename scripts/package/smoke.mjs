@@ -32,7 +32,7 @@ const [engine, project, out, home] = process.argv.slice(2);
     const { publicKey } = require(path.join(engine, 'server/publish/studio-key.cjs')).ensureKey({ home });
     if (!publicKey.startsWith('ssh-ed25519 ')) throw new Error('no SSH key: ' + publicKey);
     const { files } = require(path.join(engine, 'server/publish/publisher.cjs')).engineFiles(engine, out);
-    for (const f of ['package.json', 'start.cjs', 'lib/engine.cjs', 'server/index.cjs']) {
+    for (const f of ['package.json', 'start.cjs', 'lib/engine.cjs', 'server/index.cjs', 'server/check/worker.cjs']) {
         if (!files.some(x => x.rel === f)) throw new Error('the engine to publish has no ' + f);
     }
     const site = path.join(out, 'site');

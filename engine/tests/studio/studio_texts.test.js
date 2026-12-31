@@ -38,6 +38,8 @@ test('every language has the same texts, with the same values and all of its plu
                 assert.ok(form.trim(), `${language} ${key}: empty`);
                 assert.deepStrictEqual(unique(holes(form)).filter(h => h !== '{n}'), wanted, `${language} ${key}`);
                 assert.ok(!form.includes('}{'), `${language} ${key}: the engine does not replace the second of {a}{b}`);
+                // Filled in by studio-check.cjs as a value of a data source, never by page(): it is meant to be shown as text
+                if (/^check\.[\w-]+\.(?:text|fix)$/.test(key)) continue;
                 assert.deepStrictEqual(form.replace(/<\/?(?:code|strong)>/g, '').match(/<\/?[a-z]/gi), null, `${language} ${key}: a tag that is shown as text`);
             }
             if (typeof en[key] !== 'string') assert.ok(Object.values(forms(text)).every(f => /\{(?:n|lines)\}/.test(f)), `${language} ${key}: {n}`);
@@ -70,7 +72,7 @@ test('there is no space after a Japanese counter', () => {
 test('every text is used, and every text that is used is there', () => {
     const code = [...CODE, 'engine/server/studio-i18n/index.cjs'].map(read).join('\n'), html = SCREENS.map(read).join('\n');
     const used = new Set([...code.matchAll(/['"`]([a-z][A-Za-z]*(?:\.[A-Za-z][\w-]*)+)['"`]/g)].map(m => m[1]).filter(k => k in en));
-    for (const [, key] of html.matchAll(/\{t\.([\w.-]+)\}/g)) { assert.ok(key in en, `${key} is on a screen`); used.add(key); }
+    for (const [, key] of html.matchAll(/\{t\.([\w.-]+)\}/g)) { assert.ok(key in en && !/^check\..*\.(?:text|fix)$/.test(key), `${key} is on a screen`); used.add(key); }
     for (const [, key] of code.matchAll(/\b(?:t|i18n\.t)\('([\w.-]+)'/g)) if (key.includes('.')) assert.ok(key in en, `${key} is in the code`);
     // Keys made from a part: t(`export.fs.${...}`), and translateKnown('remote.')
     const parts = unique([...code.matchAll(/\bt\(`([\w.]+)\$\{/g), ...code.matchAll(/translateKnown\('([\w.]+)'/g), ...code.matchAll(/`((?:export|import|menu|settings|gui|choose)\.[\w.]*)\$\{/g)].map(m => m[1]));

@@ -8,6 +8,7 @@ const settings = require('./settings.cjs');
 const auth = require('./auth.cjs');
 const StudioPublish = require('./studio-publish.cjs');
 const StudioExport = require('./studio-export.cjs');
+const StudioCheck = require('./studio-check.cjs');
 const folders = require('./studio-folders.cjs');
 const StudioProjects = require('./studio-projects.cjs');
 const { Feeds } = require('./feeds.cjs');
@@ -27,7 +28,7 @@ const { t, number } = i18n;
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|sync|feed|browse|import|backups|restore|datafile)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|check|sync|feed|browse|import|backups|restore|datafile)\.json(?:\?(.*))?$/;
 const PAGE = 50; // records on a page of the Data screen
 const WORDS_MAX = 200; // characters of a search: longer ones would not fit into the address of the page
 const EXTRA_MAX = 200; // fields shown on the Data screen that no form can have
@@ -149,6 +150,7 @@ class StudioData {
         this.projects = new StudioProjects(this); // the project list (#129)
         this.publish = new StudioPublish(this); // SSH publishing (#105); publishImpl may be set by tests
         this.exporter = new StudioExport(this); // static export (#147)
+        this.check = new StudioCheck(this); // the check of the HTML (#130)
         this.backups = new StudioBackups(this); // backups of the data (#131)
         this.transfer = new StudioTransfer(this); // its export and import (#131)
     }
@@ -424,6 +426,7 @@ class StudioData {
             if (kind === 'settings') return settings.describe(await this.resolveProjectPath(q.project));
             if (kind === 'publish') return await this.publish.describe(q.project);
             if (kind === 'export') return await this.exporter.describe(q.project);
+            if (kind === 'check') return await this.check.forScreen(q.project, q.for === 'publish');
             if (kind === 'feed') return await this.describeFeed(q.project, q.url);
             if (kind === 'protection') return await this.describeProtection(q.project);
             if (kind === 'datafile') return await this.describeDataFile(q.project);

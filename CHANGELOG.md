@@ -137,6 +137,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Features
 
+- **Check of the HTML** (#130): "Check" on the page of a project in Studio finds mistakes in the HTML before you publish: a wrong
+  name of data or of a pipe, a missing part, a form that cannot save, a wrong path of `bracify.js`, a page that shows everyone what
+  a form received, and so on. Each one comes with its file, its line and what to do. It changes neither files nor data.
+  - "Publish" does the same check. With errors, select "Publish with these errors" to publish anyway
+    ([Check](docs/en/studio.md#check)).
 - **Templates for a new project** (#111): "New project" in Studio can start from a complete sample site instead of a blank page.
   - There are three: "Shop or company site" (a menu and a contact form), "News or blog" (posts are written in the browser), and
     "List and entry" (a list that can be searched, with photos; only the administrator sees the pages). They are plain HTML and
@@ -448,6 +453,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 機能
 
+- **HTML のチェック** (#130): Studio のプロジェクトの画面の「チェック」で、HTML の書き間違いを公開する前に見つけられます。データやパイプの
+  名前の間違い、部品のファイルが無い、保存できないフォーム、`bracify.js` の場所の間違い、フォームで届いた内容がだれでも見られるページなどを、
+  ファイルの名前・行・直し方と一緒に表示します。ファイルもデータも変えません。
+  - 「公開」の画面でも同じチェックをします。エラーがあるときは、「エラーがあるまま公開する」にチェックを付けると公開できます
+    （[チェック](docs/ja/studio.md#チェック)）。
 - **新しいプロジェクトのテンプレート** (#111): Studio の「新しく作る」で、白紙のほかに、そのまま動く見本のサイトから始められます。
   - 「お店や会社の紹介サイト」（メニューとお問い合わせのフォーム）、「お知らせ・ブログ」（記事をブラウザで書けます）、「一覧と登録」
     （検索できる一覧。写真も付けられ、ページは管理者だけが見られます）の 3 つです。HTML とデータだけでできていて、自由に直せます。
