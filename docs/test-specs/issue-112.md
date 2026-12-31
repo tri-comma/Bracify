@@ -82,7 +82,7 @@ if (mode === 'files') {
         if (!to) { put('index.html', page(menu)); put('member.html', page(menu + '<p>MEMBER-PAGE</p>', meta('user'))); }
     }
     fs.copyFileSync(R + '/engine/lib/engine.cjs', D + '/bracify.js'); put('thanks.html', page('THANKS'));
-    put('admin.html', page('<p>ADMIN-PAGE</p><p data-t-list="reservations">{reservations.date}</p><p data-t-list="applies">{applies.name}</p><p data-t-list="files"><a href="{files.cv}">{files.cv}</a></p>', meta('admin') + src('reservations') + src('applies') + src('files')));
+    put('admin.html', page('<p>ADMIN-PAGE</p><p data-t-list="reservations">{reservations.date}</p><p data-t-list="applies">{applies.name}</p><p data-t-list="files"><a href="{files.cv.url}">{files.cv.url}</a></p>', meta('admin') + src('reservations') + src('applies') + src('files')));
     put('two.html', page('TWO', meta('user') + meta('admin'))); put('both.html', page('BOTH', meta('user, admin')));
     put('_parts/guard.html', meta('user') + '<p>PART</p>'); put('part.html', page('<div data-t-include="_parts/guard.html"></div>'));
     put('me.html', page('<p id="u">[{_sys.user.role}][{_sys.user.id}][{_sys.user.name}][{_sys.user.email}]</p><p data-t-if="_sys.user.role=user">IS-MEMBER</p><p data-t-if="_sys.user.role=admin">IS-ADMIN</p><p data-t-if="!_sys.user.role">IS-GUEST</p><p>({_sys.user.password}{_sys.user.hash})</p>'));
@@ -108,7 +108,7 @@ if (mode === 'files' || mode === 'set') {
 if (mode === 'studio') (async () => {
     require('http').createServer((q, res) => { q.pipe(fs.createWriteStream(W + '/hook.log', { flags: 'a' })); res.end(); }).listen(4791, '127.0.0.1'); // Webhook の受け取り
     fs.cpSync(R + '/studio', W + '/studio', { recursive: true, filter: (s) => path.basename(s) !== '_sys' });
-    const s = new (require(R + '/engine/server/index.cjs'))(4700, console.log, { sqlite3: require(R + '/node_modules/sqlite3'), manageProjects: true });
+    const s = new (require(R + '/engine/server/index.cjs'))(4700, console.log, { sqlite3: require(R + '/node_modules/sqlite3'), manageProjects: true, templatesDir: R + '/templates' });
     await s.start(); await s.setCurrentProjectPath(W + '/studio'); await s.studioData.projects.add({ id: 'p', name: 'p', path: D, port: '4601', status: 'stopped' }); console.log('ready');
 })();
 ```
@@ -160,7 +160,7 @@ node $R/engine/start.cjs $W/new 4611 > $W/new.log 2>&1 &     # 送るときは B
 |---|---|---|
 | D-01 | `email` を ` Ｄ０１@Example.COM `（前後に空白）で登録し、`D01@EXAMPLE.com` でログインする。大小・全角・空白を変えて、もう一度登録する | `me.html` は `d01@example.com` で、ログインできる。2 度目の登録は「このメールアドレスは登録済みです。」（日英） |
 | D-02 | 同じアドレスの登録を 2 つ同時に送る（名前を分けて `&` で並べる） | 片方だけが登録され、もう片方は「登録済み」。一覧で 1 人 |
-| D-03 | `email`: 空、`abc`、`a b@example.com`、`a@日本.jp`、255 文字。`a.!#$%&'*+/=?^_~-@example.com` も送る | はじめの 5 つは「メールアドレスの形式が正しくありません。」（日英）。最後は登録できる |
+| D-03 | curl で `email`: 空、`abc`、`a b@example.com`、`a@日本.jp`、255 文字。`a.!#$%&'*+/=?^_~-@example.com` も送る | はじめの 5 つは「メールアドレスの形式が正しくありません。」（日英）。最後は登録できる |
 | D-04 | `name`: 空、空白だけ、51 文字／改行入り、`$'a\u200bb'`（幅の無い空白）、`$'a\u202eb'`（向きを変える文字）／50 文字、前後に空白、ほかの人と同じ名前 | 「名前は 1〜50 文字で入力してください。」／「名前に使えない文字が入っています。」（日英）／登録でき、前後の空白は取れる |
 | D-05 | `password`: 7 文字、1025 文字／8 文字、1024 文字、前後に空白のある 10 文字／`password_confirm` が違う | 「パスワードは 8〜1024 文字で入力してください。」（日英）／登録でき、空白を取った値や 1 文字短い値ではログインできない／「確認用のパスワードが一致しません。」 |
 | D-06 | 画面から（`required` などを外して）、`email`・`name`・`password` をすべて決まりに合わない値で送る | 3 つの文がつながって出る。メールアドレスと名前の欄には入力が残り、パスワードの欄は空。URL とソースにパスワードが無い |
@@ -179,7 +179,7 @@ node $R/engine/start.cjs $W/new 4611 > $W/new.log 2>&1 &     # 送るときは B
 | E-05 | 画 | 会員が `apply.html` を `name` 11 文字で送る（`maxlength` を外す）。戻った URL を、別の会員・未ログインのブラウザと、ログアウト後の同じブラウザで開く | 本人には検査の文が出て `name` が残り、`pin` は空。ほかでは入力内容が出ない |
 | E-06 | 画 | `apply.html` を正しく送り、確認ページで 2 回送る。別に、確認ページを出したまま、ログアウトして「戻る」、または別の会員でログインし直して開き、送る | 確認ページに出るのは `name` だけで、1 件だけ保存される。ログアウト後と別の会員では、入力内容は出ず、保存もされない |
 | E-07 | 画・H | 会員が `file.html` で PNG を送り、`admin.html` に出た URL を、管理者・送った会員・別の会員・未ログインで開く | 管理者だけが見られる。ほかは 404 |
-| E-08 | H | 登録と `reserve.html` の両方で: すぐに送る（`NOWAIT=1`）／`data-t-hp=x` を足す／`set publicPerMinute=2` で 3 回送る。登録では `set publicMaxRecords=1` で 2 人目も送り、管理者が 1 人追加する | 「もう一度送ってください。」／成功のように移動するが保存も登録もされない／3 回目は「送信が多すぎます。しばらくしてから送ってください。」／2 人目は「受付を停止しています。」、管理者の追加はできる。終わったら `set publicPerMinute=1000 publicMaxRecords=` |
+| E-08 | H | 登録と `reserve.html` の両方で: すぐに送る（`NOWAIT=1`）／`data-t-hp=x` を足す／`set publicPerMinute=2` で、時計の同じ 1 分のうちに 3 回送る。登録では `set publicMaxRecords=1` で 2 人目も送り、管理者が 1 人追加する | 「もう一度送ってください。」／成功のように移動するが保存も登録もされない／3 回目は「送信が多すぎます。しばらくしてから送ってください。」／2 人目は「受付を停止しています。」、管理者の追加はできる。終わったら `set publicPerMinute=1000 publicMaxRecords=` |
 | E-09 | H | `set webhookUrl=http://127.0.0.1:4791/` にして本番を起動し直し、会員が `entry.html` を `pin=PIN-SENT` 付きで送る。登録もする | `$W/hook.log` に送信の内容が 1 件届き、`PIN-SENT` は無い。登録では何も届かない |
 | E-10 | 画 | **開発モード**（`$V`）で、未ログインで `member.html` を開き、`reserve.html` を送る。登録・ログイン・ログアウトもする | ページは見られ、送れる。`dev.log` に警告が出る。登録・ログイン・ログアウトは本番と同じ |
 

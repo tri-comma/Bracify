@@ -117,12 +117,12 @@ The logout form is the same for the administrator and members.
 | `/_sys/auth/account` | `name` |
 | `/_sys/auth/password` | `current_password`, `password`, `password_confirm` (optional) |
 
-- **`email`**: up to 254 characters. It is saved and compared after removing spaces before and after, turning full-width letters, digits and symbols into half-width ones, and turning capitals into small letters. After that, the characters that can be used are half-width letters, digits and `. ! # $ % & ' * + / = ? ^ _ ~ -` before the `@`, and half-width letters, digits, `.` and `-` after it (domains in other scripts cannot be used).
+- **`email`**: up to 254 characters. It is saved and compared after removing spaces before and after, turning full-width letters, digits and symbols into half-width ones, and turning capitals into small letters. After that, the characters that can be used are half-width letters, digits and `. ! # $ % & ' * + / = ? ^ _ ~ -` before the `@`, and half-width letters, digits, `.` and `-` after it (a domain in another script works only when the browser sends it in the form that starts with `xn--`).
 - **`name`**: 1 to 50 characters. Spaces before and after are removed. Line breaks and other control characters, invisible characters that change the direction of text, and characters without width (and the few emoji that use them) cannot be used. Two members may have the same name.
 - **`password`**: 8 to 1024 characters, used exactly as typed (a space is a character too).
 - **`password_confirm`**: checked against `password` only when the form has it.
 - **Other fields are ignored.** Sending `role` or `id` makes nobody the administrator or another member. To collect a phone number and the like, save it as separate data with a [member-only form](#member-only-forms).
-- When a rule is not met, the visitor goes back to the form's page with `?error=`. In registration and login, the email address and name keep what was typed, and the password is empty.
+- When a rule is not met, the visitor goes back to the form's page with `?error=`. In registration and login, the email address and name keep what was typed, and the password is empty (on the login page that Bracify provides, both are empty).
 - The next page is `data-t-redirect`, or `/` when there is none.
 - The [confirmation page](./data-api.md#confirmation-page) (`data-t-confirm`) cannot be used.
 
