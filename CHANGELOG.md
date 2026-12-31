@@ -165,6 +165,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
     cannot be read, never shows more.
   - The server records who created a record when a logged-in member sends it. Nothing that is sent or imported can set it, and
     no page shows it. `{posts._mine}` and `?_mine=true` tell which records are the member's own.
+  - While the forms of the project cannot be read, uploaded files that everyone can open, such as pictures, are for the administrator
+    only, also on a site without these attributes.
   - Records made before you write one of these attributes have no creator: only the administrator can edit them
     ([Members](docs/en/members.md)).
 - **Check of the HTML** (#130): "Check" on the page of a project in Studio finds mistakes in the HTML before you publish: a wrong
@@ -524,6 +526,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
     見える範囲が広がることはありません。
   - だれが登録したかは、会員がログインして送ったときにサーバーが記録します。送信や取り込みでは決められず、ページにも出ません。
     `{posts._mine}` と `?_mine=true` で、自分のものかどうかが分かります。
+  - フォームを読み取れないときは、だれでも見られる画像などのファイルも、管理者だけになります（この属性を使わないサイトでも同じです）。
   - この属性を書く前からあるレコードには作成者が無いので、直せるのは管理者だけです（[会員](docs/ja/members.md)）。
 - **HTML のチェック** (#130): Studio のプロジェクトの画面の「チェック」で、HTML の書き間違いを公開する前に見つけられます。データやパイプの
   名前の間違い、部品のファイルが無い、保存できないフォーム、`bracify.js` の場所の間違い、フォームで届いた内容がだれでも見られるページなどを、

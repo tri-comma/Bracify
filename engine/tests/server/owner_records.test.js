@@ -545,3 +545,145 @@ test('data without a declaration: the same answers, and no more questions to the
         assert.strictEqual(await get('made'), undefined);
     });
 });
+
+test('one request uses one scan: a declaration that changes meanwhile opens nothing', async () => {
+    const plain = FORMS.replace(/ data-t-access="owner"/g, '');
+    for (const dev of [false, true]) await withPeople({ dev, files: { 'plain.html': plain, 'confirm.html': page(form(POSTS + '?_confirm=1', '')) } }, async ({ dir, server, a, b, post, edit, drop, get }) => {
+        const mine = await get('A1'), scan = server.getWriteSchema;
+        const declared = await server.getWriteSchema();
+        fs.writeFileSync(path.join(dir, 'forms.html'), plain);
+        server.fileChanged(null);
+        const without = await server.getWriteSchema();
+        assert.deepStrictEqual([declared.ownerAccess.has('posts'), without.ownerAccess.has('posts')], [true, false]);
+        // The first scan that a request asks for is order[0], any later one order[1]
+        const during = async (order, send) => {
+            const perRequest = new Map();
+            const real = server.schemaOf;
+            let asked = 0, first = null;
+            server.schemaOf = function (req) { first = req; return real.call(this, req); };
+            server.getWriteSchema = async () => {
+                const n = perRequest.get(first) || 0;
+                perRequest.set(first, n + 1);
+                asked = Math.max(asked, n + 1);
+                return order[Math.min(n, 1)];
+            };
+            try { return { r: await send(), asked }; } finally { delete server.schemaOf; server.getWriteSchema = scan; }
+        };
+        for (const order of [[declared, without], [without, declared]]) {
+            for (const send of [() => edit(b, { id: mine.id, title: 'stolen' }), () => drop(b, `id=${mine.id}`)]) {
+                const { r, asked } = await during(order, send);
+                assert.ok(r.query.error || dev, 'refused');
+                assert.strictEqual(asked, 1);
+                if (order[0] === declared) {
+                    assert.strictEqual(r.query.error, NOT_OWN);
+                    assert.strictEqual((await get('A1')).id, mine.id);
+                }
+            }
+            if (!(await get('A1'))) await db.save('posts', mine.id, (({ id, ...r }) => r)(mine));
+            assert.strictEqual((await during(order, () => a.go('/all.html'))).asked, 1, 'a page');
+        }
+        await during([declared, without], () => post(a, { title: 'kept', 'data-t-confirm': '/confirm.html' }));
+        assert.strictEqual((await during([declared, without], () => a.post(POSTS + '?_confirm=1', {}, { from: '/confirm.html', ts: false }))).asked, 1);
+        assert.strictEqual((await get('kept'))._created_by.member, mine._created_by.member);
+    });
+});
+
+test('the confirmation page: after a logout, by another member, and with forms that changed meanwhile', async () => {
+    const files = {
+        'confirm.html': page('{_sys.form.title}' + form(POSTS + '?_confirm=1', '')),
+        'open.html': page(form('/_sys/data/notes.json', '<input name="title">', 'data-t-access="public"') + form('/_sys/data/notes.json?_method=PUT', '<input name="id"><input name="title">', 'data-t-access="owner"'))
+    };
+    await withPeople({ files }, async ({ dir, server, a, b, visitor, post, get, records }) => {
+        const [first, second] = [(await get('A1'))._created_by.member, (await get('B1'))._created_by.member];
+        const save = (who, entity = 'posts') => who.post(`/_sys/data/${entity}.json?_confirm=1`, {}, { from: '/confirm.html', ts: false });
+        const input = (title, more = {}) => post(a, { title, 'data-t-confirm': '/confirm.html', ...more });
+        await input('C1');
+        await a.post('/_sys/auth/logout', {});
+        assert.strictEqual((await save(a)).query.error, LOGIN);
+        // The other member in the same browser, with the input of the first one still waiting
+        await a.login({ email: 'hana@example.com' });
+        assert.ok((await save(a)).query.error);
+        assert.strictEqual(await get('C1'), undefined);
+        await a.post('/_sys/auth/logout', {});
+        await a.login();
+        assert.strictEqual((await save(a)).location, '/thanks.html');
+        assert.strictEqual((await get('C1'))._created_by.member, first);
+
+        // Sent without a login to a form for everyone, saved after the login: it belongs to who saved it
+        await visitor.post('/_sys/data/notes.json', { title: 'N1', 'data-t-confirm': '/confirm.html', 'data-t-redirect': '/thanks.html' }, { from: '/open.html' });
+        await visitor.login({ email: 'hana@example.com' });
+        assert.strictEqual((await save(visitor, 'notes')).location, '/thanks.html');
+        assert.deepStrictEqual((await records('notes')).map(r => [r.title, r._created_by.member]), [['N1', second]]);
+
+        // The field `body` leaves the form, and `status` comes into it: only what was sent and is still there is saved
+        await input('C2', { body: 'text', status: 'paid' });
+        fs.writeFileSync(path.join(dir, 'forms.html'), FORMS.replace('<input name="body">', '<input name="status">'));
+        server.fileChanged(null);
+        assert.strictEqual((await save(a)).location, '/thanks.html');
+        const { id, _created_at, _updated_at, _created_by, ...saved } = await get('C2');
+        assert.deepStrictEqual([saved, _created_by.member], [{ title: 'C2' }, first]);
+        assert.ok(await get('B1') && b);
+
+        // No form takes the input any more: nothing is saved, and the input stays for when one does again
+        await input('C3');
+        const count = (await records('posts')).length;
+        fs.writeFileSync(path.join(dir, 'forms.html'), FORMS.replace(/ data-t-access="user"/g, ''));
+        server.fileChanged(null);
+        assert.ok((await save(a)).query.error);
+        assert.strictEqual((await records('posts')).length, count);
+        fs.writeFileSync(path.join(dir, 'forms.html'), FORMS);
+        server.fileChanged(null);
+        assert.strictEqual((await save(a)).location, '/thanks.html');
+        assert.strictEqual((await get('C3'))._created_by.member, first);
+    });
+});
+
+test('files: taking the file of another member by its address, HEAD and Range', async () => {
+    const inputs = '<input name="title"><input type="file" name="photo"><input type="file" name="items.0.pic"><input type="file" name="items.1.pic">';
+    const both = (entity) => form(`/_sys/data/${entity}.json`, inputs, 'enctype="multipart/form-data" data-t-access="user" data-t-read="owner"') + form(`/_sys/data/${entity}.json?_method=PUT`, '<input name="id">' + inputs, 'enctype="multipart/form-data" data-t-access="owner"');
+    await withPeople({ files: { 'up.html': page(both('pics') + both('more')) } }, async ({ base, dir, a, b, admin, visitor, records }) => {
+        const tsOf = async (who) => new JSDOM((await who.go('/up.html')).text).window.document.querySelector('[name="data-t-ts"]').value;
+        const send = async (who, entity, fields) => {
+            const body = new FormData();
+            for (const [k, v] of Object.entries({ 'data-t-ts': await tsOf(who), title: 't' })) body.append(k, v);
+            for (const name of fields) body.append(name, new Blob([PNG]), 'p.png');
+            return who.go(`/_sys/data/${entity}.json`, { method: 'POST', body, headers: { Referer: base + '/up.html' } });
+        };
+        await send(a, 'pics', ['photo', 'items.0.pic']);
+        const [theirs] = await records('pics'), values = [theirs.photo, theirs.items[0].pic];
+        assert.ok(values.every(v => v.url));
+        await send(b, 'pics', []);
+        await send(b, 'more', []);
+        const closed = async (label) => { for (const v of values) assert.deepStrictEqual([(await b.go(v.url)).status, (await a.go(v.url)).status], [404, 200], label); };
+        for (const entity of ['pics', 'more']) {
+            const own = (await records(entity)).find(r => r.id !== theirs.id);
+            for (const v of values) for (const fields of [{ photo: v }, { photo: v.url }, { 'photo.url': v.url }, { title: v }, { items: [{ pic: v }] }, { items: [{}, { pic: v }] }, { 'items.0.pic': v }, { 'items.0.pic.url': v.url }]) {
+                for (const [url, body] of [[`/_sys/data/${entity}.json?_method=PUT`, { id: own.id, ...fields }], [`/_sys/data/${entity}.json`, fields]]) {
+                    await json(b, url, 'POST', { ...body, 'data-t-ts': await tsOf(b) });
+                    await closed(`${url} ${JSON.stringify(fields)}`);
+                }
+            }
+        }
+        for (const v of values) for (const [who, status] of [[a, 200], [admin, 200], [b, 404], [visitor, 404]]) {
+            const head = await who.go(v.url, { method: 'HEAD' }), part = await who.go(v.url, { headers: { Range: 'bytes=0-3' } });
+            assert.deepStrictEqual([head.status, part.status], [status, status]);
+            if (status === 404) for (const r of [head, part]) assert.deepStrictEqual([r.headers.get('content-type') === 'image/png', r.headers.get('content-range'), r.headers.get('content-length') === String(PNG.length), /no-store/.test(r.headers.get('cache-control'))], [false, null, false, true]);
+        }
+        assert.ok(fs.existsSync(path.join(dir, '_sys/uploads', values[0].url.split('/').pop())));
+    });
+});
+
+test('files: nothing is read for a file that everyone may open', async () => {
+    const files = { 'up.html': page(form('/_sys/data/pics.json', '<input name="title"><input type="file" name="photo">', 'enctype="multipart/form-data" data-t-access="user"') + form('/_sys/data/pics.json?_method=PUT', '<input name="id">', 'data-t-access="owner"')) };
+    await withPeople({ files }, async ({ base, a, admin, records }) => {
+        const body = new FormData();
+        body.append('title', 'x');
+        body.append('photo', new Blob([PNG]), 'p.png');
+        await admin.go('/_sys/data/pics.json', { method: 'POST', body, headers: { Referer: base + '/up.html' } });
+        const { url } = (await records('pics'))[0].photo, { find } = db;
+        let asked = 0;
+        db.find = (...args) => { asked++; return find(...args); };
+        try { assert.strictEqual((await a.go(url)).status, 200); } finally { db.find = find; }
+        assert.strictEqual(asked, 0);
+    });
+});
