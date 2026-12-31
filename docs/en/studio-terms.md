@@ -23,6 +23,8 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Data file | データのファイル | `_sys/data/*.json`, not the data itself (`_sys/data.db`) |
 | Backup / Restore | バックアップ / 復元 | Keeping a copy of the data / going back to it |
 | Import / Export | 取り込み / 書き出し | Taking data in from a file / writing data or the site to files |
+| Check | チェック | Finding mistakes in the HTML before publishing |
+| Error / Warning | エラー / 注意 | What the check found: it does not work as it is / it may be a mistake or unsafe |
 | Publish | 公開 | Putting the site on your own server for everyone |
 | Refused send | 拒否した送信 | A form that was sent and turned away as spam |
 | Log | ログ（記録） | The record of what Studio and the previews did |
@@ -104,6 +106,7 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Change folder | フォルダを変更 |
 | Data | データ |
 | Settings | 設定 |
+| Check | チェック |
 | Publish | 公開 |
 | Export static site | 静的サイトとして書き出す |
 | Name and port | 名前とポート |
@@ -224,6 +227,16 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Auto-reply text | 自動返信の本文 |
 | Send a test mail | テストのメールを送る |
 
+### Check
+
+| English screens | Japanese screens |
+|---|---|
+| Check again | もう一度チェックする |
+| Error | エラー |
+| Warning | 注意 |
+| No problems were found | 問題は見つかりませんでした |
+| Not everything could be checked | すべては調べられませんでした |
+
 ### Publish
 
 | English screens | Japanese screens |
@@ -235,6 +248,8 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Or a private key (instead of the password) | または秘密鍵（パスワードの代わり） |
 | Domain (for HTTPS, optional) | ドメイン（HTTPS 用・任意） |
 | Publish | 公開する |
+| See the check | チェックを見る |
+| Publish with these errors | エラーがあるまま公開する |
 | Forget server | サーバーの記録を消す |
 
 ### Export static site
