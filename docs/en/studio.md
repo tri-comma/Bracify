@@ -57,7 +57,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
     - It cannot be used during a preview, a publish or an export. Stop the preview or wait until it ends.
     - The folder of another project in the list cannot be chosen. To use it, remove that project from the list, then choose again.
   - **"Name", "Port"**: Change the name shown in the list and the port of the preview (empty: the first free port from 3000). Changing the name does not rename the folder.
-  - **"Data", "Settings", "Publish", "Export static site"**: Open the screens described below.
+  - **"Data", "Settings", "Check", "Publish", "Export static site"**: Open the screens described below. "Check" finds mistakes in the HTML ([Check](#check)).
   - **"Remove from list"**: After a confirmation screen, removes the project from the list. **The folder and its files are not deleted.** A published site also stays online.
     - A running preview is stopped. While a publish or an export is in progress, the project cannot be removed until it ends.
     - If you open the same folder again with "Open project", its name, port, publish target and export folder come back. For this, these records stay in Studio's data.
@@ -75,7 +75,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
     - `<form action="..._sys/data/<entity>.json">` and the `name` of its `input` / `select` / `textarea` (`data-t-redirect` is skipped; dotted names such as `a.b` are nested fields)
     - `{<source>.<field>}` placeholders that use a known source name (type `unknown`; [relations](./attributes.md#data-display-universal-placeholder) such as `{authors.books._length}` are not fields)
     - existing DB records (fields not defined by forms get `number` / `boolean` / `string` / `object` inferred from values)
-  - **Schema info**: per field, the type (`text` / `number` / `email` / `date` / `checkbox` / `enum` (options of a `select`) / `unknown`, ...), `required`, `maxlength`, `minlength`, `min`, `max`, `pattern` and `accept` (`type="file"`). The record values of file fields are shown as a link with the file name (files cannot be sent from the Data screen).
+  - **Schema info**: per field, the type (`text` / `number` / `email` / `date` / `checkbox` / `enum` (options of a `select`; one whose options are made with `{ }` becomes `text`, because its options are not fixed) / `unknown`, ...), `required`, `maxlength`, `minlength`, `min`, `max`, `pattern` and `accept` (`type="file"`). The record values of file fields are shown as a link with the file name (files cannot be sent from the Data screen).
   - **Validation limits**: field names must match `[A-Za-z0-9_.-]` (others are ignored). `required` is not enforced for `checkbox` (an unchecked box is not submitted). Values longer than 1000 characters are rejected by `pattern` checks. A `pattern` containing nested quantifiers (e.g. `(a+)+$`) is not enforced for safety and the field's `patternSkipped` is `true` in the schema.
   - **CRUD**: operates directly on the target project's data (`<project>/_sys/data.db` and that project's routing config). Studio's own DB is not affected.
     - Fields that are a `<textarea>` in a form, and fields whose value has a line break, are edited in a multi-line box (a one-line box would lose the line breaks on save). A field that has a control of its own in another form (a number, a date, a list of choices and so on) keeps that control. A difference only in the kind of line break (CRLF or LF) is not a change. The edit page of the scaffold also uses `<textarea>` for `<textarea>` fields. Texts are shown as typed; to see them with [`lines` or `markdown`](./pipes.md#lines), open the page in the preview.
@@ -109,7 +109,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - SSR data source: `_sys/studio/settings.json?project=<id>`. It returns the saved values (`{settings.maxLimit}`), the values in effect (`{settings.effective.maxLimit}`), the defaults (`{settings.defaults.maxLimit}`) and the name of an overriding environment variable (`{settings.env.maxLimit}`, empty when none).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
 - **Publish**:
-  - The screen that publishes and updates the project on your own server over SSH (`studio/publish.html?project=<id>`, opened with "Publish" on the project screen). The steps and what Studio does are in [Deployment](./deployment.md#publishing-from-studio). It is a JavaScript-free SSR form; while publishing, the page reloads itself to show the progress.
+  - The screen that publishes and updates the project on your own server over SSH (`studio/publish.html?project=<id>`, opened with "Publish" on the project screen). The steps and what Studio does are in [Deployment](./deployment.md#publishing-from-studio). It is a JavaScript-free SSR form; while publishing, the page reloads itself to show the progress. Opening the screen checks the HTML and tells you about errors ([Before publishing](#before-publishing)).
   - `POST /_sys/studio/publish?project=<id>` (start publishing; fields `host`, `port`, `user`, `password`, `privateKey`, `passphrase`, `domain`): validates the input, starts publishing in the background and redirects (303) to `publish.html?project=<id>`. If a publish of the same project is running, no new one starts.
   - `POST /_sys/studio/publish/forget?project=<id>`: clears the recorded fingerprint of the server's key (for a rebuilt server).
   - If the site's time zone is not saved yet, the time zone of this computer is saved to `_sys/settings.json` before publishing ([deployment](./deployment.md#what-studio-does)).
@@ -129,6 +129,54 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - `POST /_sys/studio/language` (field: `language` = `auto` (the language of the computer), `ja` or `en`): saves it and redirects (303) to `/language.html`. With any other value nothing is saved and `?error=` is appended.
   - SSR data source: `studio.languages` of `_sys/studio/studio.json` (each item has `value`, `label` and `isSelected`).
 
+### Check
+
+This screen finds mistakes in the HTML before you publish. Open it with "Check" on the project screen. It changes neither files nor data.
+
+1. Press "Check" on the project screen. What was found is listed with the file name, the line, the problem and how to fix it.
+2. Open the HTML with "Show files", fix it as described, and save.
+3. Press "Check again" and make sure it is gone.
+
+There are two levels.
+
+- **Error**: it does not work as it is. Something is not shown, or a form cannot be sent.
+- **Warning**: it may work, but it may be a mistake or an unsafe way to write it. If you meant it, you can leave it.
+
+Parts and layouts (files loaded with `data-t-include`) are checked together with the pages that load them. The same problem in the same place is listed once, however many pages load it, with the names of the pages where it happens.
+
+#### Before publishing
+
+Opening the "Publish" screen runs the same check. If there are errors, it shows how many and "See the check". To publish without fixing them, tick "Publish with these errors" and press "Publish". Warnings alone are only counted. When something could not be checked, it says "Not everything could be checked". You can also publish when the check itself fails.
+
+#### What is checked
+
+| Level | What it finds | How to fix it |
+|---|---|---|
+| Error | The name in `data-t-list`, `data-t-scope` or `{name.field}` differs from the name of the loaded data (such as `{artcle.title}`) | Use the name written in `data-t-source`. To show `{ }` as text, write `\{` |
+| Warning | The page does not load data with the name in `{name.field}` or `data-t-if` (and no name is similar). A name inside a `data-t-if` of a part (`data-t-scope` too), and a `data-t-scope` without which only a list is not shown, are warnings even if another name is similar | Load the data with `data-t-source`, or fix the name |
+| Warning | A field name is in neither the saved data nor a form (such as `{article.titel}`) | Use the name of the field in the data |
+| Error / Warning | Data is used before its `data-t-source` (an error for a list, a warning otherwise) | Write `data-t-source` before the place that uses it |
+| Error | The `href` of `data-t-source` does not have the right form (such as `../_sys/data/...`) | Write `_sys/data/<entity>.json`, also on a page in a folder |
+| Error | The file of `data-t-include` does not exist, or is in a place that cannot be loaded (such as `../`) | Write the path from the top of the project (`_parts/header.html`) |
+| Error | A part ends up loading itself | Remove one of the `data-t-include` |
+| Warning | A `data-t-content` name of the page is not in the layout | Use the name in the layout |
+| Error | `data-t-if` is written in a wrong way (`==`, `>`, `&&`, spaces around `=` and so on) | Write it like `status=published` or `price:gt=100` ([`data-t-if`](./attributes.md#data-t-if)) |
+| Error | A wrong pipe name (such as `{article.title \| upper}`) | Use the names in [Pipes](./pipes.md) |
+| Error | A form is sent to a wrong place (`_sys/data/...` on a page in a folder, or a name with characters that cannot be used) | Write `/_sys/data/<entity>.json`, starting with `/` |
+| Error / Warning | A form that saves data has no `method="POST"` (a warning on a page with JavaScript of your own) | Write `method="POST"` |
+| Error / Warning | An update form (`_method=PUT`) has no `id` (a warning on a page with JavaScript of your own) | Add `<input type="hidden" name="id">` (not needed for [data with one record](./data-api.md#one-record-data-site-settings-and-the-like)) |
+| Error | The path of `bracify.js` is wrong (`src="bracify.js"` on a page in a folder) | Write `../bracify.js` or `/bracify.js` |
+| Warning | `bracify.js` is not loaded | Write `<script src="bracify.js"></script>` in `<head>` |
+| Warning | The URL decides the part, as in `data-t-include="{?p}"` | Choose the part with `data-t-if` ([Dynamic includes](./attributes.md#dynamic-include-path-via-placeholder)) |
+| Warning | The words typed in a search box are used directly as a condition (`?title={?q}`) | Write `_q={?q}&_q_in=title` ([Keyword search](./data-api.md#keyword-search-_q-_q_in)) |
+| Warning | A form lets anyone update or delete data (`data-t-access="public"`) | If only the administrator uses it, remove `data-t-access` |
+| Warning | What a form open to everyone received (one with an email field or `data-t-notify`) is loaded on a page that everyone can see | Show the page to the administrator only ("Protecting pages" in [Admin login](./auth.md)) |
+
+- **Files checked**: the `*.html` files in the project, except the folders `node_modules` and `_sys`, names starting with `.`, and links to other places (symbolic links). Parts that no page loads, and the inside of `<template>`, are not checked either.
+- **Limits**: up to 1000 HTML files, 1 MB per file and 15 seconds. The screen lists up to 200 results. When some files or pages could not be checked, the screen says "Not everything could be checked" and why. In that case, names such as those of `data-t-list` in shared parts are not listed, because they cannot be confirmed.
+- **No results does not mean no mistakes.** Look at the pages in the preview too. On a page where the URL or data decides a part (`data-t-include="{...}"`), the names of data are not checked.
+- **How it works (reference)**: the screen is `studio/check.html?project=<id>`, and its SSR data source is `_sys/studio/check.json?project=<id>` (`check.items`, `{check.errorCount}`, `{check.warningCount}`, the reasons why something was not checked `check.skipped`, and `{check.failed}` when the check failed). It runs each time the screen is opened, and nothing is saved.
+
 ### Templates
 
 Sample sites that you can choose in "New project". They are made only of HTML and data, so after that the site is yours to change.
@@ -144,7 +192,7 @@ After that, the screen of the project shows "What to do next" (until you publish
 1. **Look**: press "Start preview". In the preview, the administrator pages open without a login. When there is "Open the administrator page", it opens `admin.html`.
 2. **Change**: change the name of the site, the menu, the opening hours and so on in "Data". For the layout and the fixed texts, edit the HTML that "Show files" shows. The top and bottom parts that all pages share are in `_parts/layout.html`. The names and addresses of the samples are made up: replace them before you publish.
 3. **Set the admin password**: enter it in "Admin password" of "Settings" and save. The templates have no initial password. If you publish without one, nobody else can change the site, and nobody can open the administrator pages either ([administrator login](./auth.md)).
-4. **Publish**: press "Publish". To open the administrator page of the published site, add `admin.html` to the end of its address (nothing for "List and entry"), and log in.
+4. **Publish**: if you edited the HTML, use "Check" first to look for mistakes. Then press "Publish". To open the administrator page of the published site, add `admin.html` to the end of its address (nothing for "List and entry"), and log in.
    - **What to change in "Data" after publishing**: the name of the site, the menu, the opening hours and the categories. Change them in "Data" and press "Publish" again, and the published site changes too. When you rename a category of the list, change it in the items as well.
    - **What to write on the published site**: add and edit posts, and the entries of "List and entry", on the administrator pages of the published site. What you write in the forms of the preview is not sent when you publish again. Once anything was written in a form, posts or entries that you change in "Data" do not reach it either ([data files](./data-api.md#data-files-_sysdatajson)).
 

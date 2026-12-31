@@ -23,6 +23,8 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | データのファイル | Data file | `_sys/data/*.json`。データの本体（`_sys/data.db`）とは別のもの |
 | バックアップ / 復元 | Backup / Restore | データの控えを作ること / 控えに戻すこと |
 | 取り込み / 書き出し | Import / Export | ファイルからデータを入れること / データやサイトをファイルにすること |
+| チェック | Check | HTML の書き間違いを、公開する前に見つけること |
+| エラー / 注意 | Error / Warning | チェックで見つかったもの。そのままでは動かないところ / 書き間違いか、安全でないかもしれないところ |
 | 公開 | Publish | 自分のサーバーに置いて、だれでも見られるようにすること |
 | 拒否した送信 | Refused send | スパム対策で受け付けなかったフォームの送信 |
 | ログ（記録） | Log | Studio とプレビューの動きの記録 |
@@ -104,6 +106,7 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | フォルダを変更 | Change folder |
 | データ | Data |
 | 設定 | Settings |
+| チェック | Check |
 | 公開 | Publish |
 | 静的サイトとして書き出す | Export static site |
 | 名前とポート | Name and port |
@@ -224,6 +227,16 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | 自動返信の本文 | Auto-reply text |
 | テストのメールを送る | Send a test mail |
 
+### チェック
+
+| 日本語の表示 | 英語の表示 |
+|---|---|
+| もう一度チェックする | Check again |
+| エラー | Error |
+| 注意 | Warning |
+| 問題は見つかりませんでした | No problems were found |
+| すべては調べられませんでした | Not everything could be checked |
+
 ### 公開
 
 | 日本語の表示 | 英語の表示 |
@@ -235,6 +248,8 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | または秘密鍵（パスワードの代わり） | Or a private key (instead of the password) |
 | ドメイン（HTTPS 用・任意） | Domain (for HTTPS, optional) |
 | 公開する | Publish |
+| チェックを見る | See the check |
+| エラーがあるまま公開する | Publish with these errors |
 | サーバーの記録を消す | Forget server |
 
 ### 静的サイトの書き出し

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{t.common.check} | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
+    <link data-t-source="check" href="_sys/studio/check.json?project={?project}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <a href="/project.html?id={?project}" class="back">{t.common.backToProject}</a>
+
+        <span class="section-label">{t.common.check}</span>
+        <h1>{project.name}</h1>
+        <p style="color: var(--text-muted);">{t.check.about}</p>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+
+        <div class="stack">
+            <div class="card">
+                <p data-t-if="check.failed" class="message-error">{t.check.failed}</p>
+                <div data-t-if="check.isClean">
+                    <p class="message-ok">{t.check.none}</p>
+                    <p class="hint">{t.check.noneHelp}</p>
+                </div>
+                <div data-t-if="check.hasItems">
+                    <p><strong>{check.summary}</strong></p>
+                    <p class="hint">{t.check.errorHelp}</p>
+                </div>
+                <div data-t-if="check.hasSkipped">
+                    <p class="message-warning">{t.check.notAll}</p>
+                    <ul class="hint">
+                        <li data-t-list="check.skipped">{check.skipped.text}</li>
+                    </ul>
+                </div>
+                <div class="actions">
+                    <a href="/check.html?project={?project}" class="btn-primary">{t.check.again}</a>
+                    <form data-t-if="project.desktop" method="POST" action="/_sys/studio/projects/show?project={?project}">
+                        <input type="hidden" name="from" value="check">
+                        <button type="submit" class="btn-secondary">{t.project.showFiles}</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card" data-t-if="check.hasItems">
+                <ul class="findings">
+                    <li data-t-list="check.items">
+                        <p><strong data-t-if="check.items.isError" class="message-error">{t.check.error}</strong><strong data-t-if="check.items.isWarning" class="message-warning">{t.check.warning}</strong>
+                            <code>{check.items.file}:{check.items.line}</code></p>
+                        <p>{check.items.text}</p>
+                        <p>{check.items.fix}</p>
+                        <p data-t-if="check.items.note" class="hint">{check.items.note}</p>
+                        <p data-t-if="check.items.pagesText" class="hint">{check.items.pagesText}</p>
+                    </li>
+                </ul>
+                <p data-t-if="check.more" class="hint">{check.more}</p>
+            </div>
+        </div>
+    </div>
+
+</body>
+
+</html>

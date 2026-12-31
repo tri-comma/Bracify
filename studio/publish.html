@@ -7,6 +7,8 @@
     <title>{t.common.publish} | Bracify Studio</title>
     <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
     <link data-t-source="publish" href="_sys/studio/publish.json?project={?project}">
+    <!-- Null while a publish runs: this page then reloads itself -->
+    <link data-t-source="check" href="_sys/studio/check.json?project={?project}&for=publish">
     <!-- After the sources: head elements are resolved in document order. Reload only while a publish runs. -->
     <meta data-t-if="publish.job.running" http-equiv="refresh" content="2">
     <link rel="stylesheet" href="/common.css">
@@ -80,6 +82,15 @@
                         {t.publish.domainHelp}
                     </p>
                 </div>
+
+                <p data-t-if="check.failed" class="hint">{t.check.publishFailed}</p>
+                <p data-t-if="check.errorCount" class="message-error">{check.errorsText}
+                    <a href="/check.html?project={?project}" style="text-decoration: underline;">{t.check.publishSee}</a></p>
+                <p data-t-if="check.warningCount !check.errorCount" class="hint">{check.warningsText}
+                    <a href="/check.html?project={?project}" style="text-decoration: underline;">{t.check.publishSee}</a></p>
+                <p data-t-if="check.hasSkipped" class="hint">{t.check.notAll}</p>
+                <label data-t-if="check.errorCount" class="check">
+                    <input type="checkbox" name="anyway" required> {t.check.publishAnyway}</label>
 
                 <div style="margin-top: 2rem; display: flex; gap: 1rem;">
                     <button type="submit" class="btn-primary">{t.publish.run}</button>

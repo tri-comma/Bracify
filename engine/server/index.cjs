@@ -2116,7 +2116,7 @@ class EngineServer {
         return new Promise((resolve, reject) => {
             if (this.server) return resolve(this.port);
             this.processManager.closed = false;
-            if (this.studioData) this.studioData.exporter.open();
+            if (this.studioData) { this.studioData.exporter.open(); this.studioData.check.open(); }
             if (this.onExit && !process.listeners('exit').includes(this.onExit)) process.on('exit', this.onExit);
 
             const onListening = (err) => {
@@ -2143,7 +2143,7 @@ class EngineServer {
     async stop() {
         clearTimeout(this.writeSchemaTimer);
         // A running export records what it wrote, for which it needs the database
-        await Promise.all([this.processManager.stopAll(), this.studioData && this.studioData.exporter.stop()]);
+        await Promise.all([this.processManager.stopAll(), this.studioData && this.studioData.exporter.stop(), this.studioData && this.studioData.check.stop()]);
         if (this.onExit) process.off('exit', this.onExit);
         return new Promise((resolve, reject) => {
             if (this.watcher) {

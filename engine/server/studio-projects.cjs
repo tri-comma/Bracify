@@ -411,7 +411,6 @@ class StudioProjects {
         if (!folder || !(await folders.statFolder(folder))) throw new UserError(t('folder.notFound'));
         const page = path.join(folder, 'index.html');
         await this.server.showFolderHandler(fs.existsSync(page) ? page : folder);
-        return projectPage(id);
     }
 
     register(app) {
@@ -431,7 +430,9 @@ class StudioProjects {
         route('folder', (id, body) => this.changeFolder(id, body.path), (id) => projectPage(id));
         route('update', (id, body) => this.edit(id, body), (id) => projectPage(id));
         route('remove', (id) => this.remove(id), (id) => projectPage(id));
-        route('show', (id) => this.show(id), (id) => projectPage(id));
+        // Back to the screen with the button
+        const showPage = (id, body) => (body.from === 'check' ? `/check.html?project=${enc(id)}` : projectPage(id));
+        route('show', async (id, body) => { await this.show(id); return showPage(id, body); }, showPage);
     }
 }
 

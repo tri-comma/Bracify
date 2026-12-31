@@ -7,7 +7,7 @@ This is the Bracify reference. The Japanese version is the master copy: [docs/ja
 - [Concept and Design Principles](./concept.md): Target users, design principles and the checklist for proposing a feature (every feature follows it)
 - [Install and Start](./install.md): Downloading and starting Bracify Studio, replacing it with a new version, troubleshooting
 - [Settings](./settings.md): The settings users can change, and how
-- [Bracify Studio](./studio.md): Starting and quitting Studio, the project list, templates, and the data, settings, publish and export screens
+- [Bracify Studio](./studio.md): Starting and quitting Studio, the project list, templates, and the data, settings, check, publish and export screens
 - [Studio Terms](./studio-terms.md): The names and words on the Studio screens, in English and Japanese
 - [Project Structure](./project-structure.md): Directory layout, error pages (`404.html` and `500.html`), SSR / CSR / SPA routing, loading the client-side engine
 - [Custom Attributes](./attributes.md): `data-t-include` / `data-t-source` / `data-t-required` / placeholders / `data-t-list` / `data-t-if` / `data-t-redirect` / forms

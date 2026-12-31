@@ -125,10 +125,11 @@ const inferType = (v) => {
  */
 const scan = (projectPath, opts = {}) => {
     const recordsByEntity = opts.records || {};
-    // name -> { files:Set, fields:Map, guessed:Set (found only with more behind it: {authors.books._length}), related:Set (also the name of another source) }
+    // name -> { files:Set, fields:Map, guessed:Set (found only with more behind it: {authors.books._length}), related:Set (also the name of another source),
+    // open:Set (a <select> whose options are known only at render time) }
     const entities = new Map();
     const ensure = (name) => {
-        if (!entities.has(name)) entities.set(name, { files: new Set(), fields: new Map(), guessed: new Set(), related: new Set() });
+        if (!entities.has(name)) entities.set(name, { files: new Set(), fields: new Map(), guessed: new Set(), related: new Set(), open: new Set() });
         return entities.get(name);
     };
     const addField = (ent, field) => {
@@ -175,7 +176,9 @@ const scan = (projectPath, opts = {}) => {
                     if (checkboxes.has(name) && ent.fields.has(name)) ent.fields.get(name).group = true;
                     checkboxes.add(name);
                 }
-                addField(ent, fieldFromControl(el));
+                const field = fieldFromControl(el);
+                if (field.type === 'enum' && staticOptions(field.options) === null) ent.open.add(name);
+                addField(ent, field);
                 // So is a select with several values
                 if (el.tagName === 'SELECT' && el.hasAttribute('multiple') && ent.fields.has(name)) ent.fields.get(name).group = true;
             });
@@ -208,6 +211,13 @@ const scan = (projectPath, opts = {}) => {
     }
     const result = [];
     for (const [entity, ent] of entities) {
+        // Offered as options, value="{categories.id}" would be saved as it is written: the value is typed in instead. So is that of a
+        // field with fixed options in another form, which are not all of them
+        for (const f of ent.fields.values()) {
+            if (!ent.open.has(f.name)) continue;
+            if (f.type === 'enum') f.type = 'text';
+            f.options = null;
+        }
         const records = recordsByEntity[entity] || [];
         for (const rec of records) {
             if (!rec || typeof rec !== 'object') continue;

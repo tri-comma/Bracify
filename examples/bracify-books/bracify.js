@@ -2372,6 +2372,8 @@ const factory = function () {
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
         relationNotices,
+        // For Studio's check of the HTML (#130)
+        scanPlaceholders, parsePipes, hasNestedPlaceholder, isArithmeticExpression, tokenizeArithmetic, normalizeIncludePath, pipeNames: [...Object.keys(pipes), ...HTML_PIPES],
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
     };
 };

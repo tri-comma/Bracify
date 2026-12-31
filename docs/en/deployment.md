@@ -24,7 +24,7 @@ There are four ways to publish a Bracify site. There is no service-specific supp
 
 ### Steps
 
-1. Open the project in Studio and press "Publish".
+1. Open the project in Studio and press "Publish". If the HTML has mistakes, Studio tells you here ([Check](./studio.md#check)).
 2. Enter the server's address, the user name and the password (or a private key). For HTTPS, enter the domain as well.
 3. Press "Publish". Studio diagnoses the server, prepares what is needed and publishes the site. The screen shows the progress (the first time takes a few minutes).
 4. When it finishes, the site's URL is shown.
