@@ -222,3 +222,59 @@ test('Studio has neither /_sys/members nor a login of members', async () => {
         assert.ok((await b.post('/_sys/auth/register', { email: 'a@example.com', name: 'x', password: PASSWORD })).status >= 400);
     });
 });
+
+// What a browser sends for a form as it was rendered: { url, fields } (button: the one that is pressed)
+const filled = (r, selector, values = {}, button = null) => {
+    const form = doc(r).querySelector(selector), fields = {};
+    for (const el of form.querySelectorAll('input[name]')) fields[el.name] = el.name in values ? values[el.name] : el.value;
+    const pressed = button && form.querySelector(`button[value="${button}"]`);
+    if (pressed) fields[pressed.name] = pressed.value;
+    return { url: form.getAttribute('action'), fields };
+};
+const search = (b, r, q) => { const { url, fields } = filled(r, 'form.search', { q }); return b.go(`${url}?${new URLSearchParams(fields)}`); };
+
+test('the search form, the pages and the other forms work as they are rendered, in Studio and on the site', async () => {
+    const add = async (members) => { for (let i = 1; i <= 51; i++) await members.add({ email: `m${i}@example.com`, name: `N${i}`, password: PASSWORD }); };
+    const check = async (b, screen) => {
+        const first = await b.go(screen);
+        assert.strictEqual(rows(first).length, 50);
+        const found = await search(b, first, 'm51@');
+        assert.deepStrictEqual(rows(found).map(r => r[1]), ['m51@example.com']);
+        assert.strictEqual(doc(found).querySelector('input[name=q]').value, 'm51@');
+        assert.deepStrictEqual(rows(await search(b, found, 'm50@')).map(r => r[1]), ['m50@example.com'], 'again from the result');
+        assert.strictEqual(rows(await b.go(doc(found).querySelector('form.search a').getAttribute('href'))).length, 50);
+        const many = await search(b, first, 'example.com');
+        const second = await b.go(Array.from(doc(many).querySelectorAll('.actions a')).pop().getAttribute('href'));
+        assert.strictEqual(rows(second).length, 1);
+        assert.strictEqual(doc(second).querySelector('input[name=q]').value, 'example.com');
+        assert.strictEqual(rows(await b.go(doc(second).querySelector('.actions a').getAttribute('href'))).length, 50);
+        // The address of the page changes nothing in what the forms send
+        const odd = await b.go(`${screen}${screen.includes('?') ? '&' : '?'}q=m51%40&id=other&do=remove`);
+        assert.strictEqual(idOf(odd), idOf(found));
+        const stop = filled(odd, 'tbody form', {}, 'stop');
+        assert.match((await b.post(stop.url, stop.fields, { from: screen })).location, /notice=stopped/);
+        const more = filled(odd, 'form:has(#member-email)', { email: 'new@example.com', name: 'New', password: PASSWORD }, 'add');
+        assert.match((await b.post(more.url, more.fields, { from: screen })).location, /notice=added/);
+        assert.deepStrictEqual(rows(await search(b, first, 'new@')).map(r => r[1]), ['new@example.com']);
+    };
+    await withStudio(async ({ studio, dir, b }) => {
+        studio.server.memberOptions = { hash: async () => 'x' };
+        await add(studio.server.studioData.membersFor(fs.realpathSync(dir)));
+        await check(b, SCREEN);
+    });
+    await withSite({ memberOptions: { hash: async () => 'x' } }, async (site) => {
+        await add(site.server.memberRoutes.members);
+        await check(await adminOf(site), MEMBERS);
+    });
+});
+
+test('/_sys/members on a phone: a row is a card with the names of its columns', async () => {
+    await withSite({}, async (site) => {
+        await site.browser().register();
+        for (const [lang, names] of [['ja', ['名前', 'メールアドレス', '登録日時', '状態', null]], ['en', ['Name', 'Email address', 'Registered', 'Status', null]]]) {
+            const admin = await adminOf(site), r = await admin.go(MEMBERS, { headers: { 'Accept-Language': lang } });
+            assert.deepStrictEqual(Array.from(doc(r).querySelectorAll('tbody td'), td => td.getAttribute('data-label')), names);
+            assert.match(r.text, /@media \(max-width: 48rem\) \{\s*\.data-table, \.data-table tbody, \.data-table tr, \.data-table td \{ display: block; \}/);
+        }
+    });
+});

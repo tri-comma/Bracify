@@ -8,7 +8,7 @@
 </div>
 
 <div class="card" data-t-if="!members.problem">
-    <form method="GET" action="{members.search}" class="search">
+    <form data-t-scope="members" method="GET" action="{members.search}" class="search">
         <input data-t-if="members.project" type="hidden" name="project" value="{members.project}">
         <input type="search" name="q" value="{members.q}" maxlength="200" aria-label="{t.entity.search}">
         <button type="submit" class="btn-secondary">{t.entity.search}</button>
@@ -25,19 +25,19 @@
         </thead>
         <tbody>
             <tr data-t-list="members.items">
-                <td class="wrap">{members.items.name}</td>
-                <td class="wrap">{members.items.email}</td>
-                <td>{members.items.createdText}</td>
-                <td style="white-space: nowrap;"><span data-t-if="!members.items.isStopped">{t.members.active}</span><span data-t-if="members.items.isStopped" class="message-warning">{t.members.stopped}</span></td>
+                <td class="wrap" data-label="{t.members.name}">{members.items.name}</td>
+                <td class="wrap" data-label="{t.members.email}">{members.items.email}</td>
+                <td data-label="{t.members.registered}">{members.items.createdText}</td>
+                <td style="white-space: nowrap;" data-label="{t.members.state}"><span data-t-if="!members.items.isStopped">{t.members.active}</span><span data-t-if="members.items.isStopped" class="message-warning">{t.members.stopped}</span></td>
                 <td>
-                    <form method="POST" action="{members.action}">
+                    <form data-t-scope="members.items" method="POST" action="{members.action}">
                         <input type="hidden" name="id" value="{members.items.id}">
                         <button data-t-if="!members.items.isStopped" type="submit" name="do" value="stop" class="btn-secondary">{t.members.stop}</button>
                         <button data-t-if="members.items.isStopped" type="submit" name="do" value="allow" class="btn-secondary">{t.members.allow}</button>
                     </form>
                     <details>
                         <summary>{t.members.reset}</summary>
-                        <form method="POST" action="{members.action}">
+                        <form data-t-scope="members.items" method="POST" action="{members.action}">
                             <input type="hidden" name="id" value="{members.items.id}">
                             <label>{t.members.newPassword} <input type="password" name="password" required minlength="8" maxlength="1024" autocomplete="new-password"></label>
                             <p class="hint">{t.members.resetHelp}</p>
@@ -46,7 +46,7 @@
                     </details>
                     <details>
                         <summary>{t.members.delete}</summary>
-                        <form method="POST" action="{members.action}">
+                        <form data-t-scope="members.items" method="POST" action="{members.action}">
                             <input type="hidden" name="id" value="{members.items.id}">
                             <p class="hint">{t.members.deleteHelp}</p>
                             <button type="submit" name="do" value="remove" class="btn-secondary">{t.members.deleteThis}</button>
@@ -66,7 +66,6 @@
 <div class="card" data-t-if="!members.problem">
     <span class="section-label">{t.members.add}</span>
     <form method="POST" action="{members.action}">
-        <input type="hidden" name="do" value="add">
         <div class="form-group">
             <label for="member-email">{t.members.email}</label>
             <input id="member-email" type="email" name="email" required maxlength="254" autocomplete="off">
@@ -80,6 +79,6 @@
             <input id="member-password" type="password" name="password" required minlength="8" maxlength="1024" autocomplete="new-password">
             <p class="hint">{t.members.addHelp}</p>
         </div>
-        <button type="submit" class="btn-primary">{t.members.add}</button>
+        <button type="submit" name="do" value="add" class="btn-primary">{t.members.add}</button>
     </form>
 </div>

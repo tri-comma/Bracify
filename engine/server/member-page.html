@@ -28,6 +28,14 @@
         .message-error { color: #b91c1c; }
         .message-ok { color: #15803d; }
         .message-warning { color: #92400e; }
+        /* On a phone each member is a card */
+        @media (max-width: 48rem) {
+            .data-table, .data-table tbody, .data-table tr, .data-table td { display: block; }
+            .data-table thead { display: none; }
+            .data-table tr { margin-bottom: 1rem; padding: 0.75rem; border: 1px solid #e5e7eb; border-radius: 0.375rem; }
+            .data-table td { padding: 0.25rem 0; border: 0; }
+            .data-table td[data-label]::before { content: attr(data-label); display: block; font-size: 0.9rem; color: #4b5563; }
+        }
     </style>
 </head>
 
