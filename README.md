@@ -40,7 +40,7 @@ Bracifyは「マークアップだけでアプリが作れる」というシン�
 
 [Releases](https://github.com/tri-comma/Bracify/releases) から、お使いの PC に合う `Bracify-Studio-…zip` をダウンロードし、展開して起動します（Node.js は不要）。手順は[インストールと起動](./docs/ja/install.md)にあります。「Source code」は Studio ではないので選ばないでください。`Bracify-Studio-` で始まる zip がまだ無いときと Linux では、[ソースから起動](./docs/ja/deployment.md#開発フロー)してください。
 
-Studio が起動したら、「新しく作る」で新しいプロジェクトを作ります（フォルダと `index.html` ができます）。画面の詳細は [Studio](./docs/ja/studio.md) を参照してください。
+Studio が起動したら、「新しく作る」で新しいプロジェクトを作ります（「白紙」を選ぶと、フォルダと `index.html` ができます）。お店の紹介・お知らせ・一覧と登録の[テンプレート](./docs/ja/studio.md#テンプレート)から始めることもできます。画面の詳細は [Studio](./docs/ja/studio.md) を参照してください。
 
 ### 2. HTMLの作成
 

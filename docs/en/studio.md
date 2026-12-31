@@ -22,7 +22,7 @@ Studio's screens can be shown in Japanese and English. At first they follow the 
 - **To change it**: on any screen, press "Language / 言語" in the menu at the top, and press the button of a language. It changes right away. "Language / 言語" and the names of the languages ("日本語" and "English") look the same in every language, so you can go back even from a language you cannot read. "Same as this computer" goes back to how it was at first.
 - **What changes**: the screens, the errors and notices, and the app's menu and dialogs change. A Studio screen that is open somewhere else too, such as a browser tab, changes when you reload it. Texts that were already written, such as the log of an earlier publish, stay in the language of that time.
 - **What does not change**: the pages and data of your site, and the texts of published sites. The log is mostly in English. Texts returned by a server or another program are shown as they came (mostly in English). The windows for choosing a file, and texts of the browser's own parts such as "Choose File", are in the language of the computer.
-- **The language of pages Studio makes**: the page of a new project and the scaffolds of the Data Manager (list and edit pages, inbox page) are made in the display language of that moment (`<html lang>` and texts such as buttons). Pages that already exist do not change when you change the display language.
+- **The language of pages Studio makes**: the pages of a new project (the pages and sample data of a template too) and the scaffolds of the Data Manager (list and edit pages, inbox page) are made in the display language of that moment (`<html lang>` and texts such as buttons). Pages that already exist do not change when you change the display language.
 - **Where it is stored**: as a [setting of Studio itself](./settings.md#settings-of-studio-itself), not in a project. It is not part of a publish or an export.
 - **When Studio cannot start**: what appears before the setting can be read is in the language of the computer.
 
@@ -39,10 +39,12 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
 ## 2. Screens and features
 
 - **Projects** (the project list):
-  - **"New project"**: Enter a name, press "Choose where to create it", and choose the place. A folder with that name is created there, with the minimum files (`index.html` and `bracify.js`).
+  - **"New project"**: Enter a name, press "Choose where to create it", and choose the place. A folder with that name is created there, with the files of the site.
+    - In "Template", choose what to start with. "Blank" makes only the minimum files (`index.html` and `bracify.js`). The others are sample sites that work as they are ([Templates](#templates)).
     - If a folder or file with the same name is already there, nothing is created and Studio tells you. Existing files are never overwritten.
     - The name becomes the folder name, so it cannot contain `\ / : * ? " < > |`. It also cannot start or end with `.`, be a name Windows does not allow (such as `CON` or `NUL`), or be longer than 80 characters (fewer in some scripts: 200 bytes in UTF-8). Letters of any language can be used.
     - A project cannot be created inside a project in the list.
+    - When something fails on the way, the unfinished files and folders are deleted. If any of them has to stay, Studio tells you where it is.
   - **"Open project"**: Opens a window for choosing a folder. The folder is added to the list, and its project screen opens. You never type a path.
     - If the folder is already in the list, it is not added twice; its project screen opens.
     - A whole disk, your home folder and Studio's own folders cannot be chosen. Choose the folder of the site.
@@ -59,6 +61,7 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - **"Remove from list"**: After a confirmation screen, removes the project from the list. **The folder and its files are not deleted.** A published site also stays online.
     - A running preview is stopped. While a publish or an export is in progress, the project cannot be removed until it ends.
     - If you open the same folder again with "Open project", its name, port, publish target and export folder come back. For this, these records stay in Studio's data.
+- **How projects are created (reference)**: `POST /_sys/studio/projects/create` (fields: `name`, `template`, `parent`). `template` is the id of a template (`company`, `news` or `register`), or empty for "Blank". With any other value, nothing is created and `?error=` is appended. `parent` (the full path of the place) is used only when there is no window for choosing a folder. SSR data source: `studio.templates` of `_sys/studio/studio.json` (each item has `id`, `title` and `description`).
 - **How previews work (reference)**:
   - The preview of each project runs as an independent child process (`engine/start.cjs <path> <port> --dev`, in development mode, so [the preview updates by itself](#3-automatic-preview-updates) when you save).
   - `POST /_sys/server/start` and `POST /_sys/server/stop` (field: `id`) start and stop it, then redirect (303) to `data-t-redirect`, else the Referer, else `/`. On failure, `?error=message` is appended.
@@ -125,6 +128,32 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - The "Language / 言語" screen (`studio/language.html`; how to use it: [display language](#display-language)).
   - `POST /_sys/studio/language` (field: `language` = `auto` (the language of the computer), `ja` or `en`): saves it and redirects (303) to `/language.html`. With any other value nothing is saved and `?error=` is appended.
   - SSR data source: `studio.languages` of `_sys/studio/studio.json` (each item has `value`, `label` and `isSelected`).
+
+### Templates
+
+Sample sites that you can choose in "New project". They are made only of HTML and data, so after that the site is yours to change.
+
+| Template | What it does | Who can see it |
+|---|---|---|
+| **Shop or company site** | A top page, a menu (products or services) and a contact form. A list of what was sent (`admin.html`) | Anyone can see the site. Only the administrator can see what was sent |
+| **News or blog** | A list of news with the full texts. Pages to write, edit and delete posts (`admin.html` and `edit.html`). Posts can be kept as drafts | Anyone can see published posts. Only the administrator can see drafts and the administrator pages |
+| **List and entry (equipment, stock, books and so on)** | A list that can be searched (`index.html`), and a page to add and edit, with photos (`edit.html`) | Only the administrator, for all the pages (so that strangers do not see where things are and how many there are). For photos, see the note below |
+
+After that, the screen of the project shows "What to do next" (until you publish or export it).
+
+1. **Look**: press "Start preview". In the preview, the administrator pages open without a login. When there is "Open the administrator page", it opens `admin.html`.
+2. **Change**: change the name of the site, the menu, the opening hours and so on in "Data". For the layout and the fixed texts, edit the HTML that "Show files" shows. The top and bottom parts that all pages share are in `_parts/layout.html`. The names and addresses of the samples are made up: replace them before you publish.
+3. **Set the admin password**: enter it in "Admin password" of "Settings" and save. The templates have no initial password. If you publish without one, nobody else can change the site, and nobody can open the administrator pages either ([administrator login](./auth.md)).
+4. **Publish**: press "Publish". To open the administrator page of the published site, add `admin.html` to the end of its address (nothing for "List and entry"), and log in.
+   - **What to change in "Data" after publishing**: the name of the site, the menu, the opening hours and the categories. Change them in "Data" and press "Publish" again, and the published site changes too. When you rename a category of the list, change it in the items as well.
+   - **What to write on the published site**: add and edit posts, and the entries of "List and entry", on the administrator pages of the published site. What you write in the forms of the preview is not sent when you publish again. Once anything was written in a form, posts or entries that you change in "Data" do not reach it either ([data files](./data-api.md#data-files-_sysdatajson)).
+
+- **Receiving messages**: what is sent is listed in `admin.html`. To be told by email, fill in "Email" of "Settings" ([Inbox and notifications](./notify.md#email-notification-and-auto-reply-optional)). Messages you sent as a test in the preview go to the server with the first publish. Delete the ones you do not need before that.
+- **When you export a static site**: the shop or company site and the news can be exported as they are. The login and the administrator pages do not work there (the administrator pages are not exported, and neither messages nor drafts are in the result). Write news in the preview or in "Data", then export again. The contact form cannot send, so delete `contact.html` and `thanks.html`, and the link to `contact.html` in `_parts/layout.html`. "List and entry" is not suited to a static site ([What does not work on a static host](./deployment.md#what-does-not-work-on-a-static-host)).
+- **Photos of "List and entry"**: anyone who knows the URL of the file of a photo can see it without a login. The URL cannot be guessed, but do not add photos that others must not see ([Serving files and who can see them](./files.md#serving-files-and-who-can-see-them)).
+- **To let anyone see "List and entry"**: in `index.html`, delete the line `<meta name="bracify-access" content="admin">` and the links to `edit.html` (the "Add" link, and the `<a>` and `</a>` around the name). Still only the administrator can add and edit, by opening `edit.html` directly. Notes, which the list does not show, can then be read in the source of the page.
+- **Language**: the pages and the sample data are in the [display language](#display-language) of the moment you make the project.
+- **When no template is shown**: files of Studio are missing. You can still start from "Blank". [Unpack Studio again](./install.md).
 
 ## 3. Automatic preview updates
 

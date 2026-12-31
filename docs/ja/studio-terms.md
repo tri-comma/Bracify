@@ -16,6 +16,7 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | レコード | Record | データの 1 件。数えるときは「3 件」 |
 | 項目 | Field | レコードの中の 1 つの値 |
 | 項目の決まり | Schema | フォームから読み取った、項目の型や必須などの決まり。リファレンスでは「スキーマ」とも書きます |
+| テンプレート | Template | 新しいプロジェクトのもとになる、見本のサイト |
 | 一覧・編集ページの雛形 | Scaffold | データの一覧と編集のページを、はじめの形で作ること |
 | 受信一覧 | Inbox | フォームで届いたものを管理者が見るページ |
 | フィード | Feed | ほかのサイトの新着情報（RSS / Atom） |
@@ -73,6 +74,8 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | 新しく作る | New project |
 | フォルダを開く | Open project |
 | プロジェクトの名前 | Project name |
+| テンプレート | Template |
+| 白紙 | Blank |
 | 作る場所を選ぶ | Choose where to create it |
 | 作る | Create |
 | 管理 | Manage |
@@ -96,6 +99,8 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | プレビューを開く | Open preview |
 | プレビューを停止 | Stop preview |
 | ファイルを表示 | Show files |
+| 次にすること | What to do next |
+| 管理者用のページを開く | Open the administrator page |
 | フォルダを変更 | Change folder |
 | データ | Data |
 | 設定 | Settings |
