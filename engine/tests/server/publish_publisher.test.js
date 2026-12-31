@@ -773,3 +773,12 @@ test('#107 later publishes never send the local uploads (the server\'s files are
     assert.ok(!allText(r.fake).includes('UPLOADMARKER'), 'the content never travels');
     assert.strictEqual(dataPuts(r.fake).length, 0, 'and no data either');
 });
+
+test('#112 the files of the members are never sent, wherever the data folder is', () => {
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'members-'));
+    for (const f of ['index.html', 'accounts.txt', ...['store', '_sys'].flatMap(d => ['', '-wal', '-shm', '-journal'].map(s => `${d}/members/accounts.db${s}`)), 'store/members/note.txt']) {
+        fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+        fs.writeFileSync(path.join(dir, f), 'x');
+    }
+    assert.deepStrictEqual(publisher.projectFiles(dir), ['accounts.txt', 'index.html', 'store/members/note.txt']);
+});
