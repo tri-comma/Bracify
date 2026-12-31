@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const UserError = require('../user-error.cjs');
 const { t, translateKnown } = require('../studio-i18n/index.cjs');
-const { dotUnit, isDataFile } = require('../public-path.cjs');
+const { dotUnit, isDataFile, dataFolders } = require('../public-path.cjs');
 const nodeVersion = require('../node-version.cjs');
 const scripts = require('./scripts.cjs');
 
@@ -66,7 +66,7 @@ const entriesOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).sort(byN
 // Project files that go to the server (relative POSIX paths): everything except the files of a data folder (isDataFile), node_modules, entries
 // starting with "." (but not the .well-known folder at the top) and, inside _sys, anything but settings.json and data/*.json
 const projectFiles = (root) => {
-    const out = [];
+    const out = [], dataDirs = [path.join(root, '_sys'), ...dataFolders(root)];
     const walk = (dir, rel) => {
         for (const e of entriesOf(dir)) {
             const r = rel ? `${rel}/${e.name}` : e.name;
@@ -74,7 +74,7 @@ const projectFiles = (root) => {
             if (dotUnit((e.isDirectory() ? r + '/x' : r).split('/')) || e.name === 'node_modules') continue;
             if (!rel && e.name === '_sys') { sysFiles(path.join(dir, e.name)); continue; }
             if (e.isDirectory()) walk(path.join(dir, e.name), r);
-            else if (e.isFile() && !isDataFile(path.join(dir, e.name), path.join(root, '_sys'))) out.push(r);
+            else if (e.isFile() && !isDataFile(path.join(dir, e.name), dataDirs)) out.push(r);
         }
     };
     const sysFiles = (dir) => {
@@ -84,7 +84,7 @@ const projectFiles = (root) => {
             if (e.name === 'secrets.json' && e.isFile()) out.push('_sys/secrets.json');
             if (e.name === 'data' && e.isDirectory()) {
                 for (const f of entriesOf(path.join(dir, 'data'))) {
-                    if (f.isFile() && /\.json$/i.test(f.name) && !f.name.startsWith('.')) out.push(`_sys/data/${f.name}`);
+                    if (f.isFile() && /\.json$/i.test(f.name) && !f.name.startsWith('.') && !isDataFile(path.join(dir, 'data', f.name), dataDirs)) out.push(`_sys/data/${f.name}`);
                 }
             }
         }

@@ -23,13 +23,16 @@ const ID = 'AbCdEfGhIjKlMnOpQrSt_-';
 const OWN = ['data.db', 'data.db-wal', 'data.db-shm', 'data.db-journal', 'session.key', 'protection.json', 'protection.json.tmp',
     'members/accounts.db', 'members/accounts.db-wal', 'members/new-AbCdEfGh_-1.db', 'members/new-AbCdEfGh_-1.db-journal',
     `uploads/${ID}`, `uploads/${ID}.json`, `feeds/${'0a'.repeat(16)}.json`, `feeds/${'0a'.repeat(16)}.json.12.34.tmp`];
-const USERS = ['index.html', 'about.html', 'photo.png', 'data.json', 'members/index.html', 'members/note.txt', 'uploads/photo.png', 'uploads/news.json', 'feeds/news.json'];
+// (data.db.html...: names that only look like those of Bracify)
+const USERS = ['data.db.html', 'data.db-guide.png', 'uploads/product-catalogue-2024.json', 'index.html', 'about.html', 'photo.png', 'data.json', 'members/index.html', 'members/note.txt', 'uploads/photo.png', 'uploads/news.json', 'feeds/news.json'];
 
 const write = (dir, rel, content) => {
     const file = path.join(dir, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
 };
+const META = JSON.stringify({ version: 1, name: 'a.png', type: 'image/png', size: 8, access: 'public', entity: 'posts', field: 'file' });
+const ownText = (f) => (f === `uploads/${ID}.json` ? META : 'OWN-FILE');
 const PAGE = '<!DOCTYPE html><html><head><title>t</title></head><body>PAGE</body></html>';
 const run = (database, sql) => new Promise((resolve, reject) => database.exec(sql, (e) => (e ? reject(e) : resolve())));
 async function database(file, sql) {
@@ -47,7 +50,7 @@ async function project(rel) {
     write(dir, 'index.html', PAGE);
     const dbm = await db.openProject(dir, { storage: path.join(data, 'data.db') });
     await dbm.close();
-    for (const f of OWN) if (f !== 'data.db') write(data, f, f === 'session.key' ? 'ab'.repeat(32) + '\n' : 'OWN-FILE');
+    for (const f of OWN) if (f !== 'data.db') write(data, f, f === 'session.key' ? 'ab'.repeat(32) + '\n' : ownText(f));
     for (const f of USERS) write(data, f, f.endsWith('.html') ? PAGE : 'USER-FILE');
     return { dir, data, at: (f) => path.posix.join(rel, f) };
 }
@@ -81,7 +84,7 @@ for (const rel of ['store', '.', 'a/b']) {
         const base = `http://127.0.0.1:${await server.start()}`;
         await server.setCurrentProjectPath(dir);
         try {
-            for (const f of OWN) if (!fs.existsSync(path.join(data, f))) write(data, f, 'ab'.repeat(32));
+            for (const f of OWN) if (!fs.existsSync(path.join(data, f))) write(data, f, ownText(f));
             const get = async (p) => { const r = await fetch(base + p); return [r.status, Buffer.from(await r.arrayBuffer()).toString('latin1'), r.headers.get('content-type')]; };
             const missing = await get('/none.txt');
             assert.strictEqual(missing[0], 404);
@@ -90,6 +93,10 @@ for (const rel of ['store', '.', 'a/b']) {
                 for (const p of [at(f), at(encoded), at(f.toUpperCase()), `link/${f}`, `.//${at(f)}`, `${at(f)}?x=1`]) assert.deepStrictEqual(await get('/' + p), missing, p);
                 assert.strictEqual((await get(`/${at(f)}/`))[0], 404, f);
             }
+            // An uploaded file has its own URL, for those who may see it
+            assert.deepStrictEqual((await get(`/_sys/files/${ID}`)).slice(0, 2), [200, 'OWN-FILE']);
+            assert.strictEqual((await fetch(`${base}/${at('session.key')}`, { method: 'HEAD' })).status, 404);
+            assert.strictEqual((await fetch(`${base}/${at('data.db')}`, { headers: { Range: 'bytes=0-9' } })).status, 404);
             for (const f of USERS) assert.deepStrictEqual([f, (await get('/' + at(f)))[0]], [f, 200]);
             assert.match((await get('/'))[1], /PAGE/);
             const inc = (await get('/inc.html'))[1];
@@ -109,6 +116,15 @@ test('isDataFile: links in the data folder', async (t) => {
     fs.renameSync(path.join(data, 'uploads'), path.join(dir, 'pics'));
     fs.symlinkSync(path.join(dir, 'pics'), path.join(data, 'uploads'), 'junction');
     fs.symlinkSync(data, path.join(tmpRoot, 'alias'), 'junction');
+    // Those who send the project out find the data folder themselves
+    const users = ['files/site.txt', 'index.html', 'pics/news.json', 'pics/photo.png', 'pics/product-catalogue-2024.json', ...USERS.filter(f => !f.startsWith('uploads/')).map(f => `store/${f}`)].sort();
+    assert.deepStrictEqual(projectFiles(dir).sort(), users);
+    const out = path.join(tmpRoot, 'out-links');
+    fs.rmSync(path.join(dir, 'files/site.bin-wal'));
+    const cli = spawnSync(process.execPath, [CLI, dir, out], { encoding: 'utf8', env: { ...process.env, BRACIFY_DATA_DIR: '' } });
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    assert.deepStrictEqual(listed(out).filter(f => f !== 'bracify.js').sort(), users);
+    write(dir, 'files/site.bin-wal', 'x');
     for (const known of [data, path.join(tmpRoot, 'alias')]) {
         for (const f of ['files/site.bin', 'files/site.bin-wal', 'store/data.db', `pics/${ID}`, `pics/${ID}.json`, 'store/session.key']) assert.strictEqual(isDataFile(path.join(dir, f), known), true, f);
         for (const f of ['files/site.txt', 'pics/photo.png', 'store/photo.png', 'store/none']) assert.strictEqual(isDataFile(path.join(dir, f), known), false, f);
@@ -125,6 +141,15 @@ test('isDataFile: a file of the site is not one because of its name, where the d
     // One of them is enough to tell a data folder, also when its database is damaged
     write(dir, 'text/session.key', 'ab'.repeat(32));
     assert.strictEqual(isDataFile(path.join(dir, 'text/data.db'), unknown), true);
+    // The names in any case, and a copy of the database
+    fs.renameSync(path.join(dir, 'text/data.db'), path.join(dir, 'text/DATA.DB'));
+    fs.copyFileSync(path.join(dir, 'sample/data.db'), path.join(dir, 'text/data.db.bak'));
+    for (const f of ['text/DATA.DB', 'text/data.db.bak']) assert.strictEqual(isDataFile(path.join(dir, f), unknown), true, f);
+    // The data folder is the one of the data files: they are still sent
+    for (const f of ['posts.json', 'protection.json']) write(dir, `_sys/data/${f}`, '[]');
+    assert.ok(projectFiles(dir).includes('_sys/data/protection.json'));
+    write(dir, '_sys/data/session.key', 'ab'.repeat(32));
+    assert.deepStrictEqual(projectFiles(dir).filter(f => f.startsWith('_sys/')), ['_sys/data/posts.json']);
     // The tables can still be in the side file only
     write(dir, 'wal/data.db', '');
     write(dir, 'wal/data.db-wal', 'xx CREATE TABLE data_records (');
