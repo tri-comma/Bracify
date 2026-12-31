@@ -18,6 +18,7 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | 項目の決まり | Schema | フォームから読み取った、項目の型や必須などの決まり。リファレンスでは「スキーマ」とも書きます |
 | テンプレート | Template | 新しいプロジェクトのもとになる、見本のサイト |
 | 一覧・編集ページの雛形 | Scaffold | データの一覧と編集のページを、はじめの形で作ること |
+| 会員 | Member | サイトに登録してログインする人（[会員](./members.md)）。サイトを作って管理する人は「管理者」 |
 | 受信一覧 | Inbox | フォームで届いたものを管理者が見るページ |
 | フィード | Feed | ほかのサイトの新着情報（RSS / Atom） |
 | データのファイル | Data file | `_sys/data/*.json`。データの本体（`_sys/data.db`）とは別のもの |
@@ -106,6 +107,7 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | フォルダを変更 | Change folder |
 | データ | Data |
 | 設定 | Settings |
+| 会員 | Members |
 | チェック | Check |
 | 公開 | Publish |
 | 静的サイトとして書き出す | Export static site |
@@ -226,6 +228,29 @@ Studio の文言を直すとき、足すときは、この表の言葉を使い�
 | 自動返信の件名 | Auto-reply subject |
 | 自動返信の本文 | Auto-reply text |
 | テストのメールを送る | Send a test mail |
+
+### 会員
+
+| 日本語の表示 | 英語の表示 |
+|---|---|
+| 会員の受け付け | Member registration |
+| 使わない | Off |
+| 管理者が追加した人だけ | Only people the administrator adds |
+| だれでも登録できる | Anyone can register |
+| 手元の会員（プレビュー用） | Members on this computer (for the preview) |
+| 会員を追加 | Add a member |
+| 名前 | Name |
+| メールアドレス | Email address |
+| はじめのパスワード | First password |
+| 登録日時 | Registered |
+| 使用中 / 停止中 | Active / Stopped |
+| 停止 / 停止をやめる | Stop / Allow again |
+| パスワードの再設定 | Reset the password |
+| 新しいパスワード | New password |
+| 削除... | Delete... |
+| この会員を削除 | Delete this member |
+
+公開したサイトの `/_sys/members` でも、「会員の受け付け」のほかは同じ言葉を使います。
 
 ### チェック
 

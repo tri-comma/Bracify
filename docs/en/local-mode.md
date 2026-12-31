@@ -15,6 +15,10 @@ By utilizing the **File System Access API** provided by modern browsers (Chrome,
 
 External feeds (RSS / Atom) written in `data-t-source` cannot be fetched in local mode and become an empty list, because most services do not let a browser read their data directly from another site. Check the display in the Studio preview (the server) ([external feeds](./attributes.md#external-feeds-rss--atom)).
 
+### Login and members
+
+There is no login, so `{_sys.user}` is always empty, and the forms for registering, logging in and logging out of the [administrator](./auth.md) and [members](./members.md) do not work. Pages with `bracify-access` are shown without protection. Check them in the Studio preview.
+
 ### Resetting Folder Access
 
 The selected folder handle is stored in the browser's IndexedDB and restored automatically next time. To switch to another project or redo the permission, reset it in any of the following ways (`file://` mode only).

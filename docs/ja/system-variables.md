@@ -12,7 +12,8 @@
 | `_sys.errors` | 直前に拒否されたフォームの送信の、項目ごとの検証エラー。戻った最初の表示でだけ使え、エラーが無いときは空です（[入力エラーの表示](./data-api.md#入力エラーの表示フォームに戻る入力内容を残す)。サーバー（SSR）のみ）。 | `<p data-t-if="_sys.errors.email">{_sys.errors.email}</p>` |
 | `_sys.form` | 確認ページで表示する、送られた入力内容。`data-t-confirm` に書いたページでだけ使え、ほかのページでは空です（[確認画面](./data-api.md#確認画面)。サーバー（SSR）のみ）。 | `<dd>{_sys.form.name}</dd>` |
 | `_sys.formLabel` | `_sys.form` の選択肢（`<select>`・ラジオボタン・チェックボックス）を、画面に見えていた文で表したもの。選択肢でない項目は `_sys.form` と同じです（[確認画面](./data-api.md#確認画面)。サーバー（SSR）のみ）。 | `<dd>{_sys.formLabel.pref}</dd>` |
-| `_sys.user.role` | ログイン状態。管理者としてログインしていれば `admin`、していなければ空です（[管理者ログイン](./auth.md#ログイン状態を使う_sysuserrole)。サーバー（SSR）のみ）。 | `<a data-t-if="_sys.user.role" href="/admin/">` |
+| `_sys.user.role` | ログイン状態。管理者は `admin`、[会員](./members.md)は `user`、ログインしていなければ空です（[管理者ログイン](./auth.md#ログイン状態を使う_sysuserrole)。サーバー（SSR）のみ）。 | `<a data-t-if="_sys.user.role=admin" href="/admin/">` |
+| `_sys.user.id`・`_sys.user.name`・`_sys.user.email` | ログインしている会員の ID・名前・メールアドレス。管理者と、ログインしていない人では空です（[ログイン中の人を使う](./members.md#ログイン中の人を使う_sysuser)。サーバー（SSR）のみ）。 | `<p data-t-if="_sys.user.name">{_sys.user.name} さん</p>` |
 | `_sys.today` | 今日の日付（`2026-12-11` の形。[現在の日時](#現在の日時)）。 | `?date:gte={_sys.today}` |
 | `_sys.now` | 今の日時（`2026-12-11T00:30:00.000Z` の形。[現在の日時](#現在の日時)）。 | `{_sys.now \| date: 'yyyy/mm/dd HH:MM'}` |
 
