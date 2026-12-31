@@ -5,6 +5,7 @@ const { isRecordMeta, toText } = require('../lib/engine.cjs');
 const { isMissing, pagePath } = require('./public-path.cjs');
 const { isEveryField, holeMatcher } = require('./name-patterns.cjs');
 const { logText } = require('./log-text.cjs');
+const { isOwnerField } = require('./ownership.cjs');
 const { t, current } = require('./studio-i18n/index.cjs');
 
 // Studio Data Manager: collect entities / schema info from a project's HTML (Issue #9)
@@ -376,6 +377,12 @@ const entryNames = (controls) => {
     return out;
 };
 
+// The names of the controls whose values a send of the form has (#113, fieldScope in ownership.cjs), however they are written. Not those
+// of a disabled control, nor a name with a "{ }", which the data decides.
+const sentNames = (controls) => controls.filter(c => !c.hasAttribute('disabled') && !c.closest('fieldset[disabled]')
+    && !['submit', 'button', 'reset', 'image'].includes(String(c.getAttribute('type') || '').trim().toLowerCase()))
+    .map(c => c.getAttribute('name') || '').filter(n => n && n !== 'id' && !n.includes('{') && !n.startsWith('data-t-') && !isRecordMeta(n) && !isOwnerField(n));
+
 // Options that are templated (e.g. value="{authors.id}") are only known at render time: no enum check then
 const staticOptions = (values) => values.some(v => v.indexOf('{') !== -1) ? null : values;
 
@@ -505,7 +512,7 @@ const collectChoices = (controls) => {
  * @returns {Array<{entity: string, fields: Map<string, object>, kind: string, access: string}>} one entry per write form;
  *   kind is POST, PUT or DELETE (see formKind); access is the trimmed, lower-cased data-t-access. secret: the names of the
  *   password / file inputs in the form, secretOutside: those tied to it by form="id", passwords: the password ones of both.
- *   id: the id of the <form>, or null. dynamicParts: the data-t-include paths with a "{ }" inside the form
+ *   scope: see sentNames, those tied to the form by form="id" too. id: the id of the <form>, or null. dynamicParts: the data-t-include paths with a "{ }" inside the form
  */
 const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {}) => {
     let document;
@@ -589,7 +596,8 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
         const confirm = String(form.getAttribute('data-t-confirm') || '').trim();
         out.push({
             id: form.getAttribute('id'), entity, fields, kind, access, page: options.page || '', lang, labels, messages, types, secret, passwords, dynamicParts, notify, autoreply, emailFields, order: Array.from(fields.keys()),
-            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls), entries: entryNames(controls)
+            confirm, confirmPage: confirm ? resolveConfirmPage(confirm, options.page || '/') : null, choices: collectChoices(controls), entries: entryNames(controls),
+            scope: sentNames(controls.filter(c => !c.hasAttribute('form') || c.getAttribute('form') === form.getAttribute('id')))
         });
         if (form.getAttribute('id')) byFormId.push([form.getAttribute('id'), out[out.length - 1]]);
     });
@@ -606,6 +614,7 @@ const scanWriteForms = (html, resolveInclude, leadsToForm, onLayout, options = {
             entry.entries.texts.push(...texts);
             entry.secretOutside = all;
             entry.passwords.push(...passwords);
+            entry.scope.push(...sentNames(own));
         }
     }
     return out;
@@ -832,6 +841,12 @@ const inputFor = (f, withId) => {
 // Whether an entity takes what visitors sent: a new record by a form for anyone or for members, with an email field or data-t-notify.
 // forms: those of the entity in allForms of scanProjectWriteSchema(), if any
 const takesVisitorData = (forms) => (forms || []).some(f => f.kind === 'POST' && ['public', 'user'].includes(f.access) && (f.notify || f.emailFields.length > 0));
+
+// The level that a data-t-read asks for (#113): a value that is neither of the two is the stronger one
+const readLevelOf = (value) => (String(value || '').trim().toLowerCase() === 'owner' ? 'owner' : 'admin');
+// The data that an element with a data-t-read is about, null when it stands where it has no effect
+const readTarget = (el) => (el.tagName.toLowerCase() === 'form' ? entityFromHref(el.getAttribute('action'))
+    : el.hasAttribute('data-t-source') ? entityFromHref(el.getAttribute('href')) : null);
 
 // Generates {'<entity>/index.html': ..., '<entity>/edit.html': ...} using only documented Bracify attributes.
 // opts.admin: only the administrator can open them
@@ -1119,8 +1134,10 @@ const scanFailure = (e) => {
 };
 
 // The write forms of a whole project, per entity (the server's getWriteSchema, shared with the CLI build). Map(entity -> forms),
-// with `publicAccess` and `userAccess` (Map(entity -> Set of kinds): what data-t-access="public" and "user" open; "user" opens POST only,
-// #112), `allForms` (every write form, DELETE ones included) and `nameForms` (those,
+// with `publicAccess`, `userAccess` and `ownerAccess` (Map(entity -> Set of kinds): what data-t-access="public", "user" and "owner" open;
+// "user" opens POST only, #112, "owner" PUT and DELETE only, and "public" neither of those for data that has a creator, #113),
+// `readAccess` (Map(entity -> 'owner' | 'admin'): what data-t-read says in any file), `readValues` (Map(entity -> Set of the levels
+// written)), `hasUnreadPart` (a part that may have a data-t-read cannot be read), `allForms` (every write form, DELETE ones included) and `nameForms` (those,
 // and the forms under names that start with ".", in .htm files and of layouts that pages fill: only for the names of the password and file
 // fields, see fieldNamesOf in ssr-data.cjs).
 // resolveInclude(path) returns a partial's HTML, '' when refused, null when missing, and throws when it cannot be read.
@@ -1128,7 +1145,7 @@ const scanFailure = (e) => {
 // it is only reported with warn(line) and `hasUnreadFolder`: one folder that has nothing to do with the site must not stop all of its data.
 async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } } = {}) {
     const byEntity = new Map();
-    const publicAccess = new Map(), userAccess = new Map();
+    const publicAccess = new Map(), userAccess = new Map(), ownerAccess = new Map();
     // Every write form, DELETE ones included, per entity: where a refusal finds its page, language and labels (#120)
     const allForms = new Map();
     // Includes are resolved only inside the forms and for layouts whose partial holds a <form> (each partial is
@@ -1200,11 +1217,36 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
             throw unread(e, relOf(file));
         }
     };
+    // Every data-t-read of the project (#113). Each file is read as it is written: a page that is put together has nothing more.
+    const readValues = new Map();
+    let hasUnreadPart = false;
+    const knownFiles = new Set([...files, ...htm, ...dots].map(file => normKey(relOf(file))));
+    const findReads = (html, key) => {
+        // Parts that the walk does not come to: other extensions, and links
+        for (const m of html.matchAll(ANY_INCLUDE_RE)) {
+            const includePath = (m[1] || m[2] || m[3]).replace(/&amp;/g, '&'), partKey = normKey(includePath);
+            if (knownFiles.has(partKey)) continue;
+            knownFiles.add(partKey);
+            let part = null;
+            try { part = resolveInclude(includePath); } catch (e) { if (!isMissing(e)) hasUnreadPart = true; }
+            if (part) findReads(part, partKey);
+        }
+        if (!/data-t-read/i.test(html)) return;
+        const document = new JSDOM(html).window.document;
+        for (const el of document.querySelectorAll('[data-t-read]')) {
+            const entity = readTarget(el), value = el.getAttribute('data-t-read').trim(), level = readLevelOf(value);
+            if (!entity) { warn(`[Access] WARNING: ${logText(key)}: data-t-read="${logText(value)}" has no effect here; write it on a form or a <link data-t-source> of the data`); continue; }
+            if (level !== value.toLowerCase()) warn(`[Access] WARNING: ${logText(key)}: data-t-read="${logText(value)}" of "${entity}" is not known, so only the administrator gets this data; write owner or admin`);
+            if (!readValues.has(entity)) readValues.set(entity, new Set());
+            readValues.get(entity).add(level);
+        }
+    };
     const parts = new Map(); // key -> partFrom, of the files that are parsed here
     for (const [i, file] of [...files, ...htm, ...dots].entries()) {
         const namesOnly = i >= files.length; // not a form of the project: it opens, checks and changes nothing
         if (file === dots[0]) inDots = true;
         const html = readHtml(file);
+        findReads(html, normKey(relOf(file)));
         if (DYNAMIC_INCLUDE_RE.test(html)) hasDynamic = true;
         if (!FORM_RE.test(html)) {
             // No <form> of its own: only a page including a form layout can contribute
@@ -1244,26 +1286,44 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
         for (const form of forms) {
             if (!allForms.has(form.entity)) allForms.set(form.entity, []);
             allForms.get(form.entity).push(form);
-            const opened = form.access === 'public' ? publicAccess : form.access === 'user' && form.kind === 'POST' ? userAccess : null;
+            const opened = form.access === 'public' ? publicAccess : form.access === 'user' && form.kind === 'POST' ? userAccess
+                : form.access === 'owner' && form.kind !== 'POST' ? ownerAccess : null;
             if (opened) {
                 if (!opened.has(form.entity)) opened.set(form.entity, new Set());
                 opened.get(form.entity).add(form.kind);
             } else if (form.access === 'user') {
                 warn(`[Access] WARNING: ${logText(form.page)}: data-t-access="user" opens new records (POST) only; this ${form.kind} form of "${form.entity}" stays for the administrator`);
+            } else if (form.access === 'owner') {
+                warn(`[Access] WARNING: ${logText(form.page)}: data-t-access="owner" opens updates and deletes only; this POST form of "${form.entity}" stays for the administrator`);
             } else if (form.access) {
-                warn(`[Access] WARNING: ${logText(form.page)}: data-t-access="${logText(form.access)}" opens nothing; write public or user`);
+                warn(`[Access] WARNING: ${logText(form.page)}: data-t-access="${logText(form.access)}" opens nothing; write public, user or owner`);
             }
             if (form.kind === 'DELETE') continue;
             if (!byEntity.has(form.entity)) byEntity.set(form.entity, []);
             byEntity.get(form.entity).push(form);
         }
     }
+    const readAccess = new Map();
+    for (const [entity, levels] of readValues) {
+        if (levels.size > 1) warn(`[Access] WARNING: "${entity}" has both data-t-read="owner" and data-t-read="admin", so only the administrator gets this data`);
+        readAccess.set(entity, levels.has('admin') ? 'admin' : 'owner');
+    }
+    // Data with a creator is never changed by everyone
+    for (const [entity, kinds] of publicAccess) {
+        if (!readAccess.has(entity) && !ownerAccess.has(entity)) continue;
+        const closed = ['PUT', 'DELETE'].filter(kind => kinds.delete(kind));
+        if (closed.length) warn(`[Access] WARNING: data-t-access="public" does not open ${closed.join(' and ')} of "${entity}", because it has data-t-access="owner" or data-t-read`);
+    }
     byEntity.publicAccess = publicAccess;
     byEntity.userAccess = userAccess;
+    byEntity.ownerAccess = ownerAccess;
+    byEntity.readAccess = readAccess;
+    byEntity.readValues = readValues;
+    byEntity.hasUnreadPart = hasUnreadPart;
     byEntity.allForms = allForms;
     byEntity.nameForms = nameForms;
     byEntity.hasUnreadFolder = hasUnreadFolder;
     return byEntity;
 }
 
-module.exports = { FIELD_NAME_RE, isIndex, scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, takesVisitorData, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };
+module.exports = { FIELD_NAME_RE, isIndex, scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, takesVisitorData, scaffoldFiles, readLevelOf, readTarget, isValidEntityName, entityFromHref, isConfirmForm, formKind };

@@ -24,6 +24,12 @@ class BaseAdapter {
         return false;
     }
 
+    // Whether the driver knows the creator of a record (#113, ownership.cjs): options.creator of find / count (a member id: only the
+    // records that this member made), updateOwn and removeOwn. DbManager asks only a driver that does.
+    get supportsCreator() {
+        return false;
+    }
+
     async find(entity, filters = {}, options = {}) {
         throw new Error('Method not implemented: find');
     }

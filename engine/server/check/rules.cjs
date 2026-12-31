@@ -2,10 +2,11 @@
 // includes together, and judge names, conditions and paths the way the engine does. What is not certain is a warning or left out:
 // an error in correct HTML is worse than a mistake that is not found.
 const Bracify = require('../../lib/engine.cjs');
-const { entityFromHref, isValidEntityName, formKind, takesVisitorData } = require('../schema-scanner.cjs');
+const { entityFromHref, isValidEntityName, formKind, takesVisitorData, readLevelOf, readTarget } = require('../schema-scanner.cjs');
 const { VALID_HREF } = require('../ssr-data.cjs');
 const { isFeedHref } = require('../feeds.cjs');
 const { levelOf } = require('../access-meta.cjs');
+const { isRecorded } = require('../ownership.cjs');
 
 const AT = 'data-check-at'; // on every element: where it is written, "<file>:<position>"
 const INC = 'data-check-inc'; // on an element with a fixed data-t-include: its path (the engine takes the attribute itself off)
@@ -168,7 +169,7 @@ function searchWildcard(page, el) {
 // What visitors sent, on a page that is not only for the administrator
 function privateList(page, el) {
     const href = el.getAttribute('href') || '', entity = isFeedHref(href) ? null : entityFromHref(href);
-    if (!entity || page.isProtected || page.isOpen || /[?&](?:_fields|id)=/.test(href)) return;
+    if (!entity || page.isProtected || page.isOpen || page.project.readLevel(entity) || /[?&](?:_fields|id)=/.test(href)) return;
     if (page.project.forms && takesVisitorData(page.project.forms.allForms.get(entity))) page.add('private-list', 'warning', el, entity, { entity }, { attr: 'data-t-source' });
 }
 
@@ -234,6 +235,8 @@ function formId(page, form, entity, value) {
 
 function publicWrite(page, form, entity) {
     if (lower(form, 'data-t-access') !== 'public' || !['PUT', 'DELETE'].includes(formKind(form))) return;
+    // Data with a creator is never open to everyone (#113)
+    if (isRecorded(page.project.access, entity)) return page.add('public-closed', 'warning', form, '', { entity }, { attr: 'data-t-access' });
     if ([...form.querySelectorAll('input'), ...page.inputsFor(form)].some(el => lower(el, 'type') === 'password')) return;
     page.add('public-write', 'warning', form, '', { entity }, { attr: 'data-t-access' });
 }
@@ -242,6 +245,27 @@ function publicWrite(page, form, entity) {
 function accessValue(page, el, attr, isUsable) {
     const value = (el.getAttribute(attr) || '').trim();
     if (!value.includes('{') && !isUsable(value.toLowerCase())) page.add('access-value', 'warning', el, value, { attr, value }, { attr });
+}
+
+// --- Who may see data (#113) ---
+
+function readValue(page, el) {
+    const value = el.getAttribute('data-t-read').trim(), entity = readTarget(el), where = { attr: 'data-t-read' };
+    if (!entity) return page.add('read-place', 'warning', el, '', { value }, where);
+    if (readLevelOf(value) !== value.toLowerCase()) page.add('read-value', 'warning', el, '', { value, entity }, where);
+    else if (page.project.access && (page.project.access.readValues.get(entity) || new Set()).size > 1) page.add('read-conflict', 'warning', el, '', { entity }, where);
+    if (value.toLowerCase() === 'owner') membersClosed(page, el, 'data-t-read');
+}
+
+// Limited to the administrator only because some folder or part cannot be read
+function readUnread(page, el) {
+    const href = el.getAttribute('href') || '', entity = isFeedHref(href) ? null : entityFromHref(href);
+    if (entity && page.project.readLevel(entity) && !page.project.access.readAccess.has(entity)) page.add('read-unread', 'warning', el, entity, { entity }, { attr: 'data-t-source' });
+}
+
+// Something for members on a site that does not use them
+function membersClosed(page, el, attr) {
+    if (!page.project.usesMembers) page.add('members-closed', 'warning', el, attr, { attr, value: el.getAttribute(attr).trim() }, { attr });
 }
 
 // --- bracify.js ---
@@ -308,12 +332,16 @@ function walk(page, el, ctx) {
 function checkPage(page) {
     const { doc } = page;
     walk(page, doc.documentElement, { at: page.top, inList: false, list: '', inScope: false, isGone: false, hasIf: false, code: false, muted: null });
-    for (const el of doc.querySelectorAll('[data-t-source]')) { sourceHref(page, el); searchWildcard(page, el); privateList(page, el); }
+    for (const el of doc.querySelectorAll('[data-t-source]')) { sourceHref(page, el); searchWildcard(page, el); privateList(page, el); readUnread(page, el); }
+    for (const el of doc.querySelectorAll('[data-t-read]')) readValue(page, el);
     for (const el of doc.querySelectorAll(`[${INC}]`)) { includePath(page, el); includeCircular(page, el); contentUnmatched(page, el); }
     for (const el of doc.querySelectorAll('[data-t-include]')) includeVisitor(page, el);
     for (const el of doc.querySelectorAll('meta[name][content]')) if (lower(el, 'name') === 'bracify-access') accessValue(page, el, 'content', levelOf);
     for (const form of doc.querySelectorAll('form')) {
-        if (form.hasAttribute('data-t-access')) accessValue(page, form, 'data-t-access', (v) => v === 'public' || (v === 'user' && formKind(form) === 'POST'));
+        const kind = formKind(form), access = lower(form, 'data-t-access');
+        const isForMembers = (access === 'user' && kind === 'POST') || (access === 'owner' && ['PUT', 'DELETE'].includes(kind));
+        if (form.hasAttribute('data-t-access')) accessValue(page, form, 'data-t-access', (v) => v === 'public' || isForMembers);
+        if (isForMembers) membersClosed(page, form, 'data-t-access');
         const target = dataForm(page, form), entity = target && formAction(page, form, target);
         if (!entity) continue;
         formMethod(page, form);

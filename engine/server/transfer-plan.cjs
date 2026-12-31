@@ -6,6 +6,7 @@ const uploads = require('./uploads.cjs');
 const { RECORD_META, sameContent } = require('../lib/engine.cjs');
 const { unguard, inspect } = require('./transfer-format.cjs');
 const { cellText, valueAt, isBlank, isPart } = require('./transfer-fields.cjs');
+const { keepOnImport } = require('./ownership.cjs');
 const { t, number } = require('./studio-i18n/index.cjs');
 
 // [value, the key of its text]
@@ -404,6 +405,7 @@ async function planImport(file, info, stored, single, options) {
         }
         if (out.errorCount > errorsBefore) continue;
 
+        next = keepOnImport(before, next, info.isRecorded);
         if (before) {
             // Passwords and files are never in the file: the stored ones stay
             if (info.passwords.length || info.files.length) {
@@ -463,7 +465,7 @@ async function planImport(file, info, stored, single, options) {
             if (seen.has(id)) continue;
             out.counts.removed++;
             if (out.removedIds.length < SHOWN.removed) out.removedIds.push(short(id));
-            if (info.passwords.length && !sameContent(record, info.withoutPasswords(record))) withPassword++;
+            if (info.passwords.length && !sameContent(info.withoutCreator(record), info.withoutPasswords(record))) withPassword++;
             files += uploads.collectIds(record).size;
         }
         if (withPassword) warnings.push(t('plan.passwordsRemoved', { n: withPassword }));

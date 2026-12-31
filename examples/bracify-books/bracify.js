@@ -1215,7 +1215,10 @@ const factory = function () {
     // options.feed: an external feed (feeds.cjs), whose _sort, _order and _limit keep the rules they had before #125
     function filterLocalData(data, href, hydrated, options = {}) {
         if (hydrated && data && typeof data === 'object' && typeof data._total === 'number') return data;
-        if (!Array.isArray(data) || !href || !href.includes('?')) return data;
+        if (!href || !href.includes('?')) return data;
+        // One-record data is that record whatever the conditions say, but it is nobody's own (#113)
+        if (isRecord(data) && data._mine !== true && new URLSearchParams(href.split('?')[1].split('#')[0]).get('_mine') === 'true') return withTotal([], 0);
+        if (!Array.isArray(data)) return data;
         try {
             const url = new URL(href, 'http://localhost');
             const params = sourceFilters(url.search, options.timeZone);
@@ -1373,6 +1376,15 @@ const factory = function () {
 
         const inZone = { timeZone: timeZoneOf(typeof window !== 'undefined' ? window : null) };
 
+        // Nobody is logged in here, so no record is one's own (#113). Not part of the record: only {posts._mine} finds it.
+        const local = (data, hydrated = false) => {
+            const found = filterLocalData(data, href, hydrated, inZone);
+            for (const r of hydrated ? [] : [].concat(found)) {
+                if (isRecord(r) && !Object.prototype.hasOwnProperty.call(r, '_mine') && Object.isExtensible(r)) Object.defineProperty(r, '_mine', { value: false, writable: true, configurable: true });
+            }
+            return found;
+        };
+
         // Normalize path for File System lookup (remove leading slash)
         const cleanPath = href.split('?')[0].replace(/^\//, '');
         // In browser, check window.__BRACIFY_DATA__
@@ -1386,7 +1398,7 @@ const factory = function () {
                     const content = await readFileContent(h);
                     if (content) {
                         const data = JSON.parse(content);
-                        return filterLocalData(data, href, false, inZone);
+                        return local(data);
                     }
                 }
             } catch (e) { }
@@ -1395,15 +1407,15 @@ const factory = function () {
         // 2. Try global data (Hydration / Mock / SSR)
         const entityName = cleanPath.split('/').pop().replace(/\.json$/i, '');
         const hydrated = typeof window !== 'undefined' && (window.__BRACIFY_SSR_DATA__ !== undefined ? window.__BRACIFY_SSR_DATA__ === true : window.__BRACIFY_SSR__ === true);
-        if (globalData[name]) return filterLocalData(globalData[name], href, hydrated, inZone);
-        if (globalData[entityName]) return filterLocalData(globalData[entityName], href, hydrated, inZone);
+        if (globalData[name]) return local(globalData[name], hydrated);
+        if (globalData[entityName]) return local(globalData[entityName], hydrated);
 
         // 3. Try fetch (Production / Standard HTTP)
         // Skip fetch on file:// protocol as it triggers CORS errors for local files
         if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
             try {
                 const res = await fetch(href);
-                if (res.ok) return filterLocalData(await res.json(), href, false, inZone);
+                if (res.ok) return local(await res.json());
             } catch (e) { }
         }
 
@@ -1411,8 +1423,8 @@ const factory = function () {
         return new Promise((resolve) => {
             const jsHref = href.split('?')[0].replace(/\.json$/i, '.js');
             // Check again if data appeared (script might have been in HTML)
-            if (globalData[name]) return resolve(filterLocalData(globalData[name], href, hydrated, inZone));
-            if (globalData[entityName]) return resolve(filterLocalData(globalData[entityName], href, hydrated, inZone));
+            if (globalData[name]) return resolve(local(globalData[name], hydrated));
+            if (globalData[entityName]) return resolve(local(globalData[entityName], hydrated));
 
             // Hook for both names
             const resolveHandler = () => {
@@ -1420,7 +1432,7 @@ const factory = function () {
                 if (data) {
                     delete pendingLoads[name];
                     delete pendingLoads[entityName];
-                    resolve(filterLocalData(data, href, false, inZone));
+                    resolve(local(data));
                     return true;
                 }
                 return false;
@@ -2299,6 +2311,9 @@ const factory = function () {
                 let itemData = item;
                 if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
                     itemData = { ...item, _index: i };
+                    // The copy above leaves out the _mine of local mode (browserLocalFetcher)
+                    const mine = Object.getOwnPropertyDescriptor(item, '_mine');
+                    if (mine && !mine.enumerable) Object.defineProperty(itemData, '_mine', mine);
                 }
                 await this.processNode(clone, { ...data, [name]: itemData, [KINDS]: kinds }, itemOptions);
             }

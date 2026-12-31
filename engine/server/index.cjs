@@ -23,6 +23,7 @@ const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
 const { isPublicPath, pagePath, isSamePage, locate, isDataFile, readInclude } = require('./public-path.cjs');
 const { secretNames, normalName } = require('./secret-names.cjs');
+const ownership = require('./ownership.cjs');
 const { logUrl, maskUrl, logText } = require('./log-text.cjs');
 const qs = require('qs');
 
@@ -263,7 +264,8 @@ class EngineServer {
 
     // Write forms of the project grouped by entity: Map(entity -> [{ fields }]), cached until an HTML file changes.
     // The map also carries `publicAccess` (Map(entity -> Set of 'POST' | 'PUT' | 'DELETE')): the kinds opened by
-    // data-t-access="public" forms (#106), and `userAccess`: those opened to the members (#112). Delete forms are scanned for that only; they are not validation forms.
+    // data-t-access="public" forms (#106), and `userAccess`: those opened to the members (#112), and what the forms say about the
+    // creator of a record (#113, see scanProjectWriteSchema). Delete forms are scanned for that only; they are not validation forms.
     // Partials included inside a form (data-t-include) are expanded so their fields are seen.
     // A failed scan (a file that could not be read) is logged and NOT cached; callers then skip validation (fail open) rather than
     // block every write, and hand no data to pages (see hiddenFields).
@@ -605,10 +607,11 @@ class EngineServer {
             };
             // Before the validation: each file of a known file field stands in the body as its name (so `required` is met), and
             // its type / size errors are collected. Files of a name that is no file field of the entity are not kept.
-            const prepareFiles = (fileInfo, body, uploadMaxMB) => {
+            // isKnown(name): whether the visitor may write the field
+            const prepareFiles = (fileInfo, body, uploadMaxMB, isKnown = () => true) => {
                 const errors = [], send = [];
                 for (const f of (up ? up.files : [])) {
-                    if (!fileInfo.names.has(f.field)) continue;
+                    if (!fileInfo.names.has(f.field) || !isKnown(f.field)) continue;
                     const name = uploads.cleanName(f.filename);
                     const type = f.tooBig ? uploads.OCTET : uploads.detectType(f.head);
                     if (f.tooBig) errors.push({ field: f.field, code: 'fileSize', params: { max: uploadMaxMB } });
@@ -637,12 +640,26 @@ class EngineServer {
                 const isWrite = method === 'POST' || method === 'PUT' || method === 'DELETE';
                 const anonymousWrite = !this.manageProjects && isWrite && !req.bracifyUser;
                 const openTo = anonymousWrite ? await this.writeOpenTo(entity, method) : '';
-                const publicWrite = openTo === 'public' || (openTo === 'user' && (!!req.bracifyMember || !this.enforceAccess));
+                const publicWrite = openTo === 'public' || (['user', 'owner'].includes(openTo) && (!!req.bracifyMember || !this.enforceAccess));
+                // Data with a creator (#113): what is sent never says who made a record, a visitor writes the fields of the opened forms
+                // only (`scope`), and a member changes only the records of their own (`ownerId`). A member who is logged in gets
+                // the same answers in dev mode as in production.
+                const { isRecorded, scope } = isWrite ? await this.recordRules(entity, method, openTo) : { isRecorded: false, scope: null };
+                const enforceAccess = this.enforceAccess || (isRecorded && !!req.bracifyMember);
+                const makerId = isRecorded && !req.bracifyUser ? this.memberId(req) : '';
+                const isOwnWrite = publicWrite && openTo === 'owner', ownerId = isOwnWrite ? makerId : '';
+                const limitFields = (body) => {
+                    ownership.dropSent(body);
+                    if (!publicWrite) return body;
+                    const { body: kept, left } = scope.limit(body);
+                    if (left.length) this.logger(`[Access] ${method} to "${entity}": not saved, because no form that is open for this has the field: ${logText(left.join(', '))}`);
+                    return kept;
+                };
                 // The answer to a write that is not open to this visitor
                 const refuseAccess = (level) => {
                     const hasCredential = !!this.adminCredential();
                     this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
-                    return refuse(401, level === 'user' && this.memberRoutes.mode() ? this.memberRoutes.without(req, 'memberLogin') : hasCredential ? 'adminLogin' : 'adminNoPassword');
+                    return refuse(401, ['user', 'owner'].includes(level) && this.memberRoutes.mode() ? this.memberRoutes.without(req, 'memberLogin') : hasCredential ? 'adminLogin' : 'adminNoPassword');
                 };
                 // The file fields of the entity's forms (#107)
                 const fileInfo = await this.uploadFields(entity);
@@ -661,7 +678,7 @@ class EngineServer {
                 if ((method === 'POST' || method === 'PUT') && req.is('multipart/form-data')) {
                     // A public send that the send limit or the record cap will refuse writes no file (#124): checked first, without counting it
                     // (the save step of a confirmation page, #121, ignores its body: nothing of it is kept)
-                    let willRefuse = confirmSave || (anonymousWrite && !publicWrite && this.enforceAccess);
+                    let willRefuse = confirmSave || (anonymousWrite && !publicWrite && enforceAccess);
                     if (publicWrite && !willRefuse) {
                         if (this.sendLimiter.peek(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') willRefuse = true;
                         else if (method === 'POST' && await db.count(entity, {}) >= limits.publicMaxRecords) willRefuse = true;
@@ -735,12 +752,18 @@ class EngineServer {
                             }
                             capInfo = { cap: limits.publicMaxRecords, count };
                         }
-                        const pending = structuredClone(entry.values);
+                        // The forms may have changed since the input step, so the fields are looked at again. The creator is who saves it.
+                        const isVisitor = entry.access !== 'admin';
+                        const rules = await this.recordRules(entity, 'POST', entry.access);
+                        const limited = (values) => (rules.isRecorded && isVisitor ? rules.scope.limit(values).body : values);
+                        if (rules.isRecorded && isVisitor && !(await db.supportsCreator(entity))) return backToConfirm(500, 'internal');
+                        const pending = limited(structuredClone(entry.values));
+                        if (rules.isRecorded) ownership.dropSent(pending);
                         const checked = await validateWrite(pending, null, true);
                         // A password was never kept: its `required` cannot be met any more
                         const never = secretNames(entry.never);
                         if ((checked.errors || []).some(e => never.kindOf(String(e.field)) !== 'secret')) return backToConfirm(400, 'internal');
-                        let record = checked.errors ? pending : checked.body;
+                        let record = checked.errors ? pending : limited(checked.body);
                         const notifyPlan = await this.notifyPlan(entity, req, entry.inputPage);
                         const now = this.now().toISOString(); // the time of this save, not of the input (#122)
                         if (notifyPlan) record.received_at = now;
@@ -748,7 +771,8 @@ class EngineServer {
                         if (badId(recordId)) return backToConfirm(400, 'badId');
                         if (recordId !== undefined && recordId !== '' && await db.exists(entity, recordId)) return backToConfirm(409, 'duplicateId');
                         record = Bracify.stampCreate(record, now);
-                        const savedId = await db.save(entity, null, record);
+                        const maker = rules.isRecorded && !req.bracifyUser ? this.memberId(req) : '';
+                        const savedId = await db.save(entity, null, maker ? ownership.stampCreator(record, maker) : record);
                         saved = true;
                         this.logger(`[Confirm] ${entity}: saved`);
                         if (capInfo) this.getProtectionStats().nearCap(entity, capInfo.count + 1, capInfo.cap);
@@ -761,11 +785,13 @@ class EngineServer {
                     return;
                 }
                 if (anonymousWrite && !publicWrite) {
-                    if (this.enforceAccess) return await refuseAccess(openTo);
+                    if (enforceAccess) return await refuseAccess(openTo);
                     this.logger(`[Access] WARNING: anonymous ${method} to "${entity}" is accepted in dev mode; production would refuse it (log in as the administrator, or mark the form data-t-access="public").`);
-                } else if (openTo === 'user' && !req.bracifyMember) {
+                } else if (['user', 'owner'].includes(openTo) && !req.bracifyMember) {
                     this.logger(`[Access] WARNING: ${method} to "${entity}" without login is accepted in dev mode; production would refuse it (log in as a member).`);
                 }
+                // A database that cannot tell the creator of a record takes nothing from a visitor
+                if (isRecorded && publicWrite && !(await db.supportsCreator(entity))) return await refuse(500, 'internal');
                 if (up && up.fieldOverflow && !publicWrite) return await refuse(413, 'size');
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
                 let unflattenedBody;
@@ -797,16 +823,22 @@ class EngineServer {
                         capToCheck = { cap: capToCheck, count: existingCount };
                     }
                 }
+                const sentId = ownId(req.body); // of an update: a field of its own, whatever the forms have
+                if (isRecorded) unflattenedBody = limitFields(unflattenedBody);
+                const isKnown = isRecorded && publicWrite ? scope.has : undefined;
                 switch (method) {
                     case 'POST': {
-                        const bodyId = ownId(unflattenedBody), queryId = ownId(filters);
+                        // (the id that a visitor sends to data with a creator is not used)
+                        const bodyId = ownId(unflattenedBody), queryId = isRecorded && publicWrite ? undefined : ownId(filters);
                         if (badId(bodyId, queryId)) return await refuse(400, 'badId');
                         if (await fileRefusal(fileInfo)) return;
-                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB);
+                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB, isKnown);
                         const checked = await validateWrite(unflattenedBody);
                         const problems = [...fileCodes(fileInfo, checked.errors || []), ...prepared.errors];
                         if (problems.length) return await refuseValidation(problems);
                         unflattenedBody = checked.body;
+                        // (the check adds the checkboxes of every form that were not sent)
+                        if (isRecorded && publicWrite) unflattenedBody = scope.limit(unflattenedBody).body;
                         // POST only creates: refuse an id that exists (the body id is what db.save writes; ?id= is checked too)
                         for (const candidate of [bodyId, queryId]) {
                             if (candidate === undefined || candidate === '') continue;
@@ -837,7 +869,7 @@ class EngineServer {
                         // The files go to their ids only now that nothing can refuse the send any more; a failed save removes them again
                         for (const s of await storeFiles(prepared.send, publicWrite ? 'admin' : 'public')) schemaScanner.setPath(unflattenedBody, s.field, s.value);
                         unflattenedBody = Bracify.stampCreate(unflattenedBody, now); // _created_at / _updated_at (#122)
-                        const savedId = await db.save(entity, null, unflattenedBody);
+                        const savedId = await db.save(entity, null, makerId ? ownership.stampCreator(unflattenedBody, makerId) : unflattenedBody);
                         committed = true;
                         // A project registered in Studio gets this computer's time zone, unless it has one (#122)
                         if (this.manageProjects && entity === 'projects' && typeof unflattenedBody.path === 'string' && unflattenedBody.path) settings.ensureTimeZone(path.resolve(unflattenedBody.path));
@@ -848,10 +880,10 @@ class EngineServer {
                         break;
                     }
                     case 'PUT': {
-                        if (badId(ownId(filters), ownId(req.body))) return await refuse(400, 'badId');
+                        if (badId(ownId(filters), sentId)) return await refuse(400, 'badId');
                         // One-record data (#149) is updated whatever id is sent, or none; the sent id is not stored
                         const single = Array.isArray(req.body) ? null : await db.singleId(entity);
-                        const updateId = single || ownId(filters) || ownId(req.body);
+                        const updateId = single || ownId(filters) || sentId;
                         if (!updateId) return await refuse(400, 'putNoId');
                         // PUT is a partial update (#123): submitted fields and the ones listed in data-t-fields but not submitted are rewritten
                         const marker = req.body['data-t-fields'];
@@ -862,7 +894,10 @@ class EngineServer {
                                 if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !Bracify.isRecordMeta(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
                             }
                         }
-                        const found = (await db.find(entity, { id: updateId }))[0];
+                        for (let i = listed.length - 1; i >= 0; i--) if (isRecorded && (ownership.isOwnerField(listed[i]) || (isKnown && !isKnown(listed[i])))) listed.splice(i, 1);
+                        const found = (await db.find(entity, { id: updateId }, ownerId ? { creator: ownerId } : undefined))[0];
+                        // The same answer for a record of somebody else and for none: nobody learns which ids there are
+                        if (isOwnWrite && !found) return await refuse(404, 'notOwn');
                         const existing = found || {};
                         // A password field sent empty counts as not sent, unless the page showed its value (data-t-shown): the stored
                         // value stays. Without knowing the password fields, no update may empty a stored value.
@@ -878,7 +913,7 @@ class EngineServer {
                         // A file field is never rewritten from the list: without a new file the stored one stays (#107); nor is a password
                         for (let i = listed.length - 1; i >= 0; i--) if (fileInfo.names.has(listed[i]) || secret.kindOf(listed[i])) listed.splice(i, 1);
                         if (await fileRefusal(fileInfo)) return;
-                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB);
+                        const prepared = prepareFiles(fileInfo, unflattenedBody, limits.uploadMaxMB, isKnown);
                         // null clears a list of password fields (pins.0, pins.1) as a whole: checked as fields without a value
                         const cleared = new Map(); // the list -> the fields in it
                         for (const n of await this.formFieldNames(entity)) {
@@ -909,9 +944,14 @@ class EngineServer {
                         const stored = await storeFiles(prepared.send, publicWrite ? 'admin' : 'public');
                         for (const s of stored) schemaScanner.setPath(merged, s.field, s.value);
                         // An update that changes nothing is not saved, so neither its time nor the state of the data file changes (#122)
+                        ownership.keepCreator(existing, merged);
                         if (!found || !Bracify.sameContent(existing, merged)) {
                             const now = this.now().toISOString();
-                            await db.save(entity, updateId, found ? Bracify.stampUpdate(existing, merged, now) : Bracify.stampCreate(merged, now));
+                            // Asked again while it is written: the record may have changed since it was read
+                            if (ownerId) {
+                                const change = (record) => ownership.keepCreator(record, Bracify.stampUpdate(record, ownership.rebase(existing, merged, record), now));
+                                if (!(await db.updateOwn(entity, updateId, ownerId, change))) return await refuse(404, 'notOwn');
+                            } else await db.save(entity, updateId, found ? Bracify.stampUpdate(existing, merged, now) : Bracify.stampCreate(merged, now));
                         }
                         committed = true;
                         // The files this update replaced go away (only those of this entity and field that no record refers to any more)
@@ -929,6 +969,17 @@ class EngineServer {
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
                         let deleteFilters = Bracify.expandDateFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k))), limits.timeZone);
                         if (Object.keys(deleteFilters).length === 0) return await refuse(400, 'deleteNoFilter');
+                        if (isOwnWrite) {
+                            const { id, ...others } = deleteFilters;
+                            if (Object.keys(others).length || typeof id !== 'string' || !id) return await refuse(400, 'ownerDelete');
+                            const record = (await db.find(entity, { id }, ownerId ? { creator: ownerId } : undefined))[0];
+                            if (!record) return await refuse(404, 'notOwn');
+                            if (!ownerId) await db.remove(entity, { id });
+                            else if (!(await db.removeOwn(entity, id, ownerId))) return await refuse(404, 'notOwn');
+                            await uploads.releaseUnreferenced(uploadsDir, entity, fileInfo.candidates(record), () => db.find(entity, {}), fileInfo.nameList);
+                            res.redirect(redirect);
+                            break;
+                        }
                         // A condition on a password field follows the rules of a data source: one that cannot be used deletes nothing, and
                         // the answer is that of a condition that no record meets
                         if (publicWrite) {
@@ -1169,8 +1220,8 @@ class EngineServer {
                     const data = { _sys: _sysData };
                     this.logger(`[Bracify] SSR Start: ${this.urlForLog(req)}`);
 
-                    const sources = [], failedEntities = new Set();
-                    const { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities, protectedPage: level === 'admin' });
+                    const sources = [], failedEntities = new Set(), limitedEntities = new Set();
+                    const { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities, limitedEntities, protectedPage: level === 'admin' });
 
                     // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
                     // decide before anything is sent
@@ -1182,7 +1233,7 @@ class EngineServer {
                     }
 
                     // Judged last (#127): a visitor who is not logged in never learns whether a protected page has its data
-                    const judged = await ssrData.judgeRequired(sources, { db, failedEntities, warned: this.feedWarned, logger: this.logger });
+                    const judged = await ssrData.judgeRequired(sources, { db, failedEntities, limitedEntities, warned: this.feedWarned, logger: this.logger });
                     if (judged.result === 'missing') {
                         this.logger(`[Bracify] 404: ${this.urlForLog(req)} - no data for "${judged.name}" (data-t-required)`);
                         return await this.notFound(req, res, { page: true });
@@ -1302,10 +1353,10 @@ class EngineServer {
     }
 
     // Renders a page with the project's data (added to `data`): { html, hasProtectedForm }. fetcher: replaces the data
-    // access; finish(document): changes the finished document; sources / failedEntities: see ssrData.judgeRequired (#127);
+    // access; finish(document): changes the finished document; sources / failedEntities / limitedEntities: see ssrData.judgeRequired (#127);
     // protectedPage: only the administrator can see the page (known before the rendering), so it gets the password fields;
     // state: what the page state holds (all of `data` when it is not given)
-    async renderPage(req, html, data, { fetcher, finish, sources, failedEntities, protectedPage = false, state = data } = {}) {
+    async renderPage(req, html, data, { fetcher, finish, sources, failedEntities, limitedEntities, protectedPage = false, state = data } = {}) {
         // Spam protection (#124): runs on every render, after the cached composed template was used, so no token is ever cached
         let hasProtectedForm = false;
         const beforeSerialize = (document) => {
@@ -1353,11 +1404,12 @@ class EngineServer {
                 db,
                 // _limit cap, read per request: BRACIFY_MAX_LIMIT > _sys/settings.json maxLimit > 1000, 0 = no cap (#118)
                 maxLimit: () => settings.effective(this.currentProjectPath).maxLimit,
-                hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!req.bracifyUser || this.dev, protectedPage }),
+                // (dev mode shows the files of an inbox without a login, but not the data of others to a member)
+                hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!req.bracifyUser || this.dev, protectedPage }, req),
                 attempts: this.passwordAttempts(req),
                 timeZone,
                 feeds: this.feeds(),
-                failedEntities,
+                failedEntities, limitedEntities,
                 logger: this.logger
             });
         }), this.logger, { beforeSerialize, sources, notFromUrl, withheld, notice: this.relationNotice });
@@ -1522,7 +1574,7 @@ class EngineServer {
         let changed = false;
         for (const form of Array.from(document.querySelectorAll('form'))) {
             if (String(form.getAttribute('method') || '').trim().toLowerCase() !== 'post') continue;
-            const isOpen = ['public', 'user'].includes(String(form.getAttribute('data-t-access') || '').trim().toLowerCase()) && schemaScanner.entityFromHref(form.getAttribute('action')) && !schemaScanner.isConfirmForm(form);
+            const isOpen = ['public', 'user', 'owner'].includes(String(form.getAttribute('data-t-access') || '').trim().toLowerCase()) && schemaScanner.entityFromHref(form.getAttribute('action')) && !schemaScanner.isConfirmForm(form);
             if (!isOpen && !isRegisterForm(form)) continue;
             if (token === null) {
                 try { token = protection.issueToken(auth.loadSessionKey(this.sessionKeyDir()), Date.now()); }
@@ -1654,10 +1706,25 @@ class EngineServer {
     // 'user' (the members, #112) or ''. Fails closed: a failed scan opens nothing.
     async writeOpenTo(entity, kind) {
         try {
-            const { publicAccess, userAccess } = await this.getWriteSchema();
+            const { publicAccess, userAccess, ownerAccess } = await this.getWriteSchema();
             const has = (map) => !!map.get(entity) && map.get(entity).has(kind);
-            return has(publicAccess) ? 'public' : has(userAccess) ? 'user' : '';
+            return has(publicAccess) ? 'public' : has(userAccess) ? 'user' : has(ownerAccess) ? 'owner' : '';
         } catch (e) { return ''; }
+    }
+
+    // Whether the creator of a record of an entity is recorded (#113), and `scope`: the fields that somebody who is not the administrator
+    // may write, those of the forms that open this kind of write (level: see writeOpenTo)
+    async recordRules(entity, kind, level) {
+        const schema = this.manageProjects ? null : await this.getWriteSchema().catch(() => null);
+        if (!ownership.isRecorded(schema, entity)) return { isRecorded: false, scope: null };
+        const levels = kind === 'POST' ? ['public', 'user'] : ['owner'];
+        const forms = levels.includes(level) ? (schema.allForms.get(entity) || []).filter(f => f.kind === kind && levels.includes(f.access)) : [];
+        return { isRecorded: true, scope: ownership.fieldScope(forms) };
+    }
+
+    // Who asks for the data (see accessOf in ownership.cjs). In dev mode without any login nothing is held back.
+    viewerOf(req) {
+        return { isAdmin: !!req.bracifyUser || (!this.enforceAccess && !req.bracifyMember), memberId: req.bracifyUser ? '' : this.memberId(req) };
     }
 
     // Whether this visitor may see a page of a level (see access-meta.cjs)
@@ -1947,9 +2014,11 @@ class EngineServer {
         try { st = await fs.promises.stat(file); } catch (e) { return notFound(); }
         if (!st.isFile()) return notFound();
         // Only a file saved through the pages of the administrator is public: anything else is for the logged-in administrator
-        const adminOnly = meta.access !== 'public';
-        if (adminOnly && !req.bracifyUser && !opts.all) {
-            if (this.enforceAccess) return notFound();
+        // or for the member who made the record it is in (#113), and data-t-read takes a public one back
+        const { isLimited, isOwn } = opts.all ? {} : await this.fileAccess(meta, id, req);
+        const adminOnly = meta.access !== 'public' || !!isLimited;
+        if (adminOnly && !req.bracifyUser && !opts.all && !isOwn) {
+            if (this.enforceAccess || (isLimited && req.bracifyMember)) return notFound();
             this.logger('[Access] WARNING: an admin-only uploaded file is served without login in dev mode; production would answer 404 (only the logged-in administrator can open it).');
         }
         const image = uploads.IMAGE_TYPES.has(meta.type);
@@ -1966,6 +2035,19 @@ class EngineServer {
         stream.on('error', () => { if (!res.headersSent) notFound(); else res.destroy(); });
         res.on('close', () => stream.destroy());
         stream.pipe(res);
+    }
+
+    // What the forms say about a file (#113): { isLimited: data-t-read keeps it from others,
+    // isOwn: it is in a record that this member made, now }
+    async fileAccess(meta, id, req) {
+        const entity = String(meta.entity);
+        const schema = await this.getWriteSchema().catch(() => null);
+        if (!schema) return { isLimited: true, isOwn: false };
+        const { memberId } = this.viewerOf(req);
+        const { level, isRecorded } = ownership.accessOf(schema, entity, { viewer: this.viewerOf(req), usesMembers: !!this.memberRoutes.mode() });
+        if (!isRecorded || !memberId || level === 'admin') return { isLimited: !!level, isOwn: false };
+        const holdsFile = (r) => uploads.candidatesOf(r, [String(meta.field)]).some(c => c.id === id);
+        return { isLimited: !!level, isOwn: (await db.find(entity, {}, { creator: memberId })).some(holdsFile) };
     }
 
     // Notifications of a create (#108): null when no form of the entity has data-t-notify (or on the Studio server, or without a
@@ -1990,10 +2072,15 @@ class EngineServer {
     }
 
     // The fields of an entity that a page does not get: see hiddenFieldsOf in ssr-data.cjs (`secret` is null when the forms could
-    // not be read). options: showFiles (the logged-in administrator, or dev mode, #107), protectedPage.
-    async hiddenFields(entity, options = {}) {
+    // not be read). options: showFiles (the logged-in administrator, or dev mode, #107), protectedPage. req: who asks (#113)
+    async hiddenFields(entity, options = {}, req = null) {
         if (this.manageProjects || !this.currentProjectPath) return { hide: [], files: [], secret: [], passwords: [] };
-        return ssrData.hiddenFieldsOf(await this.getWriteSchema().catch(() => null), entity, options);
+        const viewer = req && this.viewerOf(req);
+        const hidden = ssrData.hiddenFieldsOf(await this.getWriteSchema().catch(() => null), entity, { ...options, viewer, usesMembers: !!this.memberRoutes.mode() });
+        if (req && this.dev && hidden.access && hidden.access.level && !req.bracifyUser && !req.bracifyMember) {
+            this.logger(`[Access] WARNING: every record of "${entity}" is shown without login in dev mode; production would not show them (data-t-read="${hidden.access.level}").`);
+        }
+        return hidden;
     }
 
     // The names of the password inputs in the forms of an entity, null when the forms could not be read

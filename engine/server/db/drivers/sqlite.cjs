@@ -3,6 +3,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const BaseAdapter = require('./base.cjs');
 const { RECORD_META, searchOf, matchSearch } = require('../../../lib/engine.cjs');
+const { isOwnerField, isCreator } = require('../../ownership.cjs');
 
 // --- Filter building (Data API: `key=val`, `key:ne|gt|gte|lt|lte=val`) ---
 const OPERATORS = { ne: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
@@ -11,9 +12,18 @@ const OPERATORS = { ne: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' };
 // Data API): such a record counts as one without the field, so that the others can still be found and sorted
 const JSON_VALUE = "CASE WHEN json_valid(value) THEN value ELSE '{}' END";
 
+// The same without the creator that the server recorded (#113, ownership.cjs): no condition and no order may tell it, whoever asks
+const WITHOUT_CREATOR = `CASE WHEN json_type(${JSON_VALUE}, '$._created_by.member') = 'text' AND json_type(${JSON_VALUE}, '$._created_by._created_at') = 'text' THEN json_remove(value, '$._created_by') ELSE ${JSON_VALUE} END`;
+// A name in quotes may be `_created_by` written in another way
+const valueFor = (key) => (isOwnerField(key) || /["\\]/.test(key) ? WITHOUT_CREATOR : JSON_VALUE);
+// The records that a member made (isCreator in ownership.cjs)
+const IS_CREATOR = ` AND json_type(${JSON_VALUE}, '$._created_by.member') = 'text' AND json_extract(${JSON_VALUE}, '$._created_by.member') = ?`
+    + ` AND json_type(${JSON_VALUE}, '$._created_at') = 'text' AND json_extract(${JSON_VALUE}, '$._created_at') != ''`
+    + ` AND json_type(${JSON_VALUE}, '$._created_by._created_at') = 'text' AND json_extract(${JSON_VALUE}, '$._created_by._created_at') = json_extract(${JSON_VALUE}, '$._created_at')`;
+
 // Text form of a JSON field, comparable with a query-string value: numbers become
 // '2' / '1.5', booleans 'true' / 'false' (same as String(item[key]) in the CSR filter).
-const TEXT_EXPR = `CASE json_type(${JSON_VALUE}, ?) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE CAST(json_extract(${JSON_VALUE}, ?) AS TEXT) END`;
+const textOf = (json) => `CASE json_type(${json}, ?) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE CAST(json_extract(${json}, ?) AS TEXT) END`;
 
 // True when an `id` filter value is empty or an unresolved placeholder like "{?}" / "{_sys.query.id}".
 function isBlankIdFilter(val) {
@@ -37,26 +47,26 @@ function buildFilter(rawKey, val, params, allowWildcard = true) {
         return ` AND ${num ? 'CAST(id AS REAL)' : 'id'} ${OPERATORS[op]} ?`;
     }
 
-    const path = `$.${key}`;
+    const path = `$.${key}`, json = valueFor(key), text = textOf(json);
     if (op === '=') {
         if (allowWildcard && val.includes("*")) {
             params.push(path, path, val.replace(/\*/g, '%'));
-            return ` AND ${TEXT_EXPR} LIKE ?`;
+            return ` AND ${text} LIKE ?`;
         }
         params.push(path, path, val);
-        return ` AND ${TEXT_EXPR} = ?`;
+        return ` AND ${text} = ?`;
     }
     if (op === 'ne') {
         params.push(path, path, val);
-        return ` AND ${TEXT_EXPR} IS NOT ?`;
+        return ` AND ${text} IS NOT ?`;
     }
     // Ordered comparison: numeric when the value is a number (numeric strings from form posts included), otherwise text.
     if (val.trim() !== '' && isFinite(Number(val))) {
         params.push(path, path, path, path, Number(val));
-        return ` AND (json_type(${JSON_VALUE}, ?) IN ('integer', 'real') OR (json_type(${JSON_VALUE}, ?) = 'text' AND trim(json_extract(${JSON_VALUE}, ?)) GLOB '[-0-9.]*')) AND CAST(json_extract(${JSON_VALUE}, ?) AS REAL) ${OPERATORS[op]} ?`;
+        return ` AND (json_type(${json}, ?) IN ('integer', 'real') OR (json_type(${json}, ?) = 'text' AND trim(json_extract(${json}, ?)) GLOB '[-0-9.]*')) AND CAST(json_extract(${json}, ?) AS REAL) ${OPERATORS[op]} ?`;
     }
     params.push(path, path, val);
-    return ` AND ${TEXT_EXPR} ${OPERATORS[op]} ?`;
+    return ` AND ${text} ${OPERATORS[op]} ?`;
 }
 
 // Data files (#148)
@@ -720,6 +730,20 @@ class SQLiteAdapter extends BaseAdapter {
         return q;
     }
 
+    get supportsCreator() {
+        return true;
+    }
+
+    // parseQuery with the condition on the creator (options.creator)
+    _ownQuery(entity, filters, { creator } = {}) {
+        const q = this.parseQuery(entity, filters);
+        if (!q || creator === undefined) return q;
+        if (typeof creator !== 'string' || !creator) return null;
+        q.sql += IS_CREATOR;
+        q.params.push(creator);
+        return q;
+    }
+
     get supportsSearch() {
         return true;
     }
@@ -752,7 +776,7 @@ class SQLiteAdapter extends BaseAdapter {
     async find(entity, filters = {}, options = {}) {
         await this.syncSeed(entity);
         if (!this.db) throw new Error('No DB connected');
-        const q = this.parseQuery(entity, filters);
+        const q = this._ownQuery(entity, filters, options);
         if (!q) return [];
         const found = await this._search(entity, filters, q, options);
         if (found) {
@@ -779,7 +803,7 @@ class SQLiteAdapter extends BaseAdapter {
                     sql += ` ORDER BY COALESCE(json_extract(${JSON_VALUE}, ?), '') = '', CAST(json_extract(${JSON_VALUE}, ?) AS TEXT) ${order}, rowid ${order}`;
                     params.push(`$.${sort}`, `$.${sort}`);
                 } else {
-                    sql += ` ORDER BY json_extract(${JSON_VALUE}, ?) ${order}, id`;
+                    sql += ` ORDER BY json_extract(${valueFor(sort)}, ?) ${order}, id`;
                     params.push(`$.${sort}`);
                 }
             } else {
@@ -818,7 +842,7 @@ class SQLiteAdapter extends BaseAdapter {
     async count(entity, filters = {}, options = {}) {
         await this.syncSeed(entity);
         if (!this.db) throw new Error('No DB connected');
-        const q = this.parseQuery(entity, filters);
+        const q = this._ownQuery(entity, filters, options);
         if (!q) return 0;
         const found = await this._search(entity, filters, q, options);
         if (found) return found.length;
@@ -847,6 +871,34 @@ class SQLiteAdapter extends BaseAdapter {
         // An update keeps the record's place (rowid), so Studio writes the file in the same order
         await this._run("INSERT INTO data_records (entity, id, value) VALUES (?, ?, ?) ON CONFLICT (entity, id) DO UPDATE SET value = excluded.value", [entity, recordId, json]);
         return { id: recordId, changed: true };
+    }
+
+    // Changes one record, only while it is the one of the member `creator`: change(record) gives the new one from what is stored now.
+    // Never makes a record. Returns whether there was such a record.
+    async updateOwn(entity, id, creator, change) {
+        await this.syncSeed(entity);
+        return this._tx(async () => {
+            const record = await this._own(entity, id, creator);
+            if (!record) return false;
+            if ((await this._put(entity, record.id, change(record))).changed) await this._markChanged(entity);
+            return true;
+        });
+    }
+
+    async removeOwn(entity, id, creator) {
+        await this.syncSeed(entity);
+        return this._tx(async () => {
+            if (!(await this._own(entity, id, creator))) return false;
+            await this._run("DELETE FROM data_records WHERE entity = ? AND id = ?", [entity, String(id)]);
+            await this._markChanged(entity);
+            return true;
+        });
+    }
+
+    async _own(entity, id, creator) {
+        const row = await this._get("SELECT id, value FROM data_records WHERE entity = ? AND id = ?", [entity, String(id)]);
+        const record = row && JSON.parse(row.value);
+        return isCreator(record, creator) ? { ...record, id: row.id } : null;
     }
 
     async exists(entity, id) {

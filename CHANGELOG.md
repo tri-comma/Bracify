@@ -157,6 +157,16 @@ change needs nothing from you. Otherwise check these in order. The other changes
     the data folder is.
   - Bracify sends no confirmation email, so an email address may not belong to the member. A member who forgot the password asks you
     for a new one ([Members](docs/en/members.md)).
+- **Members edit, delete and see only what they created** (#113): written in HTML only, with two attributes.
+  - An update or delete form with `data-t-access="owner"` is open to the member who created the record. Only the fields of the form
+    are saved, and a record of somebody else is refused in the same way as one that does not exist.
+  - `data-t-read="owner"` on a form or a `<link data-t-source>` of the data gives members only their own records, on every page, in
+    counts, searches and files too. `data-t-read="admin"` is for the administrator only. A mistake in the value, or a folder that
+    cannot be read, never shows more.
+  - The server records who created a record when a logged-in member sends it. Nothing that is sent or imported can set it, and
+    no page shows it. `{posts._mine}` and `?_mine=true` tell which records are the member's own.
+  - Records made before you write one of these attributes have no creator: only the administrator can edit them
+    ([Members](docs/en/members.md)).
 - **Check of the HTML** (#130): "Check" on the page of a project in Studio finds mistakes in the HTML before you publish: a wrong
   name of data or of a pipe, a missing part, a form that cannot save, a wrong path of `bracify.js`, a page that shows everyone what
   a form received, and so on. Each one comes with its file, its line and what to do. It changes neither files nor data.
@@ -506,6 +516,15 @@ change needs nothing from you. Otherwise check these in order. The other changes
     バックアップにも入りません。会員のファイルは、データのフォルダがどこにあっても配信しません。
   - 確認のメールは送らないので、メールアドレスがその人のものとは限りません。パスワードを忘れた会員には、管理者が新しいパスワードを
     決めて伝えます（[会員](docs/ja/members.md)）。
+- **会員が、自分が登録したものだけを直す・消す・見る** (#113): HTML に属性を 2 つ書くだけで作れます。
+  - 更新・削除のフォームに `data-t-access="owner"` を書くと、そのレコードを登録した会員に開きます。保存するのはフォームにある欄だけで、
+    ほかの人のレコードは、存在しないものと同じように断ります。
+  - データのフォームか `<link data-t-source>` に `data-t-read="owner"` を書くと、会員にはどのページでも自分のレコードだけが渡ります
+    （件数・検索・送ったファイルも同じ）。`data-t-read="admin"` は管理者だけです。値を書き間違えたときや、読めないフォルダがあるときに、
+    見える範囲が広がることはありません。
+  - だれが登録したかは、会員がログインして送ったときにサーバーが記録します。送信や取り込みでは決められず、ページにも出ません。
+    `{posts._mine}` と `?_mine=true` で、自分のものかどうかが分かります。
+  - この属性を書く前からあるレコードには作成者が無いので、直せるのは管理者だけです（[会員](docs/ja/members.md)）。
 - **HTML のチェック** (#130): Studio のプロジェクトの画面の「チェック」で、HTML の書き間違いを公開する前に見つけられます。データやパイプの
   名前の間違い、部品のファイルが無い、保存できないフォーム、`bracify.js` の場所の間違い、フォームで届いた内容がだれでも見られるページなどを、
   ファイルの名前・行・直し方と一緒に表示します。ファイルもデータも変えません。

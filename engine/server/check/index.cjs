@@ -8,6 +8,8 @@ const Bracify = require('../../lib/engine.cjs');
 const { walkHtml, scanProjectWriteSchema } = require('../schema-scanner.cjs');
 const { locate, isMissing } = require('../public-path.cjs');
 const { levelOf } = require('../access-meta.cjs');
+const settings = require('../settings.cjs');
+const ownership = require('../ownership.cjs');
 const { AT, INC, ORIGIN, isNear, checkPage } = require('./rules.cjs');
 
 const LIMITS = { files: 1000, bytes: 1024 * 1024, dataBytes: 5 * 1024 * 1024, records: 5000, items: 200, skipped: 20, text: 80 };
@@ -59,6 +61,8 @@ class Project {
         this.data = new Map();
         this.mock = new Set();
         this.forms = null;
+        this.access = null; // the same, for what it says about who may see and change data: also with a folder that cannot be read
+        this.usesMembers = !!settings.effective(this.root).members;
         this.isWhole = true; // whether every file and page could be looked at
         if (database.failed) this.skip('database');
     }
@@ -177,7 +181,8 @@ class Project {
 
     // The files, and which of them are pages
     collect() {
-        const options = { dots: [], htm: [], onError: (e, dir) => this.skipFile('unread', this.relOf(dir) || '.') };
+        let unreadFolders = 0;
+        const options = { dots: [], htm: [], onError: (e, dir) => { unreadFolders++; this.skipFile('unread', this.relOf(dir) || '.'); } };
         const all = walkHtml(this.root, options).map(f => this.relOf(f)).sort();
         const files = all.slice(0, this.limits.files);
         if (all.length > files.length) { this.skip('files', String(all.length - files.length)); this.isWhole = false; }
@@ -197,7 +202,9 @@ class Project {
             if (isPage && !rel.split('/').some(s => s.startsWith('_'))) pages.push(rel);
         }
         const isLarge = (f) => { try { return fs.statSync(f).size > this.limits.bytes; } catch (e) { return false; } };
-        this.canReadForms = this.isWhole && ![...options.dots, ...options.htm].some(isLarge);
+        const areSmall = ![...options.dots, ...options.htm].some(isLarge);
+        this.canReadForms = this.isWhole && areSmall;
+        this.canReadAccess = areSmall && unreadFolders > 0 && this.skipped.size === unreadFolders;
         return pages.filter(rel => !included.has(rel) && !included.has(Bracify.normalizeIncludePath(rel)) && !this.openFolders.some(folder => folder && this.isUnder(rel, folder)));
     }
 
@@ -214,7 +221,13 @@ class Project {
         try {
             if (this.canReadForms) this.forms = await scanProjectWriteSchema(this.root, resolve);
             else this.skip('forms');
+            this.access = this.forms || (this.canReadAccess ? await scanProjectWriteSchema(this.root, resolve) : null);
         } catch (e) { this.skip('forms', e.projectFile); }
+    }
+
+    // The level that limits the data of an entity (see accessOf in ownership.cjs), '' when that is not known
+    readLevel(entity) {
+        return this.access ? ownership.accessOf(this.access, entity, { usesMembers: this.usesMembers }).level : '';
     }
 
     readMock() {
