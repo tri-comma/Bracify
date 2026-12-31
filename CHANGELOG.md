@@ -244,6 +244,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Fixes
 
+- An address that ends with `/`, such as `/games/`, now opens the `index.html` in that folder, as most hosting services do. Before,
+  it was a "Not Found" page. On the server, `/games` moves to `/games/`. In local mode with a folder selected, links and search forms
+  to `games/` open it too. A folder without `index.html` is still "Not Found", and its files are never listed.
+- A file address with an extra `/` at the end, such as `/logo.png/` or `/games/index.html/`, is now "Not Found". Before, the file was
+  shown. If you wrote such a link, delete the last `/`.
 - Placeholders written one right after another, such as `{user.last}{user.first}`, are now all replaced, in texts, attributes, conditions
   and data source addresses (#130). Before, every second one stayed on the page as it was written. The search for placeholders is now in one place.
 - "Scaffold" in Studio now adds `<meta name="bracify-access" content="admin">` to both pages when a form that anyone can send has
@@ -557,6 +562,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 修正
 
+- `/games/` のように `/` で終わる URL で、そのフォルダの `index.html` が開くようになりました。多くのホスティングサービスと同じ動きです。
+  以前は「見つからないページ」になっていました。サーバーでは、`/games` も `/games/` に移ります。フォルダを選んだローカルモードでも、
+  `games/` へのリンクと検索フォームで開けます。`index.html` が無いフォルダは今までどおり見つからないページになり、ファイルの一覧は出ません。
+- `/logo.png/` や `/games/index.html/` のように、ファイルの URL の最後に余分な `/` があると、「見つからないページ」（404）になります。
+  以前はそのファイルを表示していました。このようなリンクを書いていたら、最後の `/` を消してください。
 - `{user.last}{user.first}` のように、すき間なく並べたプレースホルダーが、すべて値に置き換わるようになりました（#130）。本文・属性・条件・
   データの取得先のどれでも同じです。以前は 1 つおきに、書いたままの文字が残っていました。置き換えの探し方を 1 つにまとめました。
 - Studio の「一覧・編集ページを作る」で、だれでも送れるフォームにメールアドレスの欄か `data-t-notify` があるときは、2 つのページに

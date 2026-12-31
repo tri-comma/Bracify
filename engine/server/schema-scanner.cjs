@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
 const { isRecordMeta, toText } = require('../lib/engine.cjs');
-const { isMissing } = require('./public-path.cjs');
+const { isMissing, pagePath } = require('./public-path.cjs');
 const { isEveryField, holeMatcher } = require('./name-patterns.cjs');
 const { logText } = require('./log-text.cjs');
 const { t, current } = require('./studio-i18n/index.cjs');
@@ -459,7 +459,7 @@ const resolveConfirmPage = (value, page) => {
         if (u.host !== 'bracify-internal.local' || u.protocol !== 'http:') return null;
         let p = u.pathname;
         try { p = decodeURIComponent(p); } catch (e) { /* keep */ }
-        return p === '/' ? '/index.html' : p;
+        return pagePath(p);
     } catch (e) { return null; }
 };
 

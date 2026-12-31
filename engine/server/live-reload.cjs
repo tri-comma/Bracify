@@ -223,7 +223,7 @@ class LiveReload {
             if (req.method === 'GET' && req.path === EVENTS_PATH) return this.connect(req, res);
             if (req.method === 'GET' && req.path === SCRIPT_PATH) return this.sendScript(req, res);
             // The version a page gets is the one from before it is rendered: a file saved meanwhile is then a newer version
-            if (['', '.html', '.htm'].includes(path.extname(req.path).toLowerCase())) await this.settle();
+            if (req.path.endsWith('/') || ['', '.html', '.htm'].includes(path.extname(req.path).toLowerCase())) await this.settle();
             req.bracifyLive = this.version;
             next();
         });

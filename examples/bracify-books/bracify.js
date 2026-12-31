@@ -3119,6 +3119,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             initializeBracify();
         }
 
+        // Local mode with a connected folder: a link to a folder of the site ("games/") opens its index.html, as on the server
+        const withIndex = (url) => {
+            const path = url.split(/[?#]/)[0];
+            if (!BracifyLib.rootHandle || !path.endsWith('/') || /^\s*(?:[a-z][a-z0-9+.-]*:|[\/\\]{2})/i.test(path)) return url;
+            return path + 'index.html' + url.slice(path.length);
+        };
+
         // --- SPA Link Interception ---
         document.addEventListener('click', (e) => {
             if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -3127,7 +3134,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             if (link.hasAttribute('download')) return;
             if ((link.getAttribute('rel') || '').toLowerCase().split(/\s+/).includes('external')) return;
 
-            const href = link.getAttribute('href');
+            const href = withIndex(link.getAttribute('href') || '');
             const target = link.getAttribute('target');
 
             if (!href) return;
@@ -3147,7 +3154,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
             // Without an action, the form sends to the page itself
             const written = form.getAttribute('action');
-            const action = written || location.href.split(/[?#]/)[0];
+            const action = written ? withIndex(written) : location.href.split(/[?#]/)[0];
             const target = form.getAttribute('target');
 
             const cleanAction = action.split('?')[0].split('#')[0];
