@@ -154,7 +154,7 @@ The logout form is the same for the administrator and members.
 - When the same data also has a create form with `data-t-access="public"`, anyone can send.
 - [Spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection), input checks, the [confirmation page](./data-api.md#confirmation-page) and [notifications](./notify.md) work as for forms anyone can send.
 - Only the administrator can see files sent with it (not even the member who sent them; [who can see files](./files.md#serving-files-and-who-can-see-them)).
-- The input on the confirmation page, and the input kept after an error, are shown only while the member who sent them is logged in. Saving from the confirmation page needs the same member's login too.
+- The input on the confirmation page, and the input kept after an error, are shown only while the member who sent them is logged in. Saving from the confirmation page needs the same member's login too. The same goes for what a logged-in member sends with a form anyone can send.
 - **Who sent it is not recorded automatically.** You can write `<input type="hidden" name="member" value="{_sys.user.id}">`, but the sender can change it, so it is no reliable record (owners of records are [#113](https://github.com/tri-comma/Bracify/issues/113)).
 
 ## Using who is logged in (`{_sys.user}`)

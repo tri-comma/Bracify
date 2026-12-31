@@ -134,7 +134,7 @@ The following environment variables are [runtime settings](./settings.md#runtime
 
 | Environment variable | Meaning | Default |
 |---|---|---|
-| `BRACIFY_DATA_DIR` | The folder for `data.db`, the members (`members`) and the like. Use it to keep the data apart from the project files so that only the data persists. The folder is created if missing | The project's `_sys` |
+| `BRACIFY_DATA_DIR` | The folder for `data.db`, the members (`members`) and the like. Use it to keep the data apart from the project files so that only the data persists. The folder is created if missing. Put it outside the project folder that is published | The project's `_sys` |
 | `BRACIFY_HOST` | The address to listen on. Set it to `127.0.0.1` when running behind a reverse proxy on the same machine | All addresses |
 | `BRACIFY_TRUST_PROXY` | When `1`, `X-Forwarded-Proto` / `X-Forwarded-For` on requests from the same machine (`127.0.0.1` / `::1`) are trusted to tell whether the original request was HTTPS and where it came from. These headers from any other peer are ignored | Not trusted |
 
