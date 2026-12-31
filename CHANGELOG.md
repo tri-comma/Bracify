@@ -239,6 +239,10 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Fixes
 
+- The "Data" screen of Studio no longer saves `{categories.id}` and the like into a record (#130). A `<select>` whose choices come from
+  data (`<option data-t-list="categories" value="{categories.id}">`) was shown with `{categories.id}` as its choice, so saving a
+  record replaced the value it had. It is now a text input with the current value. Values that were already replaced are not
+  repaired: look for `{` on the "Data" screen and enter the right value.
 - A new `_sys/.gitignore` also leaves the database (`_sys/data.db`) and the uploaded files (`_sys/uploads/`) out of Git (#128). One
   that is already there is not changed: add the lines yourself if you need them. A project checked out from Git does not have the
   data in the database or the uploaded images ([Project structure](docs/en/project-structure.md)).
@@ -535,6 +539,10 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 修正
 
+- Studio の「データ」の画面で、`{categories.id}` のような文字がレコードに保存されることが無くなりました（#130）。選択肢をデータから作る
+  `<select>`（`<option data-t-list="categories" value="{categories.id}">`）で、選択肢が `{categories.id}` になり、ほかの項目だけを
+  直して保存しても、元の値と置き換わっていました。今の値の入った文字の欄に変わります。すでに置き換わった値は直りません。「データ」の
+  画面で `{` を探し、正しい値を入れてください。
 - 新しく作る `_sys/.gitignore` で、データベース（`_sys/data.db`）とアップロードされたファイル（`_sys/uploads/`）も Git から除外します
   （#128）。すでにある `_sys/.gitignore` は変えません。必要なら自分で行を足してください。Git から取り出したプロジェクトには、データベースの
   中のデータとアップロードされた画像は入りません（[プロジェクト構成](docs/ja/project-structure.md)）。
