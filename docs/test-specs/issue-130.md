@@ -80,8 +80,8 @@ if (mode === 'studio') (async () => {
 | ルール | 見つける例 | 見つけない例 |
 |---|---|---|
 | データの名前 `name` | E `<p>{artcles.title}</p>`、E `<li data-t-list="articles">{title}</li>`、W `<p>{products.title}</p>` | `<code>{article.title}</code> \{article.title} {{ x.y }} {foo}`、`<template><p>{artcles.title}</p></template>` |
-| `list-name`・`scope-name` | E `<li data-t-list="artcles">x</li>`、E `<div data-t-scope="artcle">{artcle.title}</div>` | 空の登録フォーム `<form data-t-scope="article" method="POST" action="…"><input name="title">{_sys.errors.title}</form>` |
-| `if-name` | W `<p data-t-if="products">x</p>` | `<p data-t-if="!products">x</p>` |
+| `list-name`・`scope-name` | E `<li data-t-list="artcles">x</li>`、E `<div data-t-scope="artcle">{artcle.title}</div>`、一覧が出ないだけなら W `<form data-t-scope="article" method="POST" action="…"><input name="title"><i data-t-list="article.tags">{article.tags}</i></form>` | 空の登録フォーム `<form data-t-scope="article" method="POST" action="…"><input name="title">{_sys.errors.title}</form>` |
+| `if-name` | W `<p data-t-if="products">x</p>`、部品の中は似た名前でも W `<div data-t-include="_parts/a.html"></div>` と `'_parts/a.html=<p data-t-if="artcles">x</p>'` | `<p data-t-if="!products">x</p>` |
 | 書く順 `source-order` | E `<li data-t-list="b">x</li>S(b, _sys/data/b.json)`、W `<p>{b.x}</p>S(b, _sys/data/b.json)` | `<p>{articles.title}</p>` で、head に同じ `articles` の link が 2 つ |
 | 項目 `field-name` | W `<p>{articles.titel}</p>` | A-05 |
 | `source-href` | E head `S(articles, ../_sys/data/articles.json)` | head `S(articles, /_sys/data/articles.json)`、`S(articles, _sys/data/{?t}.json)` |
@@ -105,6 +105,7 @@ if (mode === 'studio') (async () => {
 | A-04 | どのページも読まない部品と、`_` で始まるフォルダは、ページとして調べない。消える要素の中の名前を重ねて出さない | `which files are pages`、`finds: an element that is taken out, but nothing inside it` |
 | A-05 | 項目名の誤検出（`body` で）: 一部のレコードだけの `{articles.price}`、関連 `{articles.author.name}`、システムの `{articles.id} {articles._created_at}`、同じページのフォームにだけある `<form method="POST" action="…"><input name="body"></form>{articles.body}`、データが空（`'_sys/data/articles.json=[]'`）の `{articles.any}` | どれも `E=0 W=0`。`data.db` にだけある項目は `fields that only data.db has` と `studio_check.test.js` の `the fields of data.db count` |
 | A-06 | 正しいサイト: `examples/bracify-books`、テンプレート 3 種・白紙（日英）、それに Studio の雛形を足したもの | `the examples, the templates, a blank project`。エラー 0。注意は、紹介サイトの `contacts` の一覧の `private-list` だけ。`node $W/ck.cjs dir $R/examples/bracify-books` も `E=0 W=0` |
+| A-07 | 調べない場所（`body` で）: `x` と、`<!DOCTYPE html><p data-t-if="a==b">x</p>` を入れた `node_modules/a/x.html`・`_sys/x.html`・`.x/x.html`・`.x.html` | `E=0 W=0`。同じ中身の `a/x.html` なら E `if-format` と W `script-missing` の 2 件 |
 
 ### B. チェックの画面（画）
 
@@ -143,10 +144,10 @@ C-01〜C-04 は日英と 2 つの幅で見る。サーバーは `203.0.113.5`、
 | D-02 | `odd`（循環、外へのリンク、FIFO、閉じていないタグ） | 止まらない。4 件: `_parts/c2.html:1`（自分自身を読み込む）、`b.html:5` と `c.html:5`（読み込めない場所）、`broken.html:1`（条件）。外のファイルの内容は出ない |
 | D-03 | `deep`（8000 段の入れ子） | 15 秒ほどまでに終わり、`a.html:5` の 1 件と、`z.html` を組み立てられないか、時間がかかりすぎた理由が出る |
 | D-04 | `slow` を開き、待つ間に別のタブで `$S/project.html?id=ok` と `ok` のチェックを開く。終わった直後に `curl localhost:4791/` | `slow` は約 15 秒で、`a.html:5` の 1 件と「時間がかかりすぎたため、途中でやめました。」。別のタブはすぐ開く（どちらも 3 秒以内）。`running` は数秒のうちに 0 |
-| D-05 | `slow` のチェックを 3 つのタブでほぼ同時に開き、すべて終わるまで待つ | `checks` は 2 だけ増える（動いているもの 1 回と、待っていた 2 つで 1 回） |
+| D-05 | `slow` のチェックを 3 つのタブでほぼ同時に開き、すべて終わるまで待つ（30 秒ほど）。アドレスの最後に `&n=1`・`&n=2`・`&n=3` を付ける（同じアドレスだと、ブラウザが 1 つずつ読み込むため） | `checks` は 2 だけ増える（動いているもの 1 回と、待っていた 2 つで 1 回） |
 | D-06 | root でないユーザーで `chmod 000 $W/sites/ok/index.html` → `ok` → `chmod 644` で戻す | 「index.html: 読めないため、調べていません。」。Studio は止まらない |
 | D-07 | B・C・D をすべて行い、B-08・D-06 で変えた物を戻してから `sum \| diff $W/before.txt -`（`\` は取る） | 差なし。`_sys/data.db` もできていない（公開の模擬と、「データ」の画面を開く F は別。F より前に行う） |
-| D-08 | `slow` を開いている間に `curl localhost:4791/quit` | `studio.log` の最後が `stopped running=0` で、プロセスが数秒で終わる |
+| D-08 | `slow` を開いている間に `curl localhost:4791/quit` | `studio.log` の最後が `stopped running=0` で、プロセスが数秒で終わる。続けるときは、2 節の `node $W/ck.cjs studio` をもう一度動かし、「ready」のあと `S=$(cat $W/url)` を読み直す（アドレスが変わる） |
 | D-09 | `check_rules.test.js` と `studio_check.test.js`（自） | 失敗 0。`nothing is changed`、`a pipe is not opened`、`files that cannot be looked at`、`a file without the permission`（root では飛ばされるので D-06 も行う）、`includes that multiply`、`time:`、`a request during a check`、`closing Studio ends a check` が動いている |
 
 ### E. 利用者の通し（画・H）
