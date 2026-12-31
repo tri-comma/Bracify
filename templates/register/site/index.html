@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="bracify-access" content="admin">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="categories" href="_sys/data/categories.json?_sort=order">
+    <link data-t-source="items" href="_sys/data/items.json?category={?category}&_q={?q}&_q_in=name,place,note&_sort=name&_limit=20&_offset={?_offset}">
+    <title>{site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.list}</h1>
+        <p class="message" data-t-if="_sys.query.saved">{t.saved}</p>
+        <p class="message" data-t-if="_sys.query.deleted">{t.deleted}</p>
+        <form class="search" method="GET" action="index.html">
+            <input type="search" name="q" maxlength="200" aria-label="{t.word}" placeholder="{t.word}">
+            <select name="category" aria-label="{t.category}">
+                <option value="">{t.allCategories}</option>
+                <option data-t-list="categories" value="{categories.name}">{categories.name}</option>
+            </select>
+            <button>{t.search}</button>
+        </form>
+        <p><a class="button" href="edit.html">{t.add}</a></p>
+        <p data-t-if="!items._total">{t.none}</p>
+        <div class="scroll">
+            <table data-t-if="items._total">
+                <tr><th></th><th>{t.name}</th><th>{t.category}</th><th>{t.place}</th><th>{t.count}</th></tr>
+                <tr data-t-list="items">
+                    <td><img class="photo" data-t-if="items.photo.url" src="{items.photo.url}" alt=""></td>
+                    <td><a href="edit.html?id={items.id}">{items.name}</a></td>
+                    <td>{items.category}</td>
+                    <td>{items.place}</td>
+                    <td>{items.count | number}</td>
+                </tr>
+            </table>
+        </div>
+        <div class="pages">
+            <form data-t-if="_sys.query._offset:gt=0" method="GET" action="index.html?_offset={_sys.query._offset - 20}">
+                <input type="hidden" name="q">
+                <input type="hidden" name="category">
+                <button name="_offset" value="{_sys.query._offset - 20}">{t.previous}</button>
+            </form>
+            <form data-t-if="items._total:gt={_sys.query._offset + 20}" method="GET" action="index.html?_offset={_sys.query._offset + 20}">
+                <input type="hidden" name="q">
+                <input type="hidden" name="category">
+                <button name="_offset" value="{_sys.query._offset + 20}">{t.next}</button>
+            </form>
+        </div>
+    </div>
+</body>
+
+</html>

@@ -40,7 +40,7 @@ test('every method the app calls on SystemServer exists', () => {
 });
 
 const launch = (over = {}) => startStudio({
-    SystemServer, studioDir: H.STUDIO_SRC, dataDir: path.join(H.tempDir(), 'home', '.bracify', 'studio'), historyFile: null, logger: () => { },
+    SystemServer, studioDir: H.STUDIO_SRC, templatesDir: H.TEMPLATES_SRC, dataDir: path.join(H.tempDir(), 'home', '.bracify', 'studio'), historyFile: null, logger: () => { },
     chooseFolder: async () => null, showFolder: () => { }, askAboutEarlierList: async () => { throw new Error('asked'); }, ...over
 });
 
@@ -55,6 +55,7 @@ test('the real server started as the app does: the project list, the data folder
         const html = await r.text();
         for (const t of ['No projects yet', 'New project', 'Open project']) assert.ok(html.includes(t), t);
         assert.ok(!html.includes('name="path"'), 'the folder dialog of the app is used');
+        assert.ok((await (await fetch(new URL('/new.html', url))).text()).includes('value="company"'), 'the templates are found');
         assert.deepStrictEqual(systemServer.busy(), { publishing: false, exporting: false });
         if (process.platform !== 'win32') assert.strictEqual(fs.statSync(dataDir).mode & 0o777, 0o700);
         assert.ok(fs.existsSync(path.join(dataDir, 'data.db')));

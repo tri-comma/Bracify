@@ -1,0 +1,10 @@
+{
+  "title": {
+    "ja": "一覧と登録（備品・在庫・蔵書など）",
+    "en": "List and entry (equipment, stock, books and so on)"
+  },
+  "description": {
+    "ja": "検索できる一覧と、登録・編集のページがあります。すべてのページを、管理者だけが見られます。",
+    "en": "A list that can be searched, and a page to add and edit. Only the administrator can see the pages."
+  }
+}

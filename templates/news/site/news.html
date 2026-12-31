@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="articles" href="_sys/data/articles.json?status=published&_sort=date&_order=desc">
+    <title>{t.news} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <h1>{t.news}</h1>
+        <article class="item" id="news-{articles.id}" data-t-list="articles">
+            <p class="date">{articles.date | date: 'yyyy/mm/dd'}</p>
+            <h2>{articles.title}</h2>
+            <div class="text">{articles.body | markdown}</div>
+        </article>
+        <p data-t-if="!articles._total">{t.none}</p>
+    </div>
+</body>
+
+</html>

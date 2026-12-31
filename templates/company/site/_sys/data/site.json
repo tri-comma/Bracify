@@ -1,0 +1,9 @@
+{
+  "name": "{t.site.name}",
+  "catch": "{t.site.catch}",
+  "about": "{t.site.about}",
+  "address": "{t.site.address}",
+  "hours": "{t.site.hours}",
+  "closed": "{t.site.closed}",
+  "tel": "{t.site.tel}"
+}

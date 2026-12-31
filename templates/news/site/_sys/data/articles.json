@@ -1,0 +1,23 @@
+[
+  {
+    "id": "1",
+    "title": "{t.article1.title}",
+    "date": "2026-04-01",
+    "status": "published",
+    "body": "{t.article1.body}"
+  },
+  {
+    "id": "2",
+    "title": "{t.article2.title}",
+    "date": "2026-04-10",
+    "status": "published",
+    "body": "{t.article2.body}"
+  },
+  {
+    "id": "3",
+    "title": "{t.article3.title}",
+    "date": "2026-04-20",
+    "status": "draft",
+    "body": "{t.article3.body}"
+  }
+]

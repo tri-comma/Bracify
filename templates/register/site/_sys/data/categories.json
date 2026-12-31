@@ -1,0 +1,17 @@
+[
+  {
+    "id": "1",
+    "order": 1,
+    "name": "{t.category1.name}"
+  },
+  {
+    "id": "2",
+    "order": 2,
+    "name": "{t.category2.name}"
+  },
+  {
+    "id": "3",
+    "order": 3,
+    "name": "{t.category3.name}"
+  }
+]

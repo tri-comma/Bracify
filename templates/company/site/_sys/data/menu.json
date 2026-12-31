@@ -1,0 +1,30 @@
+[
+  {
+    "id": "1",
+    "order": 1,
+    "name": "{t.menu1.name}",
+    "description": "{t.menu1.description}",
+    "price": "{t.menu1.price}"
+  },
+  {
+    "id": "2",
+    "order": 2,
+    "name": "{t.menu2.name}",
+    "description": "{t.menu2.description}",
+    "price": "{t.menu2.price}"
+  },
+  {
+    "id": "3",
+    "order": 3,
+    "name": "{t.menu3.name}",
+    "description": "{t.menu3.description}",
+    "price": "{t.menu3.price}"
+  },
+  {
+    "id": "4",
+    "order": 4,
+    "name": "{t.menu4.name}",
+    "description": "{t.menu4.description}",
+    "price": "{t.menu4.price}"
+  }
+]

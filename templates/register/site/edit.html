@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="bracify-access" content="admin">
+    <link data-t-source="site" href="_sys/data/site.json">
+    <link data-t-source="categories" href="_sys/data/categories.json?_sort=order">
+    <link data-t-source="item" href="_sys/data/items.json?id={?id}&_limit=1">
+    <title>{t.edit} | {site.name}</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+    <div data-t-content="main">
+        <p><a href="index.html">{t.toList}</a></p>
+        <p class="error" data-t-if="_sys.query.error">{_sys.query.error}</p>
+
+        <datalist id="category-list">
+            <option data-t-list="categories" value="{categories.name}"></option>
+        </datalist>
+
+        <!-- {t.newForm} -->
+        <div data-t-if="!_sys.query.id">
+            <h1>{t.add}</h1>
+            <form method="POST" action="/_sys/data/items.json" enctype="multipart/form-data" data-t-redirect="index.html?saved=1">
+                <label for="new-name">{t.name}</label>
+                <input id="new-name" name="name" maxlength="200" required>
+                <p class="error" data-t-if="_sys.errors.name">{_sys.errors.name}</p>
+                <label for="new-category">{t.category}</label>
+                <input id="new-category" name="category" list="category-list" maxlength="100">
+                <p class="error" data-t-if="_sys.errors.category">{_sys.errors.category}</p>
+                <label for="new-place">{t.place}</label>
+                <input id="new-place" name="place" maxlength="200">
+                <p class="error" data-t-if="_sys.errors.place">{_sys.errors.place}</p>
+                <label for="new-count">{t.count}</label>
+                <input id="new-count" type="number" name="count" min="0" step="1" required>
+                <p class="error" data-t-if="_sys.errors.count">{_sys.errors.count}</p>
+                <label for="new-note">{t.note}</label>
+                <textarea id="new-note" name="note" rows="4" maxlength="2000"></textarea>
+                <p class="error" data-t-if="_sys.errors.note">{_sys.errors.note}</p>
+                <label for="new-photo">{t.photo}</label>
+                <input id="new-photo" type="file" name="photo" accept="image/*">
+                <p class="error" data-t-if="_sys.errors.photo">{_sys.errors.photo}</p>
+                <button>{t.save}</button>
+            </form>
+        </div>
+
+        <h1 data-t-if="_sys.query.id !item.id">{t.notFound}</h1>
+
+        <!-- {t.editForm} -->
+        <div data-t-if="item.id">
+            <h1>{t.edit}</h1>
+            <form data-t-scope="item" method="POST" action="/_sys/data/items.json?_method=PUT" enctype="multipart/form-data" data-t-redirect="index.html?saved=1">
+                <input type="hidden" name="id">
+                <label for="name">{t.name}</label>
+                <input id="name" name="name" maxlength="200" required>
+                <p class="error" data-t-if="_sys.errors.name">{_sys.errors.name}</p>
+                <label for="category">{t.category}</label>
+                <input id="category" name="category" list="category-list" maxlength="100">
+                <p class="error" data-t-if="_sys.errors.category">{_sys.errors.category}</p>
+                <label for="place">{t.place}</label>
+                <input id="place" name="place" maxlength="200">
+                <p class="error" data-t-if="_sys.errors.place">{_sys.errors.place}</p>
+                <label for="count">{t.count}</label>
+                <input id="count" type="number" name="count" min="0" step="1" required>
+                <p class="error" data-t-if="_sys.errors.count">{_sys.errors.count}</p>
+                <label for="note">{t.note}</label>
+                <textarea id="note" name="note" rows="4" maxlength="2000"></textarea>
+                <p class="error" data-t-if="_sys.errors.note">{_sys.errors.note}</p>
+                <label for="photo">{t.photo}</label>
+                <input id="photo" type="file" name="photo" accept="image/*">
+                <p class="error" data-t-if="_sys.errors.photo">{_sys.errors.photo}</p>
+                <button>{t.save}</button>
+            </form>
+            <p data-t-if="item.photo.url"><img src="{item.photo.url}" alt=""></p>
+            <details>
+                <summary>{t.delete}</summary>
+                <p>{t.deleteHelp}</p>
+                <form method="POST" action="/_sys/data/items.json?id={item.id}&_method=DELETE" data-t-redirect="index.html?deleted=1">
+                    <button>{t.delete}</button>
+                </form>
+            </details>
+        </div>
+    </div>
+</body>
+
+</html>

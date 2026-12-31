@@ -137,6 +137,13 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Features
 
+- **Templates for a new project** (#111): "New project" in Studio can start from a complete sample site instead of a blank page.
+  - There are three: "Shop or company site" (a menu and a contact form), "News or blog" (posts are written in the browser), and
+    "List and entry" (a list that can be searched, with photos; only the administrator sees the pages). They are plain HTML and
+    data, in the display language of Studio, and are yours to change.
+  - Until it is published or exported, the page of such a project shows "What to do next".
+  - When making a project fails halfway and something stays in its folder, Studio says where that folder is
+    ([Templates](docs/en/studio.md#templates)).
 - **Studio in Japanese** (#128): the screens, menus and messages of Studio are in Japanese or English. At first Studio follows
   your computer (Japanese if that is its language, otherwise English). Change it at any time in "Language / 言語" at the top of the
   screen; your choice is there at the next start. The language of your sites and their data does not change
@@ -437,6 +444,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 機能
 
+- **新しいプロジェクトのテンプレート** (#111): Studio の「新しく作る」で、白紙のほかに、そのまま動く見本のサイトから始められます。
+  - 「お店や会社の紹介サイト」（メニューとお問い合わせのフォーム）、「お知らせ・ブログ」（記事をブラウザで書けます）、「一覧と登録」
+    （検索できる一覧。写真も付けられ、ページは管理者だけが見られます）の 3 つです。HTML とデータだけでできていて、自由に直せます。
+    ページと見本のデータは、Studio の表示言語で作ります。
+  - 公開か書き出しをするまで、プロジェクトの画面に「次にすること」が出ます。
+  - 作っている途中で失敗し、フォルダに何かが残ったときは、その場所を知らせます（[テンプレート](docs/ja/studio.md#テンプレート)）。
 - **Studio の日本語表示** (#128): Studio の画面・メニュー・メッセージが、日本語と英語で表示されます。はじめは PC の言語に合わせます
   （日本語なら日本語、ほかは英語）。画面の上の「Language / 言語」でいつでも変えられ、次に起動したときも残ります。サイトとそのデータ、
   公開したサイトの言語は変わりません（[表示言語](docs/ja/studio.md#表示言語)、[画面の名前の日英の対応表](docs/ja/studio-terms.md)）。

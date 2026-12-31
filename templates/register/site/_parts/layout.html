@@ -1,0 +1,10 @@
+<header>
+    <a class="name" href="index.html">{site.name}</a>
+    <form data-t-if="_sys.user.role" method="POST" action="/_sys/auth/logout" data-t-redirect="/index.html">
+        <button>{t.logout}</button>
+    </form>
+</header>
+<main data-t-content="main"></main>
+<footer>
+    <p>{site.name}</p>
+</footer>

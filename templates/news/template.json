@@ -1,0 +1,10 @@
+{
+  "title": {
+    "ja": "お知らせ・ブログ",
+    "en": "News or blog"
+  },
+  "description": {
+    "ja": "記事の一覧と、管理者が記事を書くページがあります。下書きのまま保存しておくこともできます。",
+    "en": "A list of posts, and pages where the administrator writes them. A post can be kept as a draft."
+  }
+}

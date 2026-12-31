@@ -7,11 +7,11 @@ const sqlite3 = require('sqlite3'); // Use Electron-compatible sqlite3
 
 // The Studio server of the desktop app. Studio's own data is in dataDir, never in the app's folder.
 class SystemServer {
-    constructor(logger, dataDir) {
+    constructor(logger, dataDir, templatesDir) {
         this.logger = logger;
         this.dataDir = dataDir;
         // Port 0: any free port. It is never shown, and 3000 stays free for the previews.
-        this.engine = new EngineServer(0, logger, { sqlite3, manageProjects: true, dataDir });
+        this.engine = new EngineServer(0, logger, { sqlite3, manageProjects: true, dataDir, templatesDir });
     }
 
     setChooseFolderHandler(handler) {

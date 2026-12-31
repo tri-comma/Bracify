@@ -25,6 +25,18 @@
                     <input type="text" id="name" name="name" value="{?name}" required autofocus>
                     <p class="hint">{t.new.nameHelp}</p>
                 </div>
+                <fieldset class="form-group choices">
+                    <legend>{t.new.template}</legend>
+                    <label>
+                        <input type="radio" name="template" value="" required checked>
+                        <span><strong>{t.new.blank}</strong> <span class="hint">{t.new.blankHelp}</span></span>
+                    </label>
+                    <label data-t-list="studio.templates">
+                        <input type="radio" name="template" value="{studio.templates.id}" required>
+                        <span><strong>{studio.templates.title}</strong> <span class="hint">{studio.templates.description}</span></span>
+                    </label>
+                    <p data-t-if="!studio.hasTemplates" class="message-warning">{t.new.noTemplates}</p>
+                </fieldset>
                 <div class="form-group" data-t-if="!studio.desktop">
                     <label for="parent">{t.new.where}</label>
                     <input type="text" id="parent" name="parent" placeholder="{t.new.wherePlaceholder}" required>
