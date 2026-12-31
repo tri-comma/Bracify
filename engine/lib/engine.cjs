@@ -1809,13 +1809,20 @@ const factory = function () {
         return null;
     }
 
+    // The form a control belongs to, or null
+    function formOf(el) {
+        const form = el.closest ? el.closest('form') : null;
+        const owner = el.getAttribute('form');
+        return (owner && el.ownerDocument && el.ownerDocument.getElementById(owner)) || form;
+    }
+
+    const isAccountForm = (form) => !!form && /(?:^|\/)_sys\/auth\/account\/?(?:[?#]|$)/i.test(String(form.getAttribute('action') || '').trim());
+
     // The flash values that apply to this control, or null
     function flashValuesFor(el, data) {
         const flash = data && data._sys && data._sys.__flash;
         if (!flash || typeof flash !== 'object' || !flash.values || typeof flash.values !== 'object') return null;
-        let form = el.closest ? el.closest('form') : null;
-        const owner = el.getAttribute('form');
-        if (owner && el.ownerDocument) form = el.ownerDocument.getElementById(owner) || form;
+        const form = formOf(el);
         if (!form) return null;
         const target = dataFormTarget(form);
         return target && target.entity === flash.entity && target.kind === flash.kind ? flash.values : null;
@@ -2023,8 +2030,8 @@ const factory = function () {
         // data-t-bound: set by the CLI build via the markBound option on controls bound from data; like SSR output, they skip the query fallback.
         const builtBound = el.hasAttribute('data-t-bound');
         // A password never comes from the URL: a link could set it unnoticed. notFromUrl (SSR): the same for the password fields
-        // of the form's entity whatever the type of the control is.
-        const notFromUrl = () => isPasswordInput(el) || !!(config && config.notFromUrl && config.notFromUrl(el, name));
+        // of the form's entity whatever the type of the control is. The form of the member's own account (#112) takes nothing from it.
+        const notFromUrl = () => isPasswordInput(el) || isAccountForm(formOf(el)) || !!(config && config.notFromUrl && config.notFromUrl(el, name));
         if (val === undefined && !flashed && !hydratingSsr && !builtBound && data._sys && data._sys.query) {
             if (Object.prototype.hasOwnProperty.call(data._sys.query, name) && !notFromUrl()) { val = data._sys.query[name]; fromQuery = true; }
             if (engine && engine.logger) engine.logger(`[Engine] Query Fallback: name="${name}"`);

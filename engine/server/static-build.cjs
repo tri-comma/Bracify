@@ -12,7 +12,7 @@ const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 const { secretNames } = require('./secret-names.cjs');
 const { logText } = require('./log-text.cjs');
-const { isPublicPath, isMockData, dotUnit, isHostingFile, readInclude } = require('./public-path.cjs');
+const { isPublicPath, isMockData, dotUnit, isHostingFile, isMemberFile, readInclude } = require('./public-path.cjs');
 const UserError = require('./user-error.cjs');
 const { t } = require('./studio-i18n/index.cjs');
 
@@ -21,7 +21,7 @@ const { t } = require('./studio-i18n/index.cjs');
 
 // Reads an include file (see readInclude), like the server's resolveInclude. An unreadable include (e.g. a directory) throws on
 // purpose so the page fails. Returns '' for rejected paths, null when the file does not exist.
-const includeResolver = (root, warn) => (includePath, folder) => readInclude(root, includePath, folder, warn);
+const includeResolver = (root, warn, dataDir) => (includePath, folder) => readInclude(root, includePath, folder, warn, dataDir);
 
 // A data-t-source whose href depends on the URL ({?id}, {_sys.query.x}, key={?}) has no value at build time: its
 // data is not embedded, so the client resolves it for the real URL
@@ -186,7 +186,7 @@ async function build(options) {
     const warn = (line) => (options.warn || options.log || (() => { }))(logText(line)); // names of files may hold anything
     const mockData = options.mockData || readMockData(inputDir, warn);
     const writer = options.writer || plainWriter(outputDir);
-    const resolveInclude = includeResolver(inputDir, warn);
+    const resolveInclude = includeResolver(inputDir, warn, options.dataDir);
     const result = { files: [], skipped: [], skippedRendered: [], skippedNoData: [], errors: [], notWritten: [], links: [], leftOut: [] };
 
     // One file: written, refused by the writer (with its reason), or failed (that file only)
@@ -286,6 +286,7 @@ async function build(options) {
             warn(`Skipped (a symbolic link, which is never exported): ${relative}`);
         }
         for (const file of files) {
+            if (isMemberFile(file, options.dataDir || path.join(inputDir, '_sys'))) continue;
             if (options.beforeFile) await options.beforeFile();
             const relative = rel(inputDir, file);
             if (isPage(file)) {

@@ -136,7 +136,9 @@ change needs nothing from you. Otherwise check these in order. The other changes
   that were already made do not change. To make one in the other language, change it in "Language / 言語" first.
 - Lists of words in `bracify-access` count now (#112): `content="admin user"` or `"user, admin"` protected nothing until now, and is
   for the administrator only from this version. `content="user"` is for members and the administrator.
-- Before you start to use members (#112), look at two things. A site that does not use them changes nothing.
+- Before you start to use members (#112), look at two things. A site that does not use them changes nothing,
+  except that browsers and proxies no longer keep a page opened while logged in as the administrator, protected or not
+  (`private, no-store`).
   1. `data-t-if="_sys.user.role"` is true for members too. Write `data-t-if="_sys.user.role=admin"` for what only the
      administrator should see, such as a link to the admin pages.
   2. A login form with an `email` field becomes the login of members. Remove the field from the login form of the
@@ -151,7 +153,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
     new records from members only. Members can change their own name and password, and `{_sys.user.name}`, `{_sys.user.email}` and
     `{_sys.user.id}` show who is logged in.
   - The members of the published site are managed on that site, at `/_sys/members`, with the admin password. Members are never
-    sent when you publish, and are not in the data, the exports or the backups.
+    sent when you publish, and are not in the data, the exports or the backups. The files of the members are never served, wherever
+    the data folder is.
   - Bracify sends no confirmation email, so an email address may not belong to the member. A member who forgot the password asks you
     for a new one ([Members](docs/en/members.md)).
 - **Check of the HTML** (#130): "Check" on the page of a project in Studio finds mistakes in the HTML before you publish: a wrong
@@ -482,7 +485,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
   変わりません。別の言語で作りたいときは、「Language / 言語」で変えてから作ってください。
 - `bracify-access` に並べて書いた言葉も効くようになりました（#112）。`content="admin user"` や `"user, admin"` は、今までは何も保護して
   いませんでしたが、この版からは管理者だけのページになります。`content="user"` は、会員と管理者が見られるページです。
-- 会員（#112）を使い始める前に、次の 2 つを見直してください。会員を使わないサイトでは、何も変わりません。
+- 会員（#112）を使い始める前に、次の 2 つを見直してください。会員を使わないサイトで変わるのは、
+  管理者としてログイン中に開いたページを、保護の有無にかかわらずブラウザやプロキシに残さなくなったこと（`private, no-store`）だけです。
   1. `data-t-if="_sys.user.role"` は、会員でも表示されます。管理画面へのリンクなど、管理者だけに見せるものは
      `data-t-if="_sys.user.role=admin"` と書きます。
   2. `email` の欄があるログインのフォームは、会員用になります。管理者のログインのフォームからは、`email` の欄を消してください
@@ -497,7 +501,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
     できます。会員は自分の名前とパスワードを変えられます。ログイン中の人は `{_sys.user.name}`・`{_sys.user.email}`・`{_sys.user.id}` で
     表示できます。
   - 公開したサイトの会員は、そのサイトの `/_sys/members` で、管理者パスワードを使って管理します。会員は公開で送らず、データ・書き出し・
-    バックアップにも入りません。
+    バックアップにも入りません。会員のファイルは、データのフォルダがどこにあっても配信しません。
   - 確認のメールは送らないので、メールアドレスがその人のものとは限りません。パスワードを忘れた会員には、管理者が新しいパスワードを
     決めて伝えます（[会員](docs/ja/members.md)）。
 - **HTML のチェック** (#130): Studio のプロジェクトの画面の「チェック」で、HTML の書き間違いを公開する前に見つけられます。データやパイプの

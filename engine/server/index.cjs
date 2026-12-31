@@ -21,7 +21,7 @@ const { createFlashStore } = require('./flash.cjs');
 const { createNotifier } = require('./notify.cjs');
 const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
-const { isPublicPath, pagePath, isSamePage, locate, readInclude } = require('./public-path.cjs');
+const { isPublicPath, pagePath, isSamePage, locate, isMemberFile, readInclude } = require('./public-path.cjs');
 const { secretNames, normalName } = require('./secret-names.cjs');
 const { logUrl, maskUrl, logText } = require('./log-text.cjs');
 const qs = require('qs');
@@ -364,7 +364,7 @@ class EngineServer {
     resolveInclude(includePath, folder) {
         // The list of the members is the same on the screen of Studio and on /_sys/members of a site (#112)
         if (this.manageProjects && includePath === '_parts/members.html') return this.withTexts(this.memberRoutes.part());
-        try { return this.withTexts(readInclude(this.currentProjectPath, includePath, folder, console.warn)); } catch (e) { return null; }
+        try { return this.withTexts(readInclude(this.currentProjectPath, includePath, folder, console.warn, this.sessionKeyDir())); } catch (e) { return null; }
     }
 
     setup() {
@@ -1088,7 +1088,8 @@ class EngineServer {
                 res.set('Cache-Control', 'no-store');
                 return res.redirect(302, url);
             }
-            if (!isPublicPath(loc.segments)) return next(); // the answer of a file that is not there
+            // (the answer of a file that is not there)
+            if (!isPublicPath(loc.segments) || isMemberFile(loc.file, this.sessionKeyDir())) return next();
             // Every alias of the root bracify.js (/./, //, %62..., case) is the engine, never a project file (Issue #55)
             if (loc.segments.length === 1 && loc.segments[0].toLowerCase() === 'bracify.js') return this.serveEngine(req, res, next);
             const filePath = loc.file;

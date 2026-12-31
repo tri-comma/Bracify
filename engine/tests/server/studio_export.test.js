@@ -664,3 +664,31 @@ test('#147 a pasted path in quotes is accepted', async () => {
     assert.strictEqual((await record('f13')).exportDir, path.resolve(out));
     assert.ok(fs.existsSync(path.join(out, 'index.html')));
 });
+
+test('#112 the files of the members are never exported, wherever the data folder is (build, CLI and Studio)', async () => {
+    await setup();
+    const dir = await addProject('m1');
+    write(dir, 'store/members/note.txt', 'NOTE');
+    write(dir, 'store/accounts.txt', 'TEXT');
+    write(dir, 'inc.html', '<!DOCTYPE html><html><body><div data-t-include="store/members/accounts.db"></div><i>END</i></body></html>');
+    for (const f of ['accounts.db', 'accounts.db-wal', 'accounts.db-shm', 'accounts.db-journal']) write(dir, `store/members/${f}`, 'MEMBERS-FILE');
+    const check = (out, label) => {
+        const all = fs.readdirSync(out, { recursive: true }).map(f => String(f).split(path.sep).join('/')).filter(f => fs.statSync(path.join(out, f)).isFile());
+        assert.deepStrictEqual(all.filter(f => f.startsWith('store/')).sort(), ['store/accounts.txt', 'store/members/note.txt'], label);
+        assert.match(fs.readFileSync(path.join(out, 'inc.html'), 'utf8'), /END/, label);
+        for (const f of all) assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('MEMBERS-FILE'), `${label}: ${f}`);
+    };
+    const r = await post('/_sys/studio/export?project=m1', { dir: path.join(tmpRoot, 'out-m1') });
+    assert.ok(loc(r).includes('exported='), loc(r));
+    check(path.join(tmpRoot, 'out-m1'), 'Studio');
+    const cli = spawnSync(process.execPath, [cliPath, dir, path.join(tmpRoot, 'out-m2')], { encoding: 'utf8', env: { ...process.env, BRACIFY_DATA_DIR: path.join(dir, 'store') } });
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    check(path.join(tmpRoot, 'out-m2'), 'CLI');
+    // The data folder and its folder of the members are links
+    fs.renameSync(path.join(dir, 'store/members'), path.join(dir, 'other'));
+    fs.symlinkSync(path.join(dir, 'other'), path.join(dir, 'store/members'), 'junction');
+    fs.symlinkSync(path.join(dir, 'store'), path.join(tmpRoot, 'alias'), 'junction');
+    const out = path.join(tmpRoot, 'out-m3');
+    await staticBuild.build({ inputDir: dir, outputDir: out, dataDir: path.join(tmpRoot, 'alias') });
+    assert.deepStrictEqual(fs.readdirSync(path.join(out, 'other')), ['note.txt']);
+});

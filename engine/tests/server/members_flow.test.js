@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { JSDOM } from 'jsdom';
 
 // Members over HTTP (#112, docs/ja/members.md) on a real server in production mode, with the HTML of the docs as it is.
 
@@ -385,7 +386,7 @@ test('the confirmation page: only for the member who sent it', async () => {
         b.cookies.set('__bracify_confirm', key);
         assert.match((await b.go('/check.html')).text, /ITEM/);
         save({ members: undefined });
-        assert.match((await finish()).query.error, /管理者|会員/);
+        assert.match((await finish()).query.error, /管理者/);
         save({});
         assert.strictEqual((await finish()).query.error, undefined);
         assert.strictEqual((await records('orders')).length, 1);
@@ -475,5 +476,52 @@ test('members that cannot be read: nobody is logged in, the pages stay protected
         assert.strictEqual((await b.post('/_sys/auth/account', { name: 'X' })).query.error, text);
         assert.strictEqual((await b.post('/_sys/data/reservations.json', { date: '2026-05-01' }, { from: '/index.html' })).query.error, text);
         assert.strictEqual(logs.filter(l => l.startsWith('[Members]')).length, 1);
+    });
+});
+
+test('the files of the members are never served, wherever the data folder is', async () => {
+    const FILES = ['accounts.db', 'accounts.db-wal', 'accounts.db-shm', 'accounts.db-journal'];
+    const files = { 'store/members/note.txt': 'NOTE', 'store/accounts.txt': 'TEXT', 'inc.html': page('<div data-t-include="store/members/accounts.db"></div><i>END</i>') };
+    // linked: the folder of the members is a link to another one of the project
+    for (const linked of [false, true]) {
+        let dataDir;
+        const options = { files, prepare: (dir) => {
+            dataDir = path.join(dir, 'alias');
+            fs.symlinkSync(path.join(dir, 'store'), dataDir, 'junction');
+            if (!linked) return;
+            fs.renameSync(path.join(dir, 'store/members'), path.join(dir, 'other'));
+            fs.symlinkSync(path.join(dir, 'other'), path.join(dir, 'store/members'), 'junction');
+        } };
+        await withSite(options, async ({ browser, dir, server }) => {
+            server.dataDir = dataDir;
+            const real = path.join(dir, linked ? 'other' : 'store/members');
+            for (const f of FILES) fs.writeFileSync(path.join(real, f), 'MEMBERS-FILE');
+            fs.symlinkSync(real, path.join(dir, 'link'), 'junction');
+            const b = browser(), missing = await b.go('/store/members/none.db');
+            assert.strictEqual(missing.status, 404);
+            for (const folder of ['/store/members', '/alias/members', '/link', '/store/./members', '/store//members', '/STORE/Members', ...(linked ? ['/other'] : [])]) {
+                for (const f of [...FILES, 'ACCOUNTS.DB', '%61ccounts.db']) {
+                    const r = await b.go(`${folder}/${f}`);
+                    assert.deepStrictEqual([r.status, r.text, r.headers.get('content-type')], [404, missing.text, missing.headers.get('content-type')], `${folder}/${f}`);
+                }
+            }
+            const inc = (await b.go('/inc.html')).text;
+            assert.match(inc, /END/);
+            assert.doesNotMatch(inc, /MEMBERS-FILE/);
+            assert.strictEqual((await b.go('/store/members/note.txt')).text, 'NOTE');
+            assert.strictEqual((await b.go('/store/accounts.txt')).text, 'TEXT');
+        });
+    }
+});
+
+test('the form of the own account takes no value from the URL', async () => {
+    const form = (id, action) => `<form id="${id}" method="post" action="${action}"><input name="name"></form>`;
+    const files = { 'forms.html': page(`${form('a', '/_sys/auth/account')}<input id="out" name="name" form="a">${form('c', '/_sys/data/contacts.json')}`) };
+    await withSite({ files }, async ({ browser }) => {
+        const b = browser();
+        await b.register();
+        const { document: d } = new JSDOM((await b.go('/forms.html?name=FROM-URL')).text).window;
+        assert.deepStrictEqual(['#a [name=name]', '#out', '#c [name=name]'].map(s => d.querySelector(s).value), ['', '', 'FROM-URL']);
+        assert.doesNotMatch((await b.go('/account.html?name=FROM-URL')).text, /value="FROM-URL"/);
     });
 });

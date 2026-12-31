@@ -73,3 +73,15 @@ test('the registration and the login get their own input back, and never a passw
         for (const f of ['r', 'l', 'd', 'g']) assert.deepStrictEqual(['email', 'name', 'password'].map(n => d.querySelector(`#${f} [name=${n}]`).value), f === id ? ['me@example.com', 'Me', ''] : ['', '', ''], `${entity} ${f}`);
     }
 });
+
+test('the form of the own account takes no value from the URL in the browser', async () => {
+    const form = (id, action) => `<form id="${id}" method="post" action="${action}"><input name="name"></form>`;
+    dom = new JSDOM(`<html><body>${form('a', '/_sys/auth/account')}<input id="out" name="name" form="a">${form('b', '_sys/auth/account?x=1')}${form('c', '/_sys/data/contacts.json')}</body></html>`, { url: 'http://localhost/index.html?name=FROM-URL' });
+    for (const k of GLOBALS.slice(1)) global[k] = dom.window[k];
+    global.window = dom.window;
+    dom.window.fetch = global.fetch = async () => ({ ok: false, status: 404, text: async () => '', json: async () => null });
+    delete require.cache[enginePath];
+    await require(enginePath).initializeBracify();
+    await sleep(50);
+    assert.deepStrictEqual(['#a [name=name]', '#out', '#b [name=name]', '#c [name=name]'].map(s => document.querySelector(s).value), ['', '', '', 'FROM-URL']);
+});
