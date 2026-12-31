@@ -21,7 +21,7 @@ const { createFlashStore } = require('./flash.cjs');
 const { createNotifier } = require('./notify.cjs');
 const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
-const { isPublicPath, locate, readInclude } = require('./public-path.cjs');
+const { isPublicPath, pagePath, isSamePage, locate, readInclude } = require('./public-path.cjs');
 const { secretNames, normalName } = require('./secret-names.cjs');
 const { logUrl } = require('./log-text.cjs');
 const qs = require('qs');
@@ -47,6 +47,13 @@ function localPath(value) {
     if (!/^\/(?![\/\\])/.test(value) || /[\x00-\x1f\x7f\\]/.test(value)) return null;
     return value;
 }
+
+const statOf = (file) => { try { return fs.statSync(file); } catch (e) { return null; } };
+const isFile = (file) => !!statOf(file)?.isFile();
+const isFolder = (file) => !!statOf(file)?.isDirectory();
+
+// Whether a kept URL path leads to the page now served (decoded). A malformed one leads nowhere.
+const leadsTo = (urlPath, page) => { try { return isSamePage(decodeURIComponent(urlPath), page); } catch (e) { return false; } };
 
 // Removes every error=... parameter from a path+query (a login error must never end up inside a "next" target)
 const stripError = (url) => String(url).replace(/([?&])(?:error=[^&#]*(?:&|(?=#|$)))+/g, '$1').replace(/[?&](?=#|$)/, '');
@@ -282,6 +289,17 @@ class EngineServer {
     // false when the path escapes the project, null when it does not exist.
     locateProjectFile(relPath) {
         try { return locate(this.currentProjectPath, relPath); } catch (e) { return null; }
+    }
+
+    // The URL of a folder requested without its last "/" ("/games" -> "/games/"), or null when there is no public index.html in it.
+    // Built from the names, so that it always stays on this site.
+    folderUrl(req, reqPath) {
+        const names = reqPath.split(/[\/\\]/).filter(s => s && s !== '.');
+        if (!names.length || names.includes('..')) return null;
+        const index = this.locateProjectFile(reqPath + '/index.html');
+        if (!index || !isFile(index.file) || index.segments.some(seg => seg.startsWith('_')) || !isPublicPath(index.segments)) return null;
+        const query = req.originalUrl.indexOf('?');
+        return '/' + names.map(encodeURIComponent).join('/') + '/' + (query < 0 ? '' : req.originalUrl.slice(query));
     }
 
     // Sends the client engine (the /bracify.js response). Bytes and ETag are cached by mtime.
@@ -1022,10 +1040,10 @@ class EngineServer {
         this.app.use(async (req, res, next) => {
             if (!this.currentProjectPath) return next();
 
-            // Handle root; decode the percent-encoded URL path exactly once (Issue #86), a malformed escape is a 400
+            // A folder is its index.html; decode the percent-encoded URL path exactly once (Issue #86), a malformed escape is a 400
             let reqPath;
             try {
-                reqPath = decodeURIComponent(req.path === '/' ? '/index.html' : req.path);
+                reqPath = decodeURIComponent(pagePath(req.path));
             } catch (e) {
                 return res.status(400).send('Bad Request');
             }
@@ -1037,6 +1055,13 @@ class EngineServer {
             if (loc.segments.some(seg => seg.startsWith('_'))) {
                 this.logger(`[Security] Blocked link to system resource: ${this.urlForLog(req)}`);
                 return next();
+            }
+            if (isFolder(loc.file)) {
+                const url = !req.path.endsWith('/') && (req.method === 'GET' || req.method === 'HEAD') ? this.folderUrl(req, reqPath) : null;
+                if (!url) return next();
+                // Not kept: another project may be opened on this port later
+                res.set('Cache-Control', 'no-store');
+                return res.redirect(302, url);
             }
             if (!isPublicPath(loc.segments)) return next(); // the answer of a file that is not there
             // Every alias of the root bracify.js (/./, //, %62..., case) is the engine, never a project file (Issue #55)
@@ -1068,7 +1093,7 @@ class EngineServer {
                     if (req.method === 'GET' && this.hasCookieName(req.headers.cookie, FLASH_COOKIE)) {
                         res.append('Set-Cookie', this.flashCookie(req, '', 0));
                         const entry = this.flash.take(auth.getCookie(req.headers.cookie, FLASH_COOKIE));
-                        if (entry && entry.path === req.path) flashEntry = entry;
+                        if (entry && leadsTo(entry.path, reqPath)) flashEntry = entry;
                     }
 
                     // The input waiting on a confirmation page (#121): shown on that page ({_sys.form}), and put back into the form on the
@@ -1077,8 +1102,8 @@ class EngineServer {
                     if (req.method === 'GET' && !this.manageProjects && this.hasCookieName(req.headers.cookie, CONFIRM_COOKIE)) {
                         const pending = this.confirm.get(auth.getCookie(req.headers.cookie, CONFIRM_COOKIE));
                         if (pending && !pending.done) {
-                            if (req.path === pending.confirmPath) confirmView = { entry: pending, page: 'confirm' };
-                            else if (pending.inputPath && req.path === pending.inputPath) confirmView = { entry: pending, page: 'input' };
+                            if (leadsTo(pending.confirmPath, reqPath)) confirmView = { entry: pending, page: 'confirm' };
+                            else if (pending.inputPath && leadsTo(pending.inputPath, reqPath)) confirmView = { entry: pending, page: 'input' };
                         }
                     }
 
@@ -1754,12 +1779,7 @@ class EngineServer {
         } catch (e) { /* no scan: English, field names */ }
         const ofKind = forms.filter(f => f.kind === kind);
         const pool = ofKind.length ? ofKind : forms;
-        let refPage = null;
-        const ref = this.safeRedirectTarget(req, undefined);
-        if (ref) {
-            try { refPage = decodeURIComponent(ref.split(/[?#]/)[0]); } catch (e) { refPage = ref.split(/[?#]/)[0]; }
-            if (refPage === '/') refPage = '/index.html';
-        }
+        const refPage = this.refererPage(req);
         const chosen = (refPage && pool.find(f => f.page === refPage)) || pool[0] || null;
         return {
             known: forms.length > 0,
@@ -1773,13 +1793,13 @@ class EngineServer {
         };
     }
 
-    // The page path of a same-origin Referer ('/' is /index.html), or null
+    // The page path of a same-origin Referer (that of a folder is its index.html), or null
     refererPage(req) {
         const ref = this.safeRedirectTarget(req, undefined);
         if (!ref) return null;
         let page;
         try { page = decodeURIComponent(ref.split(/[?#]/)[0]); } catch (e) { page = ref.split(/[?#]/)[0]; }
-        return page === '/' ? '/index.html' : page;
+        return pagePath(page);
     }
 
     // Where uploaded files are kept: <data folder>/uploads, else <project>/_sys/uploads (#107)
@@ -1987,7 +2007,7 @@ class EngineServer {
         try {
             const schema = await this.getWriteSchema();
             if (refPage && schema.allForms) {
-                const match = (f) => f.kind === 'POST' && f.confirmPage && f.confirmPage === refPage;
+                const match = (f) => f.kind === 'POST' && f.confirmPage && isSamePage(f.confirmPage, refPage);
                 // The forms of the requested entity first (a confirmation page may be shared), then the other entities
                 let form = ((schema.allForms.get(entity)) || []).find(match);
                 if (!form) for (const list of schema.allForms.values()) { form = list.find(match); if (form) break; }

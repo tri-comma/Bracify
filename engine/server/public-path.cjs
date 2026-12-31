@@ -19,6 +19,12 @@ function dotUnit(segments) {
 // Files for the hosting service that users put into the exported folder themselves
 const isHostingFile = (unit) => /(^|\/)\.(htaccess|nojekyll)$/.test(unit);
 
+// The page file a URL path stands for: that of a folder ("/games/") is its index.html
+const pagePath = (p) => p.endsWith('/') ? p + 'index.html' : p;
+
+// Whether a path (target) leads to the page of another one, both decoded. "/games" does to "/games/": the server redirects it.
+const isSamePage = (target, page) => [pagePath(target), pagePath(target + '/')].includes(pagePath(page));
+
 // Locates a project-relative path on disk, confined to the project both lexically and after
 // following symlinks/junctions (Issues #36, #68).
 // Returns { file, segments, root } (canonical path, its segments relative to the real project root, and that root),
@@ -65,4 +71,4 @@ function readInclude(projectDir, includePath, folder, warn) {
     return fs.readFileSync(loc.file, 'utf-8');
 }
 
-module.exports = { isPublicPath, isMockData, dotUnit, isHostingFile, isMissing, locate, readInclude };
+module.exports = { isPublicPath, isMockData, dotUnit, isHostingFile, isMissing, pagePath, isSamePage, locate, readInclude };
