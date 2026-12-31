@@ -135,7 +135,7 @@ The logout form is the same for the administrator and members.
 ```
 
 - The page is shown only to someone logged in as a member or the administrator. Anyone else goes to `/login.html?next=<the page>`, and comes back after logging in.
-- Where to write it and the details are as for administrator-only pages ([protecting pages](./auth.md#protecting-pages-meta-namebracify-access)). When there are two `<meta>` (in a layout and the page, or in a part chosen by data), the stronger one (`admin`) applies. The same goes for values listed in one, such as `content="user, admin"`.
+- Where to write it and the details are as for administrator-only pages ([protecting pages](./auth.md)). When there are two `<meta>` (in a layout and the page, or in a part chosen by data), the stronger one (`admin`) applies. The same goes for values listed in one, such as `content="user, admin"`.
 - A member who opens an administrator-only page goes to the login page too.
 - With "Member registration" at "Off" the page stays protected, and only the administrator can see it.
 - Do not put it in `register.html`, or in [`404.html` and `500.html`](./project-structure.md#error-pages-404html-and-500html). In a layout it applies to every page that uses the layout (only the `login.html` at the top of the project is never protected).
