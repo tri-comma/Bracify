@@ -153,7 +153,7 @@ Opening the "Publish" screen runs the same check. If there are errors, it shows 
 | Level | What it finds | How to fix it |
 |---|---|---|
 | Error | The name in `data-t-list`, `data-t-scope` or `{name.field}` differs from the name of the loaded data (such as `{artcle.title}`) | Use the name written in `data-t-source`. To show `{ }` as text, write `\{` |
-| Warning | The page does not load data with the name in `{name.field}` or `data-t-if` (and no name is similar) | Load the data with `data-t-source`, or fix the name |
+| Warning | The page does not load data with the name in `{name.field}` or `data-t-if` (and no name is similar). A name inside a `data-t-if` of a part is a warning even if another name is similar | Load the data with `data-t-source`, or fix the name |
 | Warning | A field name is in neither the saved data nor a form (such as `{article.titel}`) | Use the name of the field in the data |
 | Error / Warning | Data is used before its `data-t-source` (an error for a list, a warning otherwise) | Write `data-t-source` before the place that uses it |
 | Error | The `href` of `data-t-source` does not have the right form (such as `../_sys/data/...`) | Write `_sys/data/<entity>.json`, also on a page in a folder |
@@ -164,7 +164,7 @@ Opening the "Publish" screen runs the same check. If there are errors, it shows 
 | Error | A wrong pipe name (such as `{article.title \| upper}`) | Use the names in [Pipes](./pipes.md) |
 | Error | A form is sent to a wrong place (`_sys/data/...` on a page in a folder, or a name with characters that cannot be used) | Write `/_sys/data/<entity>.json`, starting with `/` |
 | Error / Warning | A form that saves data has no `method="POST"` (a warning on a page with JavaScript of your own) | Write `method="POST"` |
-| Error | An update form (`_method=PUT`) has no `id` | Add `<input type="hidden" name="id">` (not needed for [data with one record](./data-api.md#one-record-data-site-settings-and-the-like)) |
+| Error / Warning | An update form (`_method=PUT`) has no `id` (a warning on a page with JavaScript of your own) | Add `<input type="hidden" name="id">` (not needed for [data with one record](./data-api.md#one-record-data-site-settings-and-the-like)) |
 | Error | The path of `bracify.js` is wrong (`src="bracify.js"` on a page in a folder) | Write `../bracify.js` or `/bracify.js` |
 | Warning | `bracify.js` is not loaded | Write `<script src="bracify.js"></script>` in `<head>` |
 | Warning | The URL decides the part, as in `data-t-include="{?p}"` | Choose the part with `data-t-if` ([Dynamic includes](./attributes.md#dynamic-include-path-via-placeholder)) |
