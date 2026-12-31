@@ -30,7 +30,7 @@
 - メール通知と Webhook は、そのエンティティへの作成が保存できたときにだけ送ります。入力エラーやスパム対策で拒否された送信、更新（`PUT`）、削除では送りません。[確認画面](./data-api.md#確認画面)のあるフォームでは、確認ページで保存したときに 1 回だけ送ります。
 - 通知は保存の後に送ります。通知に失敗しても保存は成功のままで、失敗はサーバーのログに残します（`[Notify]`）。
 - `data-t-notify` はエンティティ単位です。同じエンティティに書き込むフォームのどれか 1 つに付いていれば、そのエンティティへの作成はすべて通知します。
-- `data-t-notify` のエンティティでは、`type="password"` の項目の値を、管理者だけが見られるページにも、ページのデータとして渡しません（受信一覧にも表示しません。[パスワードの項目](./data-api.md#パスワードの項目)）。`type="file"` の項目（[ファイルのアップロード](./files.md)）は、管理者としてログインしているとき（開発モードでは常に）だけページのデータとして渡し、条件や並び替えにも使えます。受信一覧にはファイル名のリンクを表示します。
+- `data-t-notify` のエンティティでは、`type="password"` の項目の値を、管理者だけが見られるページにも、ページのデータとして渡しません（受信一覧にも表示しません。[パスワードの項目](./data-api.md#パスワードの項目)）。`type="file"` の項目（[ファイルのアップロード](./files.md)）は、管理者としてログインしているとき（開発モードでは常に）だけページのデータとして渡し、条件や並び替えにも使えます（[`data-t-read="owner"`](./members.md#見える範囲の決まりdata-t-read) のデータでは、登録した会員にも、自分のレコードの分を渡します。条件と並び替えには使えません）。受信一覧にはファイル名のリンクを表示します。
 
 ## 受信一覧
 
@@ -98,5 +98,5 @@ Studio のプレビューでも、フォームを送ると本当にメール（�
 [コンセプト](./concept.md) の「エンジニア向け機能の扱い」に当たる機能です。Studio の画面はありません。
 
 - `_sys/settings.json` の `webhookUrl`、または環境変数 `BRACIFY_WEBHOOK_URL`（こちらが優先）に `http://` か `https://` の URL を書くと、`data-t-notify` のエンティティへの作成のたびに、その URL へ `POST` します。
-- 本文は JSON の `{ "text": "<通知メールの件名と同じ文>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` です（`Content-Type: application/json`）。`text` があるので Slack の Incoming Webhook にそのまま使え、Zapier などの受け口では `record` を使えます。`record` には、`_created_at`・`_updated_at` も入ります。
+- 本文は JSON の `{ "text": "<通知メールの件名と同じ文>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` です（`Content-Type: application/json`）。`text` があるので Slack の Incoming Webhook にそのまま使え、Zapier などの受け口では `record` を使えます。`record` には、`_created_at`・`_updated_at` も入ります。[作成者](./data-api.md#作成者_created_byと-_mine)は入りません。
 - 5 秒で応答が無いときや、2xx 以外の応答は失敗としてログに残します。再送はしません。

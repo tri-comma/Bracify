@@ -87,6 +87,7 @@ In `Bracify`, you can get this special information by adding a name starting wit
 | :--- | :--- | :--- |
 | `_length` | Displays the number of items in a list (array) or the length of a string. | `{articles._length} articles` |
 | `_total` | The number of all records matching the filters, before `_limit` / `_offset` are applied. Use it for the total count and the "Next" check in pagination (equal to `_length` when there is no `_limit`). It is a meta property like `_length`, not a record field, and it is also available on the single object that a `_limit=1` source expands to. | `{articles._length} / {articles._total}` |
+| `_mine` | Whether the member logged in created the record (`true` or `false`). Only for [data that records its creators](./members.md#change-delete-and-see-only-your-own-records). | `<a data-t-if="posts._mine" href="/post-edit.html?id={posts.id}">Edit</a>` |
 
 `_created_at` and `_updated_at` also start with `_`, but they are fields saved with each record ([created and updated times](./data-api.md#created-and-updated-times)).
 
@@ -103,6 +104,7 @@ To control the number of data items fetched and their order, use reserved parame
 | `_q` | Words to search for. Only the records that contain them are returned ([keyword search](./data-api.md#keyword-search-_q-_q_in)) | `?_q={?q}` |
 | `_q_in` | Fields that `_q` looks in (comma-separated) | `?_q={?q}&_q_in=title,body` |
 | `_fields` | Comma-separated list of the fields to return. `id` is always kept and unknown names are ignored. The list is applied literally, so a key used by a relation (such as `author_id` for `{book.author.name}` and `{author.books._length}`) must be listed too. The embedded page data (`window.__BRACIFY_DATA__`) is projected as well, so fields you do not show stay out of the response. | `?_fields=id,title,price` |
+| `_mine` | `true` keeps only what the member logged in created (only for [data that records its creators](./members.md#change-delete-and-see-only-your-own-records); other values match nothing) | `?_mine=true` |
 
 The upper bound of `_limit` can be changed with "Max `_limit`" on the project's [settings screen](./settings.md) in Studio (an SSR-only setting). The environment variable `BRACIFY_MAX_LIMIT` takes precedence when it is set. The cap is on by default and is 1000. A larger `_limit` (for example one passed from user input with `?_limit={?_limit}`) is clamped to that value. With a cap of 1, a larger `_limit` becomes 1 and the source expands to a single object. A non-numeric or negative `_limit` (`-1`, `abc`) is clamped to the cap as well. A positive integer changes the cap, and `0` disables it (only whole numbers of 0 or more are accepted; an invalid environment variable value is not used, and the server logs a warning). It does not apply to a source that has no `_limit`.
 

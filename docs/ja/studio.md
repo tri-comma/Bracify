@@ -94,7 +94,7 @@ Studio の画面は、日本語と英語で表示できます。はじめは PC 
     - 取り込みと復元の実行は、確認の画面が示した内容の印（`expect`）と今のデータが合わなければ、何も変えません。
     - SSR 用データソース: `_sys/studio/browse.json?project=<id>&entity=<name>`（条件は `q`・`sort`・`order`・`page`）、`_sys/studio/import.json?project=<id>&entity=<name>&import=<印>`、`_sys/studio/backups.json?project=<id>`、`_sys/studio/restore.json?project=<id>&backup=<名前>`、`_sys/studio/datafile.json?project=<id>`（`data.db` を開けないとき `{datafile.cannotOpen}`、壊れているとき `{datafile.isDamaged}`、壊れていて使えるバックアップがあるとき `{datafile.hasBackup}`）。
   - **一覧・編集ページの雛形（開発時のみ）**: `POST /_sys/studio/scaffold?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/index.html`（一覧・削除フォーム）と `<entity>/edit.html`（登録/編集フォーム。スキーマに応じた `type` / `required` / `maxlength` / `pattern` 付きで、`<label>` と、まとめのエラー `{_sys.query.error}`・項目ごとのエラー `{_sys.errors.項目名}` の表示を含みます）を生成します。パスワードの項目は一覧に出しません（[パスワードの項目](./data-api.md#パスワードの項目)）。スキーマにファイルの欄があれば、編集ページのフォームに `enctype="multipart/form-data"` と `accept` 付きの `<input type="file">` を入れ、一覧ページにファイルへのリンク（画像の欄は `<img>`）を出します（[ファイルのアップロード](./files.md)）。生成物は文書化された Bracify 属性のみで構成され、生成されるフォームはルート絶対の `/_sys/data/<entity>.json` へ送信します。既存ファイルは上書きせずエラーになります。
-    - **管理者だけのページにする場合**: だれでも送れるフォーム（`data-t-access="public"`）と会員だけのフォーム（`data-t-access="user"`）のうち、メールアドレスの欄か `data-t-notify` のあるものが 1 つでも、そのエンティティへ登録するなら、2 つのページに最初から `<meta name="bracify-access" content="admin">` を付けます。フォームを読み取れないページがあって確かめられないときも付けます。コメント欄のように、メールアドレスの欄も `data-t-notify` も無いフォームだけなら付けません。外し方と見え方は、[ページの保護](./auth.md#studio-が作る一覧編集ページ)を参照してください。
+    - **管理者だけのページにする場合**: だれでも送れるフォーム（`data-t-access="public"`）と会員だけのフォーム（`data-t-access="user"`）のうち、メールアドレスの欄か `data-t-notify` のあるものが 1 つでも、そのエンティティへ登録するなら、2 つのページに最初から `<meta name="bracify-access" content="admin">` を付けます。フォームを読み取れないページがあって確かめられないときも付けます。コメント欄のように、メールアドレスの欄も `data-t-notify` も無いフォームだけなら付けません。[`data-t-read`](./members.md#見える範囲の決まりdata-t-read) を書いたデータでは、いつも付けます。外し方と見え方は、[ページの保護](./auth.md#studio-が作る一覧編集ページ)を参照してください。
   - **受信一覧の雛形（開発時のみ）**: `POST /_sys/studio/scaffold/inbox?project=<id>&entity=<name>` で、対象プロジェクトに `<entity>/inbox.html`（[受信一覧](./notify.md#受信一覧)）を生成します。`<meta name="bracify-access" content="admin">` 付きで、`received_at` の新しい順に 50 件ずつ、すべての項目と受け付けた時刻、前後のページへのリンク、削除のフォームを表示します。エンティティの画面の「受信一覧のページを作る」から使います。既存ファイルは上書きせずエラーになります。
   - これらの機能は `/_sys/server/*` と同様に、システムサーバー（Studio）でのみ有効で（それ以外では 404）、`Origin` が `Host` と異なる POST は 403 で拒否されます。`entity` は英数字・`_`・`-` のみ（先頭 `_` 不可）です。
 - **設定**:
@@ -176,8 +176,12 @@ HTML の書き間違いを、公開する前に見つける画面です。プロ
 | 注意 | `data-t-include="{?p}"` のように、URL で部品を決めている | `data-t-if` で、出す部品を選びます（[動的なインクルード](./attributes.md#動的なインクルードプレースホルダーによるパス指定)） |
 | 注意 | 検索の欄に入れた言葉を、そのまま条件にしている（`?title={?q}`） | `_q={?q}&_q_in=title` と書きます（[キーワード検索](./data-api.md#キーワード検索_q_q_in)） |
 | 注意 | だれでも更新・削除できるフォームがある（`data-t-access="public"`） | 管理者だけが使うなら、`data-t-access` を消します |
-| 注意 | `data-t-access`・`bracify-access` に使えない値がある、または更新・削除のフォームに `data-t-access="user"` がある | `data-t-access` は `public` か `user`（`user` は登録だけ）、`bracify-access` は `admin` か `user` と書きます |
-| 注意 | だれでも送れるフォームか会員だけのフォームで届いた内容（メールアドレスの欄か `data-t-notify` のあるもの）を、管理者だけのページではないページで読み込んでいる | ページを管理者だけに見せます（[管理者ログイン](./auth.md)の「ページの保護」） |
+| 注意 | `data-t-access`・`bracify-access` に使えない値がある、またはフォームの種類に合わない（更新・削除の `data-t-access="user"`、登録の `data-t-access="owner"`） | `data-t-access` は、登録では `public` か `user`、更新・削除では `owner` か `public`、`bracify-access` は `admin` か `user` と書きます |
+| 注意 | `data-t-read` の値が `owner`・`admin` ではない、同じデータに違う値がある、またはデータを指さない場所に書いてある | そのデータのフォームか `<link data-t-source>` に、`owner` か `admin` の一方だけを書きます（[見える範囲の決まり](./members.md#見える範囲の決まりdata-t-read)） |
+| 注意 | 権限で読めないフォルダがあり、`data-t-read` の見つからないデータを管理者だけに渡している | フォルダを読めるようにします（[見える範囲の決まり](./members.md#見える範囲の決まりdata-t-read)） |
+| 注意 | `owner` か `data-t-read` を書いたデータに、`data-t-access="public"` の更新・削除のフォームがある（開きません） | 本人だけに開くなら `owner` に直し、管理者だけなら `data-t-access` を消します |
+| 注意 | `data-t-access` の `user`・`owner` か `data-t-read="owner"` を使っているのに、「会員」の「会員の受け付け」が「使わない」 | 「会員」の画面で、受け付け方を選びます |
+| 注意 | だれでも送れるフォームか会員だけのフォームで届いた内容（メールアドレスの欄か `data-t-notify` のあるもの）を、管理者だけのページではないページで読み込んでいる（`data-t-read` を書いたデータは除く） | ページを管理者だけに見せます（[管理者ログイン](./auth.md)の「ページの保護」） |
 
 - **調べるファイル**: プロジェクトの中の `*.html` です。`node_modules`・`_sys` のフォルダ、「.」で始まる名前、別の場所を指すリンク（シンボリックリンク）は調べません。どのページも読み込んでいない部品と、`<template>` の中も調べません。
 - **調べる上限**: HTML のファイルは 1000 個まで、1 つのファイルは 1 MB まで、時間は 15 秒までです。画面に並べるのは 200 件までです。調べられなかったファイルやページがあるときは、画面に「すべては調べられませんでした」と理由を表示します。そのときは、共通の部品の中の `data-t-list` などの名前は、確かめられないので出しません。

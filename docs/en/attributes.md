@@ -485,6 +485,26 @@ Specifies the transition destination URL after a process (such as form submissio
 - **Operation**: After the server completes the process, it redirects with a 302 status to the specified path. If not specified, it reloads the current page. It is not used when a send is refused (an input error and so on): the visitor goes back to the page the form was sent from (it is used only when there is no `Referer`). On a form with `data-t-confirm`, it is used after the confirmation page saves.
 - **Destination rules**: Relative paths are resolved against the page containing the form. Only same-origin destinations are allowed; anything else falls back to the form page, or `/`.
 
+### `data-t-access`
+
+Decides who, besides the administrator, may send the form in production mode. Without it, only the administrator can.
+
+- **Target Tag**: a `form` whose destination is `/_sys/data/<entity>.json`.
+- **Values**:
+
+| Value | Who can send | Forms it works on |
+|---|---|---|
+| `public` | Anyone ([forms anyone can send](./auth.md#forms-anyone-can-send-data-t-accesspublic)) | Create, update, delete |
+| `user` | Members ([member-only forms](./members.md#member-only-forms)) | Create |
+| `owner` | The member who created the record ([change, delete and see only your own records](./members.md#change-delete-and-see-only-your-own-records)) | Update, delete |
+
+### `data-t-read`
+
+Limits who can see the data to `owner` (members see only the records they created) or `admin` (the administrator only). Without it, everyone who can see a page that loads the data sees it.
+
+- **Target Tag**: a `form` whose destination is `/_sys/data/<entity>.json` (`GET` too), or a `<link data-t-source>` (written in any one of them, it applies to all of the data).
+- **Operation**: values other than `owner` and `admin` are treated as `admin` ([rules for what can be seen](./members.md#rules-for-what-can-be-seen-data-t-read)).
+
 ### `data-t-confirm`
 
 Shows a confirmation page before saving ([confirmation page](./data-api.md#confirmation-page)).
@@ -530,5 +550,5 @@ You can create and update data using standard `<form>` tags. Bracify works with 
 - **Data Binding (Initial values)**: By specifying `data-t-scope` on the `<form>` tag, you can set existing data as default values for input fields.
 - **Input Items**: The `name` attribute of `<input>` and `<textarea>` becomes the data item name (property).
 - **Server-side validation**: the constraints written in the form (`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / `type="email"` / `type="date"` / `select` and `radio` options) are also enforced on the server (see "[Server-side validation](data-api.md#server-side-validation)" under the [form handler](data-api.md#data-saving-processing-form-handler)). On failure nothing is saved and the user is sent back to the page the form was sent from with `?error=message`, with the input kept; show the messages with `{_sys.query.error}` (all of them) and `{_sys.errors.<field>}` (per field) ([showing input errors](data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)).
-- **Who can write (production mode)**: in production mode, writes are refused unless you are logged in as the administrator. Add `data-t-access="public"` to forms that anyone may send, such as a contact form (`<form method="POST" action="/_sys/data/contacts.json" data-t-access="public">`; see [Admin login and write protection](auth.md#forms-anyone-can-send-data-t-accesspublic)). Add `data-t-access="user"` to forms that only members may send ([member-only forms](members.md#member-only-forms)).
+- **Who can write (production mode)**: in production mode, writes are refused unless you are logged in as the administrator. Add `data-t-access="public"` to forms that anyone may send, such as a contact form (`<form method="POST" action="/_sys/data/contacts.json" data-t-access="public">`; see [Admin login and write protection](auth.md#forms-anyone-can-send-data-t-accesspublic)). Add `data-t-access="user"` to forms that only members may send ([member-only forms](members.md#member-only-forms)). Add `data-t-access="owner"` to forms with which members edit and delete only their own records ([`data-t-access`](#data-t-access)).
 - **Server mode only**: Data is saved only on the server (SSR). Local Development Mode (`file://`) has no write mechanism, so `POST` / `PUT` / `DELETE` forms are not saved (support is under consideration in [#56](https://github.com/tri-comma/Bracify/issues/56)).

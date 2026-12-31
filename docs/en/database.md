@@ -59,6 +59,8 @@ The connection destination is automatically selected based on the entity name ac
 
 Every saved record gets the created and updated times (`_created_at` and `_updated_at`; [created and updated times](./data-api.md#created-and-updated-times)). When you connect a database that has a column per field, the table needs these two columns. The values are text in the form `2026-12-11T00:30:00.000Z`.
 
+Data where people [change, delete and see only their own records](./members.md#change-delete-and-see-only-your-own-records) also gets the creator ([`_created_by`](./data-api.md#the-creator-_created_by-and-_mine)). A database that cannot filter by the creator hands nothing to anyone but the administrator and refuses their writes, and the reason is logged on the server.
+
 ### Keyword search
 
 The [keyword search](./data-api.md#keyword-search-_q-_q_in) (`_q`) works with data in SQLite. For data in a database that does not support it, a source with `_q` gives no result and the reason is written to the server log (the condition is never ignored to return all records).
