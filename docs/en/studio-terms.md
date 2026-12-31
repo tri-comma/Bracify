@@ -18,6 +18,7 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Schema | 項目の決まり | The types and rules of the fields, read from the forms |
 | Template | テンプレート | A sample site that a new project starts from |
 | Scaffold | 一覧・編集ページの雛形 | Pages that list and edit the data, made as a starting point |
+| Member | 会員 | A person who registers and logs in to the site ([members](./members.md)). The person who makes and manages the site is the "administrator" |
 | Inbox | 受信一覧 | The page where the administrator sees what forms received |
 | Feed | フィード | News from another site (RSS / Atom) |
 | Data file | データのファイル | `_sys/data/*.json`, not the data itself (`_sys/data.db`) |
@@ -106,6 +107,7 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Change folder | フォルダを変更 |
 | Data | データ |
 | Settings | 設定 |
+| Members | 会員 |
 | Check | チェック |
 | Publish | 公開 |
 | Export static site | 静的サイトとして書き出す |
@@ -226,6 +228,29 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Auto-reply subject | 自動返信の件名 |
 | Auto-reply text | 自動返信の本文 |
 | Send a test mail | テストのメールを送る |
+
+### Members
+
+| English | Japanese |
+|---|---|
+| Member registration | 会員の受け付け |
+| Off | 使わない |
+| Only people the administrator adds | 管理者が追加した人だけ |
+| Anyone can register | だれでも登録できる |
+| Members on this computer (for the preview) | 手元の会員（プレビュー用） |
+| Add a member | 会員を追加 |
+| Name | 名前 |
+| Email address | メールアドレス |
+| First password | はじめのパスワード |
+| Registered | 登録日時 |
+| Active / Stopped | 使用中 / 停止中 |
+| Stop / Allow again | 停止 / 停止をやめる |
+| Reset the password | パスワードの再設定 |
+| New password | 新しいパスワード |
+| Delete... | 削除... |
+| Delete this member | この会員を削除 |
+
+`/_sys/members` of the published site uses the same words, except for "Member registration".
 
 ### Check
 

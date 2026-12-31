@@ -1792,9 +1792,12 @@ const factory = function () {
     // Controls the flash was applied to: a later pass must not overwrite what the visitor typed since
     const flashApplied = new WeakSet();
 
-    // The kind ('POST' | 'PUT' | null) and entity of a form that writes to the Data API
+    // The kind ('POST' | 'PUT' | null) and entity of a form that writes to the Data API. The registration and the login of the members
+    // (#112) are 'auth/register' and 'auth/login', which no entity can be named.
     function dataFormTarget(form) {
         const action = String(form.getAttribute('action') || '');
+        const member = action.match(/(?:^|\/)_sys\/(auth\/(?:register|login))(?:[?#]|$)/);
+        if (member) return String(form.getAttribute('method') || '').toLowerCase() === 'post' ? { entity: member[1], kind: 'POST' } : null;
         const m = action.match(/_sys\/data\/([A-Za-z0-9_-]+)\.json(?:\?([^#]*))?(?:#.*)?$/);
         if (!m) return null;
         const override = ((m[2] || '').match(/(?:^|&)_method=([A-Za-z]+)(?:&|$)/) || [])[1];
@@ -1806,13 +1809,20 @@ const factory = function () {
         return null;
     }
 
+    // The form a control belongs to, or null
+    function formOf(el) {
+        const form = el.closest ? el.closest('form') : null;
+        const owner = el.getAttribute('form');
+        return (owner && el.ownerDocument && el.ownerDocument.getElementById(owner)) || form;
+    }
+
+    const isAccountForm = (form) => !!form && /(?:^|\/)_sys\/auth\/account\/?(?:[?#]|$)/i.test(String(form.getAttribute('action') || '').trim());
+
     // The flash values that apply to this control, or null
     function flashValuesFor(el, data) {
         const flash = data && data._sys && data._sys.__flash;
         if (!flash || typeof flash !== 'object' || !flash.values || typeof flash.values !== 'object') return null;
-        let form = el.closest ? el.closest('form') : null;
-        const owner = el.getAttribute('form');
-        if (owner && el.ownerDocument) form = el.ownerDocument.getElementById(owner) || form;
+        const form = formOf(el);
         if (!form) return null;
         const target = dataFormTarget(form);
         return target && target.entity === flash.entity && target.kind === flash.kind ? flash.values : null;
@@ -2020,8 +2030,8 @@ const factory = function () {
         // data-t-bound: set by the CLI build via the markBound option on controls bound from data; like SSR output, they skip the query fallback.
         const builtBound = el.hasAttribute('data-t-bound');
         // A password never comes from the URL: a link could set it unnoticed. notFromUrl (SSR): the same for the password fields
-        // of the form's entity whatever the type of the control is.
-        const notFromUrl = () => isPasswordInput(el) || !!(config && config.notFromUrl && config.notFromUrl(el, name));
+        // of the form's entity whatever the type of the control is. The form of the member's own account (#112) takes nothing from it.
+        const notFromUrl = () => isPasswordInput(el) || isAccountForm(formOf(el)) || !!(config && config.notFromUrl && config.notFromUrl(el, name));
         if (val === undefined && !flashed && !hydratingSsr && !builtBound && data._sys && data._sys.query) {
             if (Object.prototype.hasOwnProperty.call(data._sys.query, name) && !notFromUrl()) { val = data._sys.query[name]; fromQuery = true; }
             if (engine && engine.logger) engine.logger(`[Engine] Query Fallback: name="${name}"`);
@@ -2926,6 +2936,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             // The confirmation page's input (#121) is server-only too: it belongs to the page the server just rendered
             if (fresh.form) window._sys.form = fresh.form; else delete window._sys.form;
             if (fresh.formLabel) window._sys.formLabel = fresh.formLabel; else delete window._sys.formLabel;
+            // Who is logged in too (#112)
+            if (fresh.user) window._sys.user = fresh.user; else delete window._sys.user;
             // The time too (#122): without a server value, ensureSysTime works it out again
             for (const k of TIME_KEYS) { if (fresh[k]) window._sys[k] = fresh[k]; else delete window._sys[k]; }
             deviceTime = false;
@@ -3180,6 +3192,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                     if (path) BracifyLib.navigate(path.split('?')[0] + query); else window.location.assign(action + query);
                 });
             }
+        });
+
+        // A page of a logged-in visitor that the browser kept as it was (Back): asked for again, the login may have ended (#112)
+        window.addEventListener('pageshow', (e) => {
+            if (e.persisted && window._sys && window._sys.user && window._sys.user.role) location.reload();
         });
 
         // --- History Support ---

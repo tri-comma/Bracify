@@ -86,7 +86,7 @@ Bracify decides the type from the start of the file's content.
 Files are served at their `url` (`/_sys/files/<ID>`).
 
 - **Files saved by the administrator** (product images and the like): anyone can see them.
-- **Files a visitor sent through a form anyone can send (`data-t-access="public"`)** (application documents and the like): only the logged-in administrator can see them; everyone else gets 404. This keeps visitors' personal documents from becoming public.
+- **Files sent through a form anyone can send (`data-t-access="public"`) or a member-only form (`data-t-access="user"`)** (application documents and the like): only the logged-in administrator can see them; everyone else, including the sender and members, gets 404. This keeps visitors' personal documents from becoming public.
 - In development mode (the Studio preview) they can be seen without logging in, as with [write protection](./auth.md#default-behaviour) (a warning is logged).
 
 For safety, files are served like this:

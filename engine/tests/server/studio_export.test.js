@@ -342,6 +342,24 @@ const addDynamicAdmin = (root) => {
     write(root, '_sys/data/cfg.json', JSON.stringify([{ id: 'x', part: '_parts/secret.html' }]));
 };
 
+test('#112 build(): pages for members are not written, and their data is not in the output', async () => {
+    const root = makeProject(mkTmp('bracify-exmem-')), user = '<meta name="bracify-access" content="user">';
+    const write = (name, html) => fs.writeFileSync(path.join(root, name), html);
+    write('member.html', `<html><head>${user}</head><body>MEMBER-SECRET</body></html>`);
+    write('list.html', '<html><head><meta name="bracify-access" content="user, admin"></head><body>MEMBER-SECRET</body></html>');
+    write('login.html', `<html><head>${user}</head><body>LOGIN [{_sys.user.role}{_sys.user.name}]</body></html>`);
+    write('_member.html', user);
+    fs.writeFileSync(path.join(root, '_sys/data/kinds.json'), JSON.stringify([{ id: '1', part: '_member.html' }]));
+    write('dyn-member.html', '<html><head><link data-t-source="kinds" href="_sys/data/kinds.json"></head><body><div data-t-list="kinds"><div data-t-include="{kinds.part}"></div></div>MEMBER-SECRET</body></html>');
+    const out = mkTmp('bracify-exmem-out-'), lines = [];
+    const result = await staticBuild.build({ inputDir: root, outputDir: out, warn: (l) => lines.push(l) });
+    for (const name of ['member.html', 'list.html', 'dyn-member.html']) assert.ok(result.skipped.includes(name) && !fs.existsSync(path.join(out, name)), name);
+    assert.deepStrictEqual(result.skippedRendered, ['dyn-member.html']);
+    assert.match(fs.readFileSync(path.join(out, 'login.html'), 'utf8'), /LOGIN \[\]/);
+    assert.ok(lines.includes('Skipped (only members and the administrator can see it): member.html'));
+    assert.ok(lines.includes('Skipped (only the administrator can see it): list.html'));
+});
+
 test('#147 build(): a page that is admin-only through a dynamic include is skipped after the data is applied', async () => {
     const root = makeProject(mkTmp('bracify-exdyn-'));
     addDynamicAdmin(root);
@@ -418,7 +436,7 @@ test('#147 the Studio export reports a page that is admin-only through a dynamic
     assert.strictEqual(r.status, 303);
     const u = new URL(loc(r), 'http://x');
     assert.strictEqual(u.searchParams.get('exported'), '5');
-    assert.match(u.searchParams.get('error'), /Only the administrator can see these pages.*dyn\.html/);
+    assert.match(u.searchParams.get('error'), /Only the administrator or members can see these pages.*dyn\.html/);
     assert.ok(!fs.existsSync(path.join(out, 'dyn.html')));
 });
 
@@ -645,4 +663,32 @@ test('#147 a pasted path in quotes is accepted', async () => {
     }
     assert.strictEqual((await record('f13')).exportDir, path.resolve(out));
     assert.ok(fs.existsSync(path.join(out, 'index.html')));
+});
+
+test('#112 the files of the members are never exported, wherever the data folder is (build, CLI and Studio)', async () => {
+    await setup();
+    const dir = await addProject('m1');
+    write(dir, 'store/members/note.txt', 'NOTE');
+    write(dir, 'store/accounts.txt', 'TEXT');
+    write(dir, 'inc.html', '<!DOCTYPE html><html><body><div data-t-include="store/members/accounts.db"></div><i>END</i></body></html>');
+    for (const f of ['accounts.db', 'accounts.db-wal', 'accounts.db-shm', 'accounts.db-journal']) write(dir, `store/members/${f}`, 'MEMBERS-FILE');
+    const check = (out, label) => {
+        const all = fs.readdirSync(out, { recursive: true }).map(f => String(f).split(path.sep).join('/')).filter(f => fs.statSync(path.join(out, f)).isFile());
+        assert.deepStrictEqual(all.filter(f => f.startsWith('store/')).sort(), ['store/accounts.txt', 'store/members/note.txt'], label);
+        assert.match(fs.readFileSync(path.join(out, 'inc.html'), 'utf8'), /END/, label);
+        for (const f of all) assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('MEMBERS-FILE'), `${label}: ${f}`);
+    };
+    const r = await post('/_sys/studio/export?project=m1', { dir: path.join(tmpRoot, 'out-m1') });
+    assert.ok(loc(r).includes('exported='), loc(r));
+    check(path.join(tmpRoot, 'out-m1'), 'Studio');
+    const cli = spawnSync(process.execPath, [cliPath, dir, path.join(tmpRoot, 'out-m2')], { encoding: 'utf8', env: { ...process.env, BRACIFY_DATA_DIR: path.join(dir, 'store') } });
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    check(path.join(tmpRoot, 'out-m2'), 'CLI');
+    // The data folder and its folder of the members are links
+    fs.renameSync(path.join(dir, 'store/members'), path.join(dir, 'other'));
+    fs.symlinkSync(path.join(dir, 'other'), path.join(dir, 'store/members'), 'junction');
+    fs.symlinkSync(path.join(dir, 'store'), path.join(tmpRoot, 'alias'), 'junction');
+    const out = path.join(tmpRoot, 'out-m3');
+    await staticBuild.build({ inputDir: dir, outputDir: out, dataDir: path.join(tmpRoot, 'alias') });
+    assert.deepStrictEqual(fs.readdirSync(path.join(out, 'other')), ['note.txt']);
 });

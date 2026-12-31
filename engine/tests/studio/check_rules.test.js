@@ -224,6 +224,27 @@ test('an update form without an id is right for data with one record in data.db'
 
 const CONTACT = { 'contact.html': page('<form method="post" data-t-access="public" action="/_sys/data/contacts.json"><input name="name"><input type="email" name="mail"></form>', { head: '' }) };
 const INBOX = '<link data-t-source="contacts" href="_sys/data/contacts.json">';
+const MEMBER_FORM = { 'contact.html': '<form method="POST" action="_sys/data/contacts.json" data-t-access="user"><input type="email" name="mail"></form>' };
+const access = (content) => ({ head: `<meta name="bracify-access" content="${content}">` });
+finds('who may open and send (#112)', [
+    ['W access-value index.html:3', 'x', access('members')],
+    ['W access-value index.html:3', 'x', access('')],
+    ['W access-value index.html:5', '<form method="POST" action="_sys/data/artcles.json" data-t-access="member"><input name="v"></form>'],
+    ['W access-value index.html:5', '<form method="POST" action="_sys/data/artcles.json" data-t-access="public user"><input name="v"></form>'],
+    ['W access-value index.html:5', '<form method="POST" action="_sys/data/artcles.json?_method=PUT" data-t-access="user"><input type="hidden" name="id"><input name="v"></form>'],
+    ['W access-value index.html:5', '<form method="POST" action="_sys/data/artcles.json?_method=DELETE" data-t-access="user"><input type="hidden" name="id"></form>']
+]);
+passes('who may open and send (#112)', [
+    ...['admin', 'User', 'user, admin', '{level}'].map(v => ['x', access(v)]),
+    ...['public', ' User '].map(v => [`<form method="POST" action="_sys/data/artcles.json" data-t-access="${v}"><input name="v"></form>`]),
+    ['<p data-t-if="_sys.user.role=user">{_sys.user.name} {_sys.user.id} {_sys.user.email}</p>'],
+    ...require('../helpers/members.cjs').docsHtml().filter(h => !h.includes('...')).map(h => (h.includes('<head>') ? ['x', { head: h.replace(/<\/?head>/g, '') }] : [h.replace('/_sys/data/reservations.json', '_sys/data/artcles.json').replace(/(action|href|data-t-redirect)="\/(?!_sys)[^"]*"/g, '$1="/"')]))
+]);
+finds('what members sent, on a page that is not for the administrator only', [
+    ['W private-list index.html:3', 'x', { head: INBOX }, MEMBER_FORM],
+    ['W private-list index.html:4', 'x', { head: `<meta name="bracify-access" content="user">\n${INBOX}` }, MEMBER_FORM]
+]);
+passes('what members sent, for the administrator', [['x', { head: `<meta name="bracify-access" content="user, admin">\n${INBOX}` }, MEMBER_FORM]]);
 finds('what visitors sent', [['W private-list index.html:3', 'x', { head: INBOX }, CONTACT]]);
 passes('what visitors sent', [
     ['x', { head: `<meta content="Admin" name="BRACIFY-ACCESS">${INBOX}` }, CONTACT],

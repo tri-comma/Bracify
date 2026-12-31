@@ -14,7 +14,7 @@
     <span data-t-content="page-title">Log in</span>
 
     <div data-t-content="main-body">
-        <p class="notice ok" data-t-if="_sys.user.role">You are logged in as the administrator.</p>
+        <p class="notice ok" data-t-if="_sys.user.role=admin">You are logged in as the administrator.</p>
         <p class="notice warn" data-t-if="_sys.query.error">{_sys.query.error}</p>
 
         <!-- Posts the admin password. next (set when a protected page sent you here) is where to go afterwards; data-t-redirect is the fallback. -->

@@ -51,10 +51,25 @@ function locate(projectDir, relPath) {
     }
 }
 
+// The files of the members (#112) are never public, wherever the data folder is. file: a full path; dataDir: the data folder.
+// Judged by the real paths of both. A members/accounts.db of a data folder that is not known here is one too.
+function isMemberFile(file, dataDir) {
+    const isAccounts = (name) => /^accounts\.db/i.test(name);
+    const real = (p) => { try { return fs.realpathSync.native(p); } catch (e) { return null; } };
+    const target = real(file);
+    if (!target) return false;
+    if (isAccounts(path.basename(target)) && path.basename(path.dirname(target)).toLowerCase() === 'members') return true;
+    const folder = path.join(dataDir, 'members');
+    let names;
+    try { names = fs.readdirSync(folder); } catch (e) { return false; }
+    return names.some(name => isAccounts(name) && real(path.join(folder, name)) === target);
+}
+
 // Reads an include file confined to the project (no traversal, no _sys, no symlink escape). folder: the part of the path that
 // the author wrote out (literalFolder in engine.cjs), for a path with a "{ }" value.
+// dataDir: see isMemberFile (default: <project>/_sys).
 // Returns '' for refused paths (reported with warn), null when the file does not exist. Throws when it cannot be read.
-function readInclude(projectDir, includePath, folder, warn) {
+function readInclude(projectDir, includePath, folder, warn, dataDir) {
     const reject = () => {
         warn(`[Bracify] Blocked unsafe include path: ${logText(includePath)}`);
         return '';
@@ -68,7 +83,8 @@ function readInclude(projectDir, includePath, folder, warn) {
         const written = locate(projectDir, folder);
         if (!mayInclude(written ? written.segments : [], loc.segments)) return reject();
     }
+    if (isMemberFile(loc.file, dataDir || path.join(projectDir, '_sys'))) return null;
     return fs.readFileSync(loc.file, 'utf-8');
 }
 
-module.exports = { isPublicPath, isMockData, dotUnit, isHostingFile, isMissing, pagePath, isSamePage, locate, readInclude };
+module.exports = { isPublicPath, isMockData, dotUnit, isHostingFile, isMissing, pagePath, isSamePage, locate, isMemberFile, readInclude };

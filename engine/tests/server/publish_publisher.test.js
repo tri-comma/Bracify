@@ -84,6 +84,9 @@ const makeProject = async ({ withDb = true, secrets = false, uploads = false } =
         w('_sys/uploads/.tmp-halfwritten', 'TMPMARKER');
         w('_sys/uploads/sub/nested.txt', 'NESTEDMARKER');
     }
+    // #112: the members of the preview (never sent)
+    w('_sys/members/accounts.db', 'MEMBERSMARKER');
+    w('_sys/members/.gitignore', '*');
     if (withDb) await createDb(path.join(dir, '_sys', 'data.db'));
     return dir;
 };
@@ -160,6 +163,8 @@ test('#105 first publish with a password', async (t) => {
         assert.deepStrictEqual(appUploads(fake, 'p1'), EXPECTED_APP_FILES);
         const remotes = fake.puts().map(e => e.remote.replace(/\\/g, '/'));
         assert.ok(!remotes.some(p => /\/app\.new\/.*data\.db/.test(p)), 'no data.db in the app');
+        assert.ok(!remotes.some(p => /\/members(?:\/|$)|accounts\.db/.test(p)) && !fake.puts().some(e => Buffer.isBuffer(e.content) && e.content.includes('MEMBERSMARKER')), 'the members of the preview stay here, the first time too');
+        for (const name of ['members.cjs', 'member-routes.cjs', 'member-part.html', 'member-page.html']) assert.ok(remotes.some(p => p.endsWith(`/server/${name}`)), name);
     });
 
     await t.test('the local database is uploaded as a consistent snapshot because the server has none', () => {
@@ -767,4 +772,13 @@ test('#107 later publishes never send the local uploads (the server\'s files are
     assert.ok(!r.fake.puts().some(e => /\.bracify\/sites\/.*uploads/.test(e.remote.replace(/\\/g, '/'))), 'no uploaded file anywhere');
     assert.ok(!allText(r.fake).includes('UPLOADMARKER'), 'the content never travels');
     assert.strictEqual(dataPuts(r.fake).length, 0, 'and no data either');
+});
+
+test('#112 the files of the members are never sent, wherever the data folder is', () => {
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'members-'));
+    for (const f of ['index.html', 'accounts.txt', ...['store', '_sys'].flatMap(d => ['', '-wal', '-shm', '-journal'].map(s => `${d}/members/accounts.db${s}`)), 'store/members/note.txt']) {
+        fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+        fs.writeFileSync(path.join(dir, f), 'x');
+    }
+    assert.deepStrictEqual(publisher.projectFiles(dir), ['accounts.txt', 'index.html', 'store/members/note.txt']);
 });

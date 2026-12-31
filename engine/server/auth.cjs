@@ -48,6 +48,9 @@ const parseHash = (stored) => {
     return { N, r, p, salt, key };
 };
 
+// A hash that no password matches and that takes as long to check as a real one (a login of an unknown member, #112)
+const unmatchedHash = () => formatHash(crypto.randomBytes(SALT_BYTES), crypto.randomBytes(KEY_BYTES));
+
 const isValidHash = (stored) => parseHash(stored) !== null;
 
 const verifyPassword = (password, stored) => {
@@ -145,8 +148,9 @@ const getCookie = (header, name) => {
     return '';
 };
 
-const sessionCookie = (value, { secure = false, maxAge = SESSION_SECONDS } = {}) =>
-    `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}` + (secure ? '; Secure' : '');
+const cookie = (name, value, { secure = false, maxAge = SESSION_SECONDS } = {}) =>
+    `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}` + (secure ? '; Secure' : '');
+const sessionCookie = (value, options) => cookie(COOKIE_NAME, value, options);
 
 // --- Rate limiter: 10 failures within 15 minutes block the key until the first failure + 15 minutes ---
 const createRateLimiter = (options = {}) => {
@@ -163,16 +167,20 @@ const createRateLimiter = (options = {}) => {
     const sweep = () => { for (const k of Array.from(map.keys())) live(k); };
     return {
         isBlocked(key) { const rec = live(key); return !!rec && rec.failures >= maxFailures; },
+        // Returns a function that takes this one failure back (the others of the key stay)
         recordFailure(key) {
+            const undo = (rec) => () => { if (--rec.failures <= 0 && map.get(key) === rec) map.delete(key); };
             const rec = live(key);
-            if (rec) { rec.failures++; return; }
+            if (rec) { rec.failures++; return undo(rec); }
             if (map.size >= maxEntries) {
                 sweep(); // expired entries first
                 // then the oldest entries that are not blocks; an active block is never evicted
                 for (const [k, r] of map) { if (map.size < maxEntries) break; if (r.failures < maxFailures) map.delete(k); }
-                if (map.size >= maxEntries) return; // everything left is an active block: refuse to add
+                if (map.size >= maxEntries) return () => { }; // everything left is an active block: refuse to add
             }
-            map.set(key, { failures: 1, firstAt: now() });
+            const added = { failures: 1, firstAt: now() };
+            map.set(key, added);
+            return undo(added);
         },
         reset(key) { map.delete(key); }
     };
@@ -194,6 +202,6 @@ const clientKey = (ip) => {
 
 module.exports = {
     MIN_PASSWORD, MAX_PASSWORD, COOKIE_NAME, SESSION_SECONDS,
-    hashPassword, verifyPassword, hashPasswordAsync, verifyPasswordAsync, isValidHash, clientKey,
-    loadSessionKey, signSession, verifySession, getCookie, sessionCookie, createRateLimiter
+    hashPassword, verifyPassword, hashPasswordAsync, verifyPasswordAsync, unmatchedHash, isValidHash, clientKey,
+    loadSessionKey, signSession, verifySession, getCookie, cookie, sessionCookie, createRateLimiter
 };

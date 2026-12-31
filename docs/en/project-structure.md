@@ -20,6 +20,7 @@ project/
 └── _sys/               # [Private] System data and settings
     ├── data.db         # Database file
     ├── backups/        # Backups of the data made in Studio
+    ├── members/        # Members (accounts.db, apart from the data)
     └── data/           # Data files (the Data API's data, kept in step with data.db)
         └── articles.json
 ```
@@ -44,7 +45,7 @@ The first time Bracify writes a key or a record file into `_sys`, it creates `_s
 - `uploads/` ([uploaded files](./files.md))
 - `session.key` and `secrets.json` (the key and the mail password), `protection.json` and `feeds/` (records and cache)
 
-`_sys/backups/` (the backups) is kept out by a `.gitignore` in that folder.
+`_sys/backups/` (the backups) and `_sys/members/` (the [members](./members.md)) are each kept out by a `.gitignore` in that folder.
 
 - **When `_sys/.gitignore` already exists**: the lines for the database and `uploads/` are not added. A file made by an earlier version of Bracify does not have them, so add them yourself. Before the first commit, check that `data.db` is not in it.
 - **Files you already committed**: writing them in `.gitignore` does not take them out of Git. Take them out with a command such as `git rm --cached _sys/data.db`. They stay in the earlier commits.
@@ -78,7 +79,7 @@ Put a `404.html` at the top of the project, and its content is returned with sta
 - **Where to put it**: only the `404.html` and `500.html` at the top are used. `blog/404.html` is an ordinary page.
 - **Writing links**: use the same relative paths as in a page at the top (`style.css`, `index.html`), even though the page may be shown for a URL in a subfolder such as `/blog/old.html` (local development mode has [limitations for pages in subfolders](./local-mode.md#pages-in-subfolders)).
 - **Images and CSS**: when an image, a CSS file or the like used in a page is not found, the short text is returned instead of `404.html`. If its URL is opened directly in the address bar, the content of `404.html` is shown.
-- **Do not make it admin-only**: do not add [page protection](./auth.md) (`bracify-access`) to `404.html` or `500.html`, nor to the layout they use. Anyone who is not logged in would get only the short text.
+- **Do not make it admin-only or member-only**: do not add [page protection](./auth.md) (`bracify-access`) to `404.html` or `500.html`, nor to the layout they use. Anyone who is not logged in would get only the short text.
 - **Opening it directly**: opening `/404.html` directly is a 404 too. `noindex` is added to `404.html` and `500.html` automatically, so they do not appear in search results (if you write a `robots` `<meta>` yourself, that one is used).
 
 Put a `500.html` there, and its content is returned with status 500 on an internal server error. So that it can be shown even when data cannot be read, its data sources are not read and count as empty (with the data source written in `<head>`, `{site.name}` in the layout, for example, is empty). Write the site name and the like directly in `500.html`. What went wrong is never shown on the page; it is written only to the log.

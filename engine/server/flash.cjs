@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 
 // One-time, in-memory store for a refused form send (#120): the values to put back and the per-field errors.
-// put(entry) -> id; take(id) -> entry once, else null.
+// put(entry) -> id; take(id) -> entry once, else null. isOwn(entry): false leaves the entry where it is (undefined).
 function createFlashStore(options = {}) {
     const now = typeof options.now === 'function' ? options.now : Date.now;
     const max = options.max > 0 ? options.max : 1000;
@@ -28,10 +28,11 @@ function createFlashStore(options = {}) {
             entries.set(id, { entry: stored, expires: now() + ttlMs });
             return id;
         },
-        take(id) {
+        take(id, isOwn = () => true) {
             if (typeof id !== 'string' || !id || id.length > 200) return null;
             const rec = entries.get(id);
             if (!rec) return null;
+            if (rec.expires > now() && !isOwn(rec.entry)) return undefined;
             entries.delete(id);
             return rec.expires <= now() ? null : rec.entry;
         }

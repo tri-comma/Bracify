@@ -5,6 +5,7 @@ const Bracify = require('../../lib/engine.cjs');
 const { entityFromHref, isValidEntityName, formKind, takesVisitorData } = require('../schema-scanner.cjs');
 const { VALID_HREF } = require('../ssr-data.cjs');
 const { isFeedHref } = require('../feeds.cjs');
+const { levelOf } = require('../access-meta.cjs');
 
 const AT = 'data-check-at'; // on every element: where it is written, "<file>:<position>"
 const INC = 'data-check-inc'; // on an element with a fixed data-t-include: its path (the engine takes the attribute itself off)
@@ -164,7 +165,7 @@ function searchWildcard(page, el) {
     }
 }
 
-// What visitors sent, on a page that everyone can open
+// What visitors sent, on a page that is not only for the administrator
 function privateList(page, el) {
     const href = el.getAttribute('href') || '', entity = isFeedHref(href) ? null : entityFromHref(href);
     if (!entity || page.isProtected || page.isOpen || /[?&](?:_fields|id)=/.test(href)) return;
@@ -237,6 +238,12 @@ function publicWrite(page, form, entity) {
     page.add('public-write', 'warning', form, '', { entity }, { attr: 'data-t-access' });
 }
 
+// A data-t-access or bracify-access that does nothing here
+function accessValue(page, el, attr, isUsable) {
+    const value = (el.getAttribute(attr) || '').trim();
+    if (!value.includes('{') && !isUsable(value.toLowerCase())) page.add('access-value', 'warning', el, value, { attr, value }, { attr });
+}
+
 // --- bracify.js ---
 
 function scriptMissing(page) {
@@ -304,7 +311,9 @@ function checkPage(page) {
     for (const el of doc.querySelectorAll('[data-t-source]')) { sourceHref(page, el); searchWildcard(page, el); privateList(page, el); }
     for (const el of doc.querySelectorAll(`[${INC}]`)) { includePath(page, el); includeCircular(page, el); contentUnmatched(page, el); }
     for (const el of doc.querySelectorAll('[data-t-include]')) includeVisitor(page, el);
+    for (const el of doc.querySelectorAll('meta[name][content]')) if (lower(el, 'name') === 'bracify-access') accessValue(page, el, 'content', levelOf);
     for (const form of doc.querySelectorAll('form')) {
+        if (form.hasAttribute('data-t-access')) accessValue(page, form, 'data-t-access', (v) => v === 'public' || (v === 'user' && formKind(form) === 'POST'));
         const target = dataForm(page, form), entity = target && formAction(page, form, target);
         if (!entity) continue;
         formMethod(page, form);

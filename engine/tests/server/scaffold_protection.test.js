@@ -47,6 +47,11 @@ describe('Studio', () => {
         assert.strictEqual(await isProtected({ 'a.html': page('<div data-t-include="_parts/form.html"></div>'), '_parts/form.html': form(PUBLIC) }), true, 'a form in a part');
     });
 
+    test('forms for members only (#112)', async () => {
+        assert.strictEqual(await isProtected({ 'a.html': page(form(' data-t-access="user"')) }), true);
+        assert.strictEqual(await isProtected({ 'a.html': page(form(' data-t-access="user"', '<textarea name="comment"></textarea>')) }), false);
+    });
+
     test('the other forms', async () => {
         assert.strictEqual(await isProtected({ 'a.html': page(form(PUBLIC, '<textarea name="comment"></textarea>')) }), false, 'comments');
         assert.strictEqual(await isProtected({ 'a.html': page(form(' data-t-notify')) }), false, 'only for the administrator');
@@ -87,8 +92,8 @@ describe('Studio', () => {
 
     test('takesVisitorData', () => {
         const f = { kind: 'POST', access: 'public', notify: false, emailFields: ['email'] };
-        assert.deepStrictEqual([undefined, null, [], [f], [{ ...f, emailFields: [] }], [{ ...f, emailFields: [], notify: true }], [{ ...f, kind: 'PUT' }], [{ ...f, access: 'admin' }]].map(scanner.takesVisitorData),
-            [false, false, false, true, false, true, false, false]);
+        assert.deepStrictEqual([undefined, null, [], [f], [{ ...f, emailFields: [] }], [{ ...f, emailFields: [], notify: true }], [{ ...f, kind: 'PUT' }], [{ ...f, access: 'admin' }], [{ ...f, access: 'user' }]].map(scanner.takesVisitorData),
+            [false, false, false, true, false, true, false, false, true]);
     });
 
     test('a password field changes nothing about it', async () => {

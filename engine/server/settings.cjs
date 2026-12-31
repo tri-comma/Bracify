@@ -101,6 +101,8 @@ const REGISTRY = [
         check: (v) => v.length <= 5000 && !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v),
         normalize: (v) => v.replace(/\r\n?/g, '\n')
     }),
+    // Who can become a member of the site (#112): the "Members" screen. Without a value, nobody is logged in as a member.
+    stringSetting('members', { check: oneOf('closed', 'open') }),
     // The webhook has no Studio screen (engineers set it in the file or the environment): a screen save never changes it
     stringSetting('webhookUrl', { env: WEBHOOK_ENV, envProblem: 'is not an http:// or https:// URL of up to 2048 characters', check: isWebhookUrl, screen: false })
 ];
@@ -273,9 +275,11 @@ const describe = (projectPath) => {
     }
     // Never the hash or the password itself: only whether a saved one exists and whether the env var overrides it (#106)
     env.adminPassword = adminEnvPassword() ? ADMIN_ENV : '';
+    const now = effective(projectPath, shown);
     return {
         ...saved,
-        effective: effective(projectPath, shown),
+        members: now.members, // '' too: a radio button of the "Members" screen shows it
+        effective: now,
         timeZones: timeZoneChoices(saved.timeZone),
         defaults,
         env,

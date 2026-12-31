@@ -10,7 +10,7 @@ Bracify does not provide data externally (API). All resources under `/_sys` are 
 POST /_sys/data/{entity}.json
 ```
 
-In production mode, writes are refused unless you are logged in as the administrator (forms go back with `?error=`, anything else gets a 401). Forms that anyone may send are opened with `data-t-access="public"` ([Admin login and write protection](./auth.md)). Development mode (the Studio preview) does not refuse them, and logs a warning instead. Public writes automatically get [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) (a rate limit, a honeypot, a minimum time before sending and a record cap).
+In production mode, writes are refused unless you are logged in as the administrator (forms go back with `?error=`, anything else gets a 401). Forms that anyone may send are opened with `data-t-access="public"`, and forms only members may send with [`data-t-access="user"`](./members.md#member-only-forms) ([Admin login and write protection](./auth.md)). Development mode (the Studio preview) does not refuse them, and logs a warning instead. Opened writes automatically get [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) (a rate limit, a honeypot, a minimum time before sending and a record cap).
 
 This endpoint cannot be accessed directly via `GET` from a browser (403 Forbidden). It is only available as a form `action`.
 
@@ -164,6 +164,7 @@ The summary message joins the messages as they are in Japanese, and with a space
 |---|---|---|
 | A write by someone not logged in as the administrator (production mode) | 保存するには管理者としてログインしてください。 | Log in as the administrator to save this. |
 | The same, with no admin password set | 保存できるのは管理者だけですが、管理者パスワードが設定されていません。 | Saving is limited to the administrator, and no admin password is set. |
+| A [member-only form](./members.md#member-only-forms) sent without logging in (production mode) | 送るには、会員としてログインしてください。 | Please log in as a member to send this. |
 | `POST` with an `id` that already exists | 同じ ID のデータがすでにあります。 | A record with this id already exists. |
 | An `id` that is neither a string nor a number; or a send from a form anyone can send to the `id` `__default__` when it holds no data | ID の値が正しくありません。 | The id is not valid. |
 | `PUT` without an `id` (except for one-record data) | 更新するデータの ID がありません。 | The id of the record to update is missing. |
@@ -215,7 +216,7 @@ Add `data-t-confirm` to the input page's form to show a confirmation page before
 - **Expiry**: pressing "Send" more than 30 minutes after the input, or after a server restart, saves nothing and goes back to the input page with "Your input has expired. Please fill in the form again." (on Japanese pages, "入力内容の有効期限が切れました。もう一度入力してください。") in `{_sys.query.error}`.
 - **Opening the confirmation page directly**: there is no input, so `{_sys.form.<field>}` is empty.
 - **Choices**: `{_sys.form.<field>}` shows the value that was sent (`value`). For a `<select>`, radio buttons or checkboxes, use `{_sys.formLabel.<field>}` to show the text the visitor saw (the `<option>` text or the `<label>` text). Several chosen items become one text joined with ", " ("、" on Japanese pages). For a field that is not a choice, `{_sys.formLabel.<field>}` is the same as `{_sys.form.<field>}`. The texts come from the choices written directly in the input page's HTML (for choices made with `data-t-list` or `{...}`, the value sent is shown as it is).
-- **The confirmation form**: it needs neither `data-t-access` nor any fields. Whether anyone can send and the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) are taken from the checks on the input page's form.
+- **The confirmation form**: it needs neither `data-t-access` nor any fields. Whether anyone or only members can send, and the [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) are taken from the checks on the input page's form.
 - **One per browser**: the server keeps one input per browser. Sending another form with a confirmation page replaces the earlier input.
 - **Which forms**: create (`POST`) forms only. It cannot be used on forms that send files (`<input type="file">`): `data-t-confirm` is ignored there, with a warning in the server log.
 - **How the input is handled**: as with [input kept after an input error](#showing-input-errors-back-to-the-form-with-the-input-kept), it never goes into URLs, the history or the server log. The browser gets only a temporary key in an HttpOnly cookie.
@@ -507,7 +508,7 @@ Write the words to look for in `_q` and the fields to look in in `_q_in`, and yo
 
 The value of a field that is `type="password"` in a form is not handed to ordinary pages. `{user.password}` and comparisons in `data-t-if` treat it as empty, and it is not in the page source either. Nothing has to be declared or set.
 
-- **Pages that get it**: pages only the administrator can see (pages with `<meta name="bracify-access" content="admin">` in the page or its layout; [admin login and write protection](./auth.md)). Write this `<meta>` in admin pages that show or edit passwords. Development mode (the Studio preview) works the same. For an entity with [`data-t-notify`](./notify.md), the value is not handed to administrator pages either.
+- **Pages that get it**: pages only the administrator can see (pages with `<meta name="bracify-access" content="admin">` in the page or its layout; [admin login and write protection](./auth.md)). Write this `<meta>` in admin pages that show or edit passwords. [Member-only pages](./members.md#member-only-pages) (`content="user"`) do not get it. Development mode (the Studio preview) works the same. For an entity with [`data-t-notify`](./notify.md), the value is not handed to administrator pages either.
 - **How they are recognized**: a field is a password field if any one of the forms that write to that data (`action` is `_sys/data/<entity>.json`) has a `type="password"` input for it. This includes inputs with a name such as `name="user[password]"` and inputs placed outside the form with `form="..."`. It cannot be recognized from:
   - An input that is only in a login or search form (`GET`).
   - An input of a form whose destination is decided by a `{ }` in `action` or by the `formaction` of a button.

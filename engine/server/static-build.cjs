@@ -7,12 +7,12 @@ const db = require('./db/index.cjs');
 const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 const ssrData = require('./ssr-data.cjs');
-const { hasAccessMeta } = require('./access-meta.cjs');
+const { accessLevel } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 const { secretNames } = require('./secret-names.cjs');
 const { logText } = require('./log-text.cjs');
-const { isPublicPath, isMockData, dotUnit, isHostingFile, readInclude } = require('./public-path.cjs');
+const { isPublicPath, isMockData, dotUnit, isHostingFile, isMemberFile, readInclude } = require('./public-path.cjs');
 const UserError = require('./user-error.cjs');
 const { t } = require('./studio-i18n/index.cjs');
 
@@ -21,7 +21,7 @@ const { t } = require('./studio-i18n/index.cjs');
 
 // Reads an include file (see readInclude), like the server's resolveInclude. An unreadable include (e.g. a directory) throws on
 // purpose so the page fails. Returns '' for rejected paths, null when the file does not exist.
-const includeResolver = (root, warn) => (includePath, folder) => readInclude(root, includePath, folder, warn);
+const includeResolver = (root, warn, dataDir) => (includePath, folder) => readInclude(root, includePath, folder, warn, dataDir);
 
 // A data-t-source whose href depends on the URL ({?id}, {_sys.query.x}, key={?}) has no value at build time: its
 // data is not embedded, so the client resolves it for the real URL
@@ -186,7 +186,7 @@ async function build(options) {
     const warn = (line) => (options.warn || options.log || (() => { }))(logText(line)); // names of files may hold anything
     const mockData = options.mockData || readMockData(inputDir, warn);
     const writer = options.writer || plainWriter(outputDir);
-    const resolveInclude = includeResolver(inputDir, warn);
+    const resolveInclude = includeResolver(inputDir, warn, options.dataDir);
     const result = { files: [], skipped: [], skippedRendered: [], skippedNoData: [], errors: [], notWritten: [], links: [], leftOut: [] };
 
     // One file: written, refused by the writer (with its reason), or failed (that file only)
@@ -286,6 +286,7 @@ async function build(options) {
             warn(`Skipped (a symbolic link, which is never exported): ${relative}`);
         }
         for (const file of files) {
+            if (isMemberFile(file, options.dataDir || path.join(inputDir, '_sys'))) continue;
             if (options.beforeFile) await options.beforeFile();
             const relative = rel(inputDir, file);
             if (isPage(file)) {
@@ -293,20 +294,21 @@ async function build(options) {
                 try {
                     const html = fs.readFileSync(file, 'utf-8');
                     const composed = await compose(html, resolveInclude);
-                    const adminOk = isRootLogin(relative);
-                    // A page only the administrator may see is never written out: a static host has no login (#147)
-                    if (!adminOk && hasAccessMeta(composed)) {
+                    const isLogin = isRootLogin(relative);
+                    const warnSkipped = (level) => warn(`Skipped (only ${level === 'admin' ? 'the administrator' : 'members and the administrator'} can see it): ${relative}`);
+                    // A page only the administrator or members may see is never written out: a static host has no login (#147, #112)
+                    if (!isLogin && accessLevel(composed)) {
                         result.skipped.push(relative);
-                        warn(`Skipped (only the administrator can see it): ${relative}`);
+                        warnSkipped(accessLevel(composed));
                         continue;
                     }
                     const page = await renderPage(html, composed, relative);
                     // A dynamic include (data-t-include="{...}") is resolved only with the data: check the rendered page
                     // too, like the server does
-                    if (!adminOk && hasAccessMeta(page.rendered)) {
+                    if (!isLogin && accessLevel(page.rendered)) {
                         result.skipped.push(relative);
                         result.skippedRendered.push(relative);
-                        warn(`Skipped (only the administrator can see it): ${relative}`);
+                        warnSkipped(accessLevel(page.rendered));
                         continue;
                     }
                     const { result: verdict, name } = await page.judge();
@@ -353,7 +355,7 @@ async function build(options) {
 /**
  * What does not work on a static host, page by page (docs/ja/deployment.md "静的では動かないもの"):
  * [{ page, kind: 'form' | 'query' | 'today' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
- * admin page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
+ * protected page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
  * (skippedRendered).
  */
 async function warnings(projectDir) {
@@ -365,7 +367,7 @@ async function warnings(projectDir) {
         const page = rel(root, file);
         let composed;
         try { composed = await compose(fs.readFileSync(file, 'utf-8'), resolveInclude); } catch (e) { continue; }
-        if (!isRootLogin(page) && hasAccessMeta(composed)) { out.push({ page, kind: 'admin' }); continue; }
+        if (!isRootLogin(page) && accessLevel(composed)) { out.push({ page, kind: 'admin' }); continue; }
         if (hasDataForm(composed)) out.push({ page, kind: 'form' });
         if (queryDependentSources(composed).size) out.push({ page, kind: 'query' });
         if (usesToday(composed)) out.push({ page, kind: 'today' });
