@@ -244,6 +244,14 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Fixes
 
+- Placeholders written one right after another, such as `{user.last}{user.first}`, are now all replaced, in texts, attributes, conditions
+  and data source addresses (#130). Before, every second one stayed on the page as it was written. The search for placeholders is now in one place.
+- "Scaffold" in Studio now adds `<meta name="bracify-access" content="admin">` to both pages when a form that anyone can send has
+  an email field or `data-t-notify` (#130), so that only the administrator can open them on the published site. It is also added when a page
+  of the project cannot be read. Such pages also get the values of password fields. If everyone may see the content, delete that line from `index.html`. Pages you already have are not
+  changed: add the line to their `<head>` yourself.
+- "Edit" on Studio's Data screen no longer changes a choice whose stored value is empty or is not one of the choices (#130). Before, the first
+  choice was shown and saved, even when you edited another field. Now the stored value is shown as one more choice and stays as it is until you choose another.
 - The "Data" screen of Studio no longer saves `{categories.id}` and the like into a record (#130). A `<select>` whose choices come from
   data (`<option data-t-list="categories" value="{categories.id}">`) was shown with `{categories.id}` as its choice, so saving a
   record replaced the value it had. It is now a text input with the current value. Values that were already replaced are not
@@ -549,6 +557,15 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 修正
 
+- `{user.last}{user.first}` のように、すき間なく並べたプレースホルダーが、すべて値に置き換わるようになりました（#130）。本文・属性・条件・
+  データの取得先のどれでも同じです。以前は 1 つおきに、書いたままの文字が残っていました。置き換えの探し方を 1 つにまとめました。
+- Studio の「一覧・編集ページを作る」で、だれでも送れるフォームにメールアドレスの欄か `data-t-notify` があるときは、2 つのページに
+  `<meta name="bracify-access" content="admin">` を付けるようにしました（#130）。公開したサイトでは管理者だけが開けます。読み取れない
+  ページがあるときも付けます。付いたページには、パスワードの項目の値も渡ります。だれに見せてもよい内容なら、`index.html` のその行を消してください。すでにあるページは変わりません。
+  付けたいときは、`<head>` にその行を書いてください。
+- Studio の「データ」の「編集」で、選択肢から選ぶ項目の今の値が空か、選択肢に無いとき、保存しても値が変わらなくなりました（#130）。
+  以前は最初の選択肢が選ばれて表示され、ほかの項目だけを直しても、その値で保存されていました。今の値も選択肢に加えて表示し、
+  選び直すまでそのまま残します。
 - Studio の「データ」の画面で、`{categories.id}` のような文字がレコードに保存されることが無くなりました（#130）。選択肢をデータから作る
   `<select>`（`<option data-t-list="categories" value="{categories.id}">`）で、選択肢が `{categories.id}` になり、ほかの項目だけを
   直して保存しても、元の値と置き換わっていました。今の値の入った文字の欄に変わります。すでに置き換わった値は直りません。「データ」の

@@ -64,11 +64,20 @@ const mergeShown = (stored, sent, fields, fits, base = '') => {
     }
     return out;
 };
+// Every form of the project, those in its parts too. Throws when a page cannot be read.
+const readForms = (projectPath) => scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } });
+// Whether the list and edit pages made for an entity are only for the administrator: they show what visitors sent, or that is not known
+const needsAdmin = async (projectPath, entity) => {
+    try {
+        const schema = await readForms(projectPath);
+        return schema.hasUnreadFolder || scanner.takesVisitorData(schema.allForms.get(entity));
+    } catch (e) { return true; }
+};
 // Why an entity is never written to its data file: 'password' (it has a password field, by the same judgement as the pages),
 // 'formsUnread' (a page could not be read, so that is not known), or '' (it may be written)
 const keptOutOfFile = async (projectPath, entity) => {
     try {
-        const schema = await scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } });
+        const schema = await readForms(projectPath);
         return fieldNamesOf(schema, entity).passwords.length ? 'password' : '';
     } catch (e) { return 'formsUnread'; }
 };
@@ -85,6 +94,11 @@ const keepLineBreaks = (sent, stored) => {
         else if (typeof stored[k] === 'string' && toLf(sent[k]) === toLf(stored[k])) sent[k] = stored[k];
     }
 };
+
+// Whether the choice sent for a field is the one the screen showed: the field then counts as not sent, so that the stored value stays
+// as it is, also one that is no choice, is empty or is not a text
+const isShownChoice = (field, sent, record) => ['enum', 'radio'].includes(field.type) && typeof sent === 'string'
+    && toLf(sent) === toLf(displayValue(getPath(record, field.name)));
 
 // Derived properties so Studio pages can render generic forms with plain data-t-if
 const decorateField = (f) => ({
@@ -130,6 +144,9 @@ const toCell = (field, record, project, fields) => {
     const d = { ...decorateField(hasLines ? { ...field, multiline: true } : field), ...(isFixed(field, fields, raw) ? NO_INPUT : {}) };
     // An HTML parser drops the first line break of a <textarea>: one more keeps the text's own
     if (d.isTextarea && /^[\r\n]/.test(value)) value = '\n' + value;
+    const options = Array.isArray(field.options) ? field.options.map(o => ({ value: o, isSelected: o === value })) : [];
+    // A value that is no choice (an empty one too) is shown as one more, selected: the browser would select the first choice
+    if (d.isEnum && !options.some(o => o.isSelected)) options.unshift({ value, isSelected: true });
     return {
         ...d,
         value,
@@ -138,7 +155,7 @@ const toCell = (field, record, project, fields) => {
         fileUrl: link ? link.url : '',
         isChecked: d.isCheckbox && (raw === true || value === 'on' || value === 'true'),
         isUnchecked: d.isCheckbox && !(raw === true || value === 'on' || value === 'true'),
-        options: Array.isArray(field.options) ? field.options.map(o => ({ value: o, isSelected: o === value })) : []
+        options
     };
 };
 
@@ -268,7 +285,7 @@ class StudioData {
         const out = { q: typed.slice(0, WORDS_MAX).replace(/[\ud800-\udbff]$/, ''), notice: isLong ? t('browse.tooLong', { max: WORDS_MAX }) : '', hasSearch: words !== '', rows: [], columns: [] };
 
         let known = null; // the password and file fields; null when they are not known
-        try { known = fieldNamesOf(await scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } }), entity); } catch (e) { /* not known */ }
+        try { known = fieldNamesOf(await readForms(projectPath), entity); } catch (e) { /* not known */ }
         const names = known && known.all;
         const passwords = fields.filter(f => f.type === 'password').map(f => f.name);
         const extra = this.extraFields(all, known && [...known.passwords, ...passwords]);
@@ -515,7 +532,7 @@ class StudioData {
                     if (!schema) throw new UserError(t('data.unknownEntity', { entity: q.entity }));
 
                     if (action === 'scaffold') {
-                        const files = scanner.scaffoldFiles(schema);
+                        const files = scanner.scaffoldFiles(schema, { admin: await needsAdmin(projectPath, q.entity) });
                         const targets = Object.keys(files).map(rel => path.join(projectPath, rel));
                         for (const file of targets) {
                             if (fs.existsSync(file)) throw new UserError(t('data.fileExists', { file: path.relative(projectPath, file).split(path.sep).join('/') }));
@@ -554,7 +571,8 @@ class StudioData {
                     // The fields the screen only shows (lists, groups of values): nothing sent for them is used, and they are not checked
                     const fixed = new Set(schema.fields.filter(f => isFixed(f, schema.fields, existing ? getPath(existing, f.name) : undefined)).map(f => f.name));
                     const editable = schema.fields.filter(f => !fixed.has(f.name));
-                    const data = this.server.unflatten(Object.fromEntries(Object.entries(body).filter(([k]) => !fixed.has(k))));
+                    const unsent = new Set(existing ? editable.filter(f => isShownChoice(f, body[f.name], existing)).map(f => f.name) : []);
+                    const data = this.server.unflatten(Object.fromEntries(Object.entries(body).filter(([k]) => !fixed.has(k) && !unsent.has(k))));
                     delete data.id;
                     // Files cannot be sent from Data (#107): a file field's value is ignored, so an update keeps the stored file
                     const fileNames = schema.fields.filter(f => f.type === 'file').map(f => f.name);

@@ -275,7 +275,7 @@ describe('with other pipes, other values and other text', () => {
         assert.strictEqual(await raw('\\\\{a | lines}'), '\\\\1<br>2');
         assert.strictEqual(await raw('\\\\\\{a | lines}'), '\\\\\\{a | lines}');
         assert.strictEqual(await raw('{ a {b | lines} }'), '{ a {b | lines} }');
-        assert.strictEqual(await raw('{a}{b}'), '1\n2{b}', 'text without these pipes is read as before');
+        assert.strictEqual(await raw('{a}{b}'), '1\n23\n4', 'text without these pipes too');
     });
 
     test('a text that looks like a placeholder or an escape is only text', async () => {
