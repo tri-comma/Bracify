@@ -12,7 +12,7 @@ const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 const { secretNames } = require('./secret-names.cjs');
 const { logText } = require('./log-text.cjs');
-const { isPublicPath, isMockData, dotUnit, isHostingFile, isMemberFile, readInclude } = require('./public-path.cjs');
+const { isPublicPath, isMockData, dotUnit, isHostingFile, isDataFile, readInclude } = require('./public-path.cjs');
 const UserError = require('./user-error.cjs');
 const { t } = require('./studio-i18n/index.cjs');
 
@@ -286,7 +286,7 @@ async function build(options) {
             warn(`Skipped (a symbolic link, which is never exported): ${relative}`);
         }
         for (const file of files) {
-            if (isMemberFile(file, options.dataDir || path.join(inputDir, '_sys'))) continue;
+            if (isDataFile(file, options.dataDir || path.join(inputDir, '_sys'))) continue;
             if (options.beforeFile) await options.beforeFile();
             const relative = rel(inputDir, file);
             if (isPage(file)) {

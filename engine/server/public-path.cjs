@@ -51,23 +51,62 @@ function locate(projectDir, relPath) {
     }
 }
 
-// The files of the members (#112) are never public, wherever the data folder is. file: a full path; dataDir: the data folder.
-// Judged by the real paths of both. A members/accounts.db of a data folder that is not known here is one too.
-function isMemberFile(file, dataDir) {
-    const isAccounts = (name) => /^accounts\.db/i.test(name);
-    const real = (p) => { try { return fs.realpathSync.native(p); } catch (e) { return null; } };
-    const target = real(file);
+// --- The data folder (BRACIFY_DATA_DIR, else <project>/_sys) ---
+// The files that Bracify makes in it are never public, wherever it is. Everything else in it is the user's, and stays public:
+// the folder may be the project itself.
+//   data.db (db/drivers/sqlite.cjs), session.key (auth.cjs), protection.json (protection.cjs), members/ (members.cjs),
+//   uploads/ (uploads.cjs; visitors get those files from /_sys/files/), feeds/ (feeds.cjs), with their side and temporary files
+const DATA_FILES = {
+    '': /^(?:data\.db(?:[-.].*)?|session\.key|protection\.json(?:\.tmp)?)$/i,
+    members: /^(?:accounts\.db.*|new-[\w-]{11}\.db.*)$/i,
+    uploads: /^(?:[\w-]{22}(?:\.json)?|\.tmp-.*)$/i,
+    feeds: /^[0-9a-f]{32}\.json(?:\..*\.tmp)?$/i
+};
+// Those that are looked at when they are links: the database keeps its side files next to the file that the link leads to
+const LINKABLE = ['data.db', 'session.key', 'protection.json', 'members/accounts.db'];
+
+const realOf = (p) => { try { return fs.realpathSync.native(p); } catch (e) { return null; } };
+
+// The first bytes of a file, as text ('' when it cannot be read)
+function headOf(file) {
+    let fd;
+    try {
+        if (!fs.statSync(file).isFile()) return '';
+        fd = fs.openSync(file, 'r');
+        const buf = Buffer.alloc(65536);
+        return buf.toString('latin1', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    } catch (e) { return ''; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+// Whether a folder is a data folder, by what is in it: the database of Bracify (its tables are in the first page), a signing key
+// or the members. Studio and the static build do not always know BRACIFY_DATA_DIR, and a name alone could be a file of the site.
+const isDataFolder = (dir) => ['data.db', 'data.db-wal'].some(name => /CREATE TABLE (?:data_records|"?kv_store)\b/i.test(headOf(path.join(dir, name))))
+    || /^[0-9a-f]{64}\s*$/i.test(headOf(path.join(dir, 'session.key')))
+    || fs.existsSync(path.join(dir, 'members', 'accounts.db'));
+
+// Whether a file is one that Bracify made in a data folder. file: a full path; dataDir: the data folder, as far as it is known.
+// Judged by the real paths of both.
+function isDataFile(file, dataDir) {
+    const target = realOf(file);
     if (!target) return false;
-    if (isAccounts(path.basename(target)) && path.basename(path.dirname(target)).toLowerCase() === 'members') return true;
-    const folder = path.join(dataDir, 'members');
-    let names;
-    try { names = fs.readdirSync(folder); } catch (e) { return false; }
-    return names.some(name => isAccounts(name) && real(path.join(folder, name)) === target);
+    const name = path.basename(target), dir = path.dirname(target), known = realOf(dataDir);
+    const parent = path.basename(dir).toLowerCase();
+    // (the members: also where nothing else is known)
+    if (parent === 'members' && DATA_FILES.members.test(name) && /^accounts/i.test(name)) return true;
+    if (known) {
+        for (const [sub, names] of Object.entries(DATA_FILES)) if (names.test(name) && realOf(path.join(known, sub)) === dir) return true;
+        for (const f of LINKABLE) {
+            const real = realOf(path.join(known, f));
+            if (real && (target === real || (f.endsWith('.db') && target.startsWith(real + '-')))) return true;
+        }
+    }
+    if (DATA_FILES[''].test(name) && isDataFolder(dir)) return true;
+    return !!parent && Object.hasOwn(DATA_FILES, parent) && DATA_FILES[parent].test(name) && isDataFolder(path.dirname(dir));
 }
 
 // Reads an include file confined to the project (no traversal, no _sys, no symlink escape). folder: the part of the path that
 // the author wrote out (literalFolder in engine.cjs), for a path with a "{ }" value.
-// dataDir: see isMemberFile (default: <project>/_sys).
+// dataDir: see isDataFile (default: <project>/_sys).
 // Returns '' for refused paths (reported with warn), null when the file does not exist. Throws when it cannot be read.
 function readInclude(projectDir, includePath, folder, warn, dataDir) {
     const reject = () => {
@@ -83,8 +122,8 @@ function readInclude(projectDir, includePath, folder, warn, dataDir) {
         const written = locate(projectDir, folder);
         if (!mayInclude(written ? written.segments : [], loc.segments)) return reject();
     }
-    if (isMemberFile(loc.file, dataDir || path.join(projectDir, '_sys'))) return null;
+    if (isDataFile(loc.file, dataDir || path.join(projectDir, '_sys'))) return null;
     return fs.readFileSync(loc.file, 'utf-8');
 }
 
-module.exports = { isPublicPath, isMockData, dotUnit, isHostingFile, isMissing, pagePath, isSamePage, locate, isMemberFile, readInclude };
+module.exports = { isPublicPath, isMockData, dotUnit, isHostingFile, isMissing, pagePath, isSamePage, locate, isDataFile, readInclude };

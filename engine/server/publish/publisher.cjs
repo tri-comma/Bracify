@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const UserError = require('../user-error.cjs');
 const { t, translateKnown } = require('../studio-i18n/index.cjs');
-const { dotUnit, isMemberFile } = require('../public-path.cjs');
+const { dotUnit, isDataFile } = require('../public-path.cjs');
 const nodeVersion = require('../node-version.cjs');
 const scripts = require('./scripts.cjs');
 
@@ -63,7 +63,7 @@ const validateInput = (input = {}) => {
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const entriesOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).sort(byName);
 
-// Project files that go to the server (relative POSIX paths): everything except data.db*, the files of the members (#112), node_modules, entries
+// Project files that go to the server (relative POSIX paths): everything except the files of a data folder (isDataFile), node_modules, entries
 // starting with "." (but not the .well-known folder at the top) and, inside _sys, anything but settings.json and data/*.json
 const projectFiles = (root) => {
     const out = [];
@@ -74,7 +74,7 @@ const projectFiles = (root) => {
             if (dotUnit((e.isDirectory() ? r + '/x' : r).split('/')) || e.name === 'node_modules') continue;
             if (!rel && e.name === '_sys') { sysFiles(path.join(dir, e.name)); continue; }
             if (e.isDirectory()) walk(path.join(dir, e.name), r);
-            else if (e.isFile() && !isMemberFile(path.join(dir, e.name), path.join(root, '_sys'))) out.push(r);
+            else if (e.isFile() && !isDataFile(path.join(dir, e.name), path.join(root, '_sys'))) out.push(r);
         }
     };
     const sysFiles = (dir) => {
