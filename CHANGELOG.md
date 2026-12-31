@@ -134,9 +134,26 @@ change needs nothing from you. Otherwise check these in order. The other changes
   used it there, write the value into an attribute (such as `fill="{color}"`) instead.
 - An inbox page made in Studio is now in the display language of Studio, not in the language of the page with the form (#128). Pages
   that were already made do not change. To make one in the other language, change it in "Language / 言語" first.
+- Lists of words in `bracify-access` count now (#112): `content="admin user"` or `"user, admin"` protected nothing until now, and is
+  for the administrator only from this version. `content="user"` is for members and the administrator.
+- Before you start to use members (#112), look at two things. A site that does not use them changes nothing.
+  1. `data-t-if="_sys.user.role"` is true for members too. Write `data-t-if="_sys.user.role=admin"` for what only the
+     administrator should see, such as a link to the admin pages.
+  2. A login form with an `email` field becomes the login of members. Remove the field from the login form of the
+     administrator: the password alone is enough.
 
 #### Features
 
+- **Members** (#112): visitors can register and log in to your site, with HTML forms and Studio only.
+  - "Members" on the page of a project in Studio decides who can become a member: nobody (as it is at first), only people you add,
+    or anyone. You can add, stop and delete members there, and reset their passwords.
+  - Pages with `<meta name="bracify-access" content="user">` are for members only, and forms with `data-t-access="user"` take
+    new records from members only. Members can change their own name and password, and `{_sys.user.name}`, `{_sys.user.email}` and
+    `{_sys.user.id}` show who is logged in.
+  - The members of the published site are managed on that site, at `/_sys/members`, with the admin password. Members are never
+    sent when you publish, and are not in the data, the exports or the backups.
+  - Bracify sends no confirmation email, so an email address may not belong to the member. A member who forgot the password asks you
+    for a new one ([Members](docs/en/members.md)).
 - **Check of the HTML** (#130): "Check" on the page of a project in Studio finds mistakes in the HTML before you publish: a wrong
   name of data or of a pipe, a missing part, a form that cannot save, a wrong path of `bracify.js`, a page that shows everyone what
   a form received, and so on. Each one comes with its file, its line and what to do. It changes neither files nor data.
@@ -463,9 +480,26 @@ change needs nothing from you. Otherwise check these in order. The other changes
   代わりに属性（`fill="{color}"` など）に書いてください。
 - Studio で作る受信一覧のページの言語が、フォームのあるページの言語ではなく、Studio の表示言語になりました（#128）。もう作ったページは
   変わりません。別の言語で作りたいときは、「Language / 言語」で変えてから作ってください。
+- `bracify-access` に並べて書いた言葉も効くようになりました（#112）。`content="admin user"` や `"user, admin"` は、今までは何も保護して
+  いませんでしたが、この版からは管理者だけのページになります。`content="user"` は、会員と管理者が見られるページです。
+- 会員（#112）を使い始める前に、次の 2 つを見直してください。会員を使わないサイトでは、何も変わりません。
+  1. `data-t-if="_sys.user.role"` は、会員でも表示されます。管理画面へのリンクなど、管理者だけに見せるものは
+     `data-t-if="_sys.user.role=admin"` と書きます。
+  2. `email` の欄があるログインのフォームは、会員用になります。管理者のログインのフォームからは、`email` の欄を消してください
+     （パスワードだけでログインできます）。
 
 #### 機能
 
+- **会員** (#112): サイトを見る人が、登録してログインできるようになりました。HTML のフォームと Studio の画面だけで作れます。
+  - Studio のプロジェクトの画面の「会員」で、だれが会員になれるかを選びます（使わない（はじめの状態）・管理者が追加した人だけ・だれでも
+    登録できる）。会員の追加・停止・削除と、パスワードの再設定もできます。
+  - `<meta name="bracify-access" content="user">` のページは会員だけが見られ、`data-t-access="user"` のフォームは会員だけが新しく登録
+    できます。会員は自分の名前とパスワードを変えられます。ログイン中の人は `{_sys.user.name}`・`{_sys.user.email}`・`{_sys.user.id}` で
+    表示できます。
+  - 公開したサイトの会員は、そのサイトの `/_sys/members` で、管理者パスワードを使って管理します。会員は公開で送らず、データ・書き出し・
+    バックアップにも入りません。
+  - 確認のメールは送らないので、メールアドレスがその人のものとは限りません。パスワードを忘れた会員には、管理者が新しいパスワードを
+    決めて伝えます（[会員](docs/ja/members.md)）。
 - **HTML のチェック** (#130): Studio のプロジェクトの画面の「チェック」で、HTML の書き間違いを公開する前に見つけられます。データやパイプの
   名前の間違い、部品のファイルが無い、保存できないフォーム、`bracify.js` の場所の間違い、フォームで届いた内容がだれでも見られるページなどを、
   ファイルの名前・行・直し方と一緒に表示します。ファイルもデータも変えません。

@@ -10,6 +10,7 @@ const setDriver = (driver) => {
     sqlite3Driver = driver;
 };
 const hasDriver = () => !!sqlite3Driver;
+const getDriver = () => sqlite3Driver;
 
 /**
  * A DB manager bound to one project (project DB + routing config + routed adapters).
@@ -349,4 +350,4 @@ const put = (name, data) => current.put(name, data);
 const transaction = (fn) => current.transaction(fn);
 const quickCheck = () => current.quickCheck();
 
-module.exports = { setDriver, hasDriver, init, close, list, dataVersion, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };
+module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{t.common.members} | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
+    <link data-t-source="settings" href="_sys/studio/settings.json?project={?project}">
+    <link data-t-source="members" href="_sys/studio/members.json?project={?project}&q={?q}&page={?page}&notice={?notice}&problem={?problem}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <a href="/project.html?id={?project}" class="back">{t.common.backToProject}</a>
+
+        <span class="section-label">{t.common.members}</span>
+        <h1>{project.name}</h1>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+        <p data-t-if="_sys.query.saved !_sys.query.error" class="message-ok">{t.common.saved}</p>
+
+        <div class="stack">
+            <div class="card">
+                <form data-t-scope="settings" method="POST" action="/_sys/studio/settings?project={?project}"
+                    data-t-redirect="/members.html?project={?project}&saved=1">
+                    <fieldset class="form-group choices">
+                        <legend>{t.members.registration}</legend>
+                        <label>
+                            <input type="radio" name="members" value="">
+                            <span><strong>{t.members.off}</strong> <span class="hint">{t.members.offHelp}</span></span>
+                        </label>
+                        <label>
+                            <input type="radio" name="members" value="closed">
+                            <span><strong>{t.members.closed}</strong> <span class="hint">{t.members.closedHelp}</span></span>
+                        </label>
+                        <label>
+                            <input type="radio" name="members" value="open">
+                            <span><strong>{t.members.open}</strong> <span class="hint">{t.members.openHelp}</span></span>
+                        </label>
+                    </fieldset>
+                    <p class="hint">{t.members.emailLogin}</p>
+                    <p data-t-if="settings.effective.members !settings.adminPasswordSet" class="message-warning">{t.members.noAdminPassword}</p>
+                    <p class="hint">{t.members.registrationHelp}</p>
+                    <button type="submit" class="btn-primary">{t.common.save}</button>
+                </form>
+            </div>
+
+            <div>
+                <h2>{t.members.local}</h2>
+                <p class="hint">{t.members.localHelp}</p>
+            </div>
+        </div>
+        <div class="stack" data-t-if="members" data-t-include="_parts/members.html"></div>
+        <p data-t-if="!members" class="message-error">{t.entity.failed}</p>
+    </div>
+
+</body>
+
+</html>

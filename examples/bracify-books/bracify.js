@@ -1792,9 +1792,12 @@ const factory = function () {
     // Controls the flash was applied to: a later pass must not overwrite what the visitor typed since
     const flashApplied = new WeakSet();
 
-    // The kind ('POST' | 'PUT' | null) and entity of a form that writes to the Data API
+    // The kind ('POST' | 'PUT' | null) and entity of a form that writes to the Data API. The registration and the login of the members
+    // (#112) are 'auth/register' and 'auth/login', which no entity can be named.
     function dataFormTarget(form) {
         const action = String(form.getAttribute('action') || '');
+        const member = action.match(/(?:^|\/)_sys\/(auth\/(?:register|login))(?:[?#]|$)/);
+        if (member) return String(form.getAttribute('method') || '').toLowerCase() === 'post' ? { entity: member[1], kind: 'POST' } : null;
         const m = action.match(/_sys\/data\/([A-Za-z0-9_-]+)\.json(?:\?([^#]*))?(?:#.*)?$/);
         if (!m) return null;
         const override = ((m[2] || '').match(/(?:^|&)_method=([A-Za-z]+)(?:&|$)/) || [])[1];
@@ -2926,6 +2929,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             // The confirmation page's input (#121) is server-only too: it belongs to the page the server just rendered
             if (fresh.form) window._sys.form = fresh.form; else delete window._sys.form;
             if (fresh.formLabel) window._sys.formLabel = fresh.formLabel; else delete window._sys.formLabel;
+            // Who is logged in too (#112)
+            if (fresh.user) window._sys.user = fresh.user; else delete window._sys.user;
             // The time too (#122): without a server value, ensureSysTime works it out again
             for (const k of TIME_KEYS) { if (fresh[k]) window._sys[k] = fresh[k]; else delete window._sys[k]; }
             deviceTime = false;
@@ -3180,6 +3185,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                     if (path) BracifyLib.navigate(path.split('?')[0] + query); else window.location.assign(action + query);
                 });
             }
+        });
+
+        // A page of a logged-in visitor that the browser kept as it was (Back): asked for again, the login may have ended (#112)
+        window.addEventListener('pageshow', (e) => {
+            if (e.persisted && window._sys && window._sys.user && window._sys.user.role) location.reload();
         });
 
         // --- History Support ---

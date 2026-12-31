@@ -72,6 +72,12 @@ const change = (fn) => {
 const setPcLanguage = (tag) => change(() => { pc = match(tag); });
 // 'auto' or a language; anything else counts as 'auto'
 const choose = (value) => change(() => { chosen = isChoice(value) ? value : 'auto'; });
+// fn() with the texts of one language, for a page of a site (#112). fn must not be async: the language is one for the whole process.
+const within = (language, fn) => {
+    const before = chosen;
+    chosen = language;
+    try { return fn(); } finally { chosen = before; }
+};
 const setOnChange = (fn) => { onChange = fn; };
 
 // The saved choice. A failure is thrown: the caller goes on with the language of the computer.
@@ -84,4 +90,4 @@ const save = async (db, value) => {
     choose(value);
 };
 
-module.exports = { t, number, page, translateKnown, languages, match, current, isChoice, setPcLanguage, choose, setOnChange, load, save, LANGUAGES };
+module.exports = { t, number, page, translateKnown, languages, match, current, isChoice, setPcLanguage, choose, within, setOnChange, load, save, LANGUAGES };

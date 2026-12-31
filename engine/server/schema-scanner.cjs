@@ -829,9 +829,9 @@ const inputFor = (f, withId) => {
     return `<input type="${esc(type)}" ${idAttr}${attrs.join(' ')}>`;
 };
 
-// Whether an entity takes what visitors sent: a new record by a public form with an email field or data-t-notify.
+// Whether an entity takes what visitors sent: a new record by a form for anyone or for members, with an email field or data-t-notify.
 // forms: those of the entity in allForms of scanProjectWriteSchema(), if any
-const takesVisitorData = (forms) => (forms || []).some(f => f.kind === 'POST' && f.access === 'public' && (f.notify || f.emailFields.length > 0));
+const takesVisitorData = (forms) => (forms || []).some(f => f.kind === 'POST' && ['public', 'user'].includes(f.access) && (f.notify || f.emailFields.length > 0));
 
 // Generates {'<entity>/index.html': ..., '<entity>/edit.html': ...} using only documented Bracify attributes.
 // opts.admin: only the administrator can open them
@@ -1119,7 +1119,8 @@ const scanFailure = (e) => {
 };
 
 // The write forms of a whole project, per entity (the server's getWriteSchema, shared with the CLI build). Map(entity -> forms),
-// with `publicAccess` (Map(entity -> Set of kinds)), `allForms` (every write form, DELETE ones included) and `nameForms` (those,
+// with `publicAccess` and `userAccess` (Map(entity -> Set of kinds): what data-t-access="public" and "user" open; "user" opens POST only,
+// #112), `allForms` (every write form, DELETE ones included) and `nameForms` (those,
 // and the forms under names that start with ".", in .htm files and of layouts that pages fill: only for the names of the password and file
 // fields, see fieldNamesOf in ssr-data.cjs).
 // resolveInclude(path) returns a partial's HTML, '' when refused, null when missing, and throws when it cannot be read.
@@ -1127,7 +1128,7 @@ const scanFailure = (e) => {
 // it is only reported with warn(line) and `hasUnreadFolder`: one folder that has nothing to do with the site must not stop all of its data.
 async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } } = {}) {
     const byEntity = new Map();
-    const publicAccess = new Map();
+    const publicAccess = new Map(), userAccess = new Map();
     // Every write form, DELETE ones included, per entity: where a refusal finds its page, language and labels (#120)
     const allForms = new Map();
     // Includes are resolved only inside the forms and for layouts whose partial holds a <form> (each partial is
@@ -1243,9 +1244,14 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
         for (const form of forms) {
             if (!allForms.has(form.entity)) allForms.set(form.entity, []);
             allForms.get(form.entity).push(form);
-            if (form.access === 'public') {
-                if (!publicAccess.has(form.entity)) publicAccess.set(form.entity, new Set());
-                publicAccess.get(form.entity).add(form.kind);
+            const opened = form.access === 'public' ? publicAccess : form.access === 'user' && form.kind === 'POST' ? userAccess : null;
+            if (opened) {
+                if (!opened.has(form.entity)) opened.set(form.entity, new Set());
+                opened.get(form.entity).add(form.kind);
+            } else if (form.access === 'user') {
+                warn(`[Access] WARNING: ${logText(form.page)}: data-t-access="user" opens new records (POST) only; this ${form.kind} form of "${form.entity}" stays for the administrator`);
+            } else if (form.access) {
+                warn(`[Access] WARNING: ${logText(form.page)}: data-t-access="${logText(form.access)}" opens nothing; write public or user`);
             }
             if (form.kind === 'DELETE') continue;
             if (!byEntity.has(form.entity)) byEntity.set(form.entity, []);
@@ -1253,6 +1259,7 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
         }
     }
     byEntity.publicAccess = publicAccess;
+    byEntity.userAccess = userAccess;
     byEntity.allForms = allForms;
     byEntity.nameForms = nameForms;
     byEntity.hasUnreadFolder = hasUnreadFolder;

@@ -1,0 +1,85 @@
+<p data-t-if="members.notice" class="message-ok">{members.notice}</p>
+<p data-t-if="members.error" class="message-error">{members.error}</p>
+
+<div class="card" data-t-if="members.problem">
+    <p class="message-error">{members.problem}</p>
+    <p class="hint">{t.members.problemHelp}</p>
+    <p data-t-if="members.file"><code>{members.file}</code></p>
+</div>
+
+<div class="card" data-t-if="!members.problem">
+    <form method="GET" action="{members.search}" class="search">
+        <input data-t-if="members.project" type="hidden" name="project" value="{members.project}">
+        <input type="search" name="q" value="{members.q}" maxlength="200" aria-label="{t.entity.search}">
+        <button type="submit" class="btn-secondary">{t.entity.search}</button>
+        <a data-t-if="members.q" href="{members.clear}" class="hint">{t.entity.showAll}</a>
+    </form>
+    <p data-t-if="members.isEmpty !members.q" class="hint">{t.members.none}</p>
+    <p data-t-if="members.isEmpty members.q" class="hint">{t.members.noMatches}</p>
+</div>
+
+<div class="card" data-t-if="!members.problem !members.isEmpty">
+    <table class="data-table">
+        <thead>
+            <tr><th>{t.members.name}</th><th>{t.members.email}</th><th>{t.members.registered}</th><th>{t.members.state}</th><th></th></tr>
+        </thead>
+        <tbody>
+            <tr data-t-list="members.items">
+                <td class="wrap">{members.items.name}</td>
+                <td class="wrap">{members.items.email}</td>
+                <td>{members.items.createdText}</td>
+                <td style="white-space: nowrap;"><span data-t-if="!members.items.isStopped">{t.members.active}</span><span data-t-if="members.items.isStopped" class="message-warning">{t.members.stopped}</span></td>
+                <td>
+                    <form method="POST" action="{members.action}">
+                        <input type="hidden" name="id" value="{members.items.id}">
+                        <button data-t-if="!members.items.isStopped" type="submit" name="do" value="stop" class="btn-secondary">{t.members.stop}</button>
+                        <button data-t-if="members.items.isStopped" type="submit" name="do" value="allow" class="btn-secondary">{t.members.allow}</button>
+                    </form>
+                    <details>
+                        <summary>{t.members.reset}</summary>
+                        <form method="POST" action="{members.action}">
+                            <input type="hidden" name="id" value="{members.items.id}">
+                            <label>{t.members.newPassword} <input type="password" name="password" required minlength="8" maxlength="1024" autocomplete="new-password"></label>
+                            <p class="hint">{t.members.resetHelp}</p>
+                            <button type="submit" name="do" value="reset" class="btn-primary">{t.common.save}</button>
+                        </form>
+                    </details>
+                    <details>
+                        <summary>{t.members.delete}</summary>
+                        <form method="POST" action="{members.action}">
+                            <input type="hidden" name="id" value="{members.items.id}">
+                            <p class="hint">{t.members.deleteHelp}</p>
+                            <button type="submit" name="do" value="remove" class="btn-secondary">{t.members.deleteThis}</button>
+                        </form>
+                    </details>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+<div class="actions" style="margin-bottom: 1.5rem;" data-t-if="members.range">
+    <span class="hint">{members.range}</span>
+    <a data-t-if="members.previous" href="{members.previous}" class="btn-secondary">{t.entity.previous}</a>
+    <a data-t-if="members.next" href="{members.next}" class="btn-secondary">{t.entity.next}</a>
+</div>
+
+<div class="card" data-t-if="!members.problem">
+    <span class="section-label">{t.members.add}</span>
+    <form method="POST" action="{members.action}">
+        <input type="hidden" name="do" value="add">
+        <div class="form-group">
+            <label for="member-email">{t.members.email}</label>
+            <input id="member-email" type="email" name="email" required maxlength="254" autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label for="member-name">{t.members.name}</label>
+            <input id="member-name" name="name" required maxlength="50" autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label for="member-password">{t.members.firstPassword}</label>
+            <input id="member-password" type="password" name="password" required minlength="8" maxlength="1024" autocomplete="new-password">
+            <p class="hint">{t.members.addHelp}</p>
+        </div>
+        <button type="submit" class="btn-primary">{t.members.add}</button>
+    </form>
+</div>

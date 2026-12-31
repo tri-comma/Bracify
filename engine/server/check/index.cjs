@@ -7,6 +7,7 @@ const parse5 = require('parse5');
 const Bracify = require('../../lib/engine.cjs');
 const { walkHtml, scanProjectWriteSchema } = require('../schema-scanner.cjs');
 const { locate, isMissing } = require('../public-path.cjs');
+const { levelOf } = require('../access-meta.cjs');
 const { AT, INC, ORIGIN, isNear, checkPage } = require('./rules.cjs');
 
 const LIMITS = { files: 1000, bytes: 1024 * 1024, dataBytes: 5 * 1024 * 1024, records: 5000, items: 200, skipped: 20, text: 80 };
@@ -312,7 +313,7 @@ class Page {
         // Some of the page is not known: a path that the visitor or the data decides, or an include that is not there
         this.isOpen = isCut || !!doc.querySelector('[data-t-include]') || Array.from(doc.querySelectorAll(`[${INC}]`)).some(el => project.include(el.getAttribute(INC)).state !== 'ok');
         this.isClosed = this.isOpen || project.isMockUnread || inline.some(s => s.textContent.includes('__BRACIFY_DATA__')); // names are not judged
-        this.isProtected = Array.from(doc.querySelectorAll('meta[name][content]')).some(m => [m.getAttribute('name'), m.getAttribute('content')].map(v => v.trim().toLowerCase()).join() === 'bracify-access,admin');
+        this.isProtected = Array.from(doc.querySelectorAll('meta[name][content]')).some(m => m.getAttribute('name').trim().toLowerCase() === 'bracify-access' && levelOf(m.getAttribute('content')) === 'admin');
         this.isErrorPage = /^(?:404|500)\.html$/i.test(rel); // shown under any address
         const base = doc.querySelector('base[href]'), own = `${ORIGIN}/${rel.split('/').map(encodeURIComponent).join('/')}`;
         this.hasBase = !!base;

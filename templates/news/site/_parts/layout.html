@@ -1,7 +1,7 @@
 <header>
     <a class="name" href="index.html">{site.name}</a>
     <a href="news.html">{t.news}</a>
-    <a data-t-if="_sys.user.role" href="admin.html">{t.admin}</a>
+    <a data-t-if="_sys.user.role=admin" href="admin.html">{t.admin}</a>
     <form data-t-if="_sys.user.role" method="POST" action="/_sys/auth/logout" data-t-redirect="/index.html">
         <button>{t.logout}</button>
     </form>

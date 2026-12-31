@@ -20,15 +20,20 @@ const { secretNames, searchView } = require('./secret-names.cjs');
 const { logUrl } = require('./log-text.cjs');
 const { StudioBackups, failureText, dataFileText, isDamage } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
+const { createMembers } = require('./members.cjs');
+const memberRoutes = require('./member-routes.cjs');
 const { looksLikePassword, short, listed } = require('./transfer-plan.cjs');
 const i18n = require('./studio-i18n/index.cjs');
 const { t, number } = i18n;
+
+// The parameters of an href. An address without a value leaves {?q} here; braces that were typed arrive encoded
+const paramsOf = (search) => Object.fromEntries(search.split('&').filter(part => !/=\{\?[^{}]*\}$/.test(part)).flatMap(part => Array.from(new URLSearchParams('&' + part))));
 
 // Studio Data Manager server side (Issue #9).
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|check|sync|feed|browse|import|backups|restore|datafile)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|check|sync|feed|browse|import|backups|restore|datafile|members)\.json(?:\?(.*))?$/;
 const PAGE = 50; // records on a page of the Data screen
 const WORDS_MAX = 200; // characters of a search: longer ones would not fit into the address of the page
 const EXTRA_MAX = 200; // fields shown on the Data screen that no form can have
@@ -202,6 +207,18 @@ class StudioData {
         return this.feedsByPath.get(key);
     }
 
+    // The members of the preview (#112): <project>/_sys/members. The file is closed after each use.
+    membersFor(projectPath) {
+        if (!this.membersByPath) this.membersByPath = new Map();
+        if (!this.membersByPath.has(projectPath)) this.membersByPath.set(projectPath, createMembers({ dir: path.join(projectPath, '_sys'), sqlite3: db.getDriver(), logger: this.logger, keepOpen: false, ...this.server.memberOptions }));
+        return this.membersByPath.get(projectPath);
+    }
+
+    async describeMembers(id, query) {
+        const projectPath = await this.resolveProjectPath(id), members = this.membersFor(projectPath);
+        return memberRoutes.forScreen(members, query, { page: '/members.html', action: '/_sys/studio/members', project: id, timeZone: settings.effective(projectPath).timeZone, file: members.file });
+    }
+
     // A feed is identified by its URL (the href without the `_` conditions); only a feed of the project's HTML is
     // described (null otherwise). urlParam is the URL encoded for a query (links and forms of the Studio pages).
     async describeFeed(id, url) {
@@ -275,8 +292,7 @@ class StudioData {
 
     // One page of an entity's records for the Data screen (#131). search: the raw query string of the href.
     async browse(dbm, projectPath, search, projectId) {
-        // An address without a value leaves {?q} here; braces that were typed arrive encoded
-        const q = Object.fromEntries(search.split('&').filter(part => !/=\{\?[^{}]*\}$/.test(part)).flatMap(part => Array.from(new URLSearchParams('&' + part))));
+        const q = paramsOf(search);
         const { entity } = q, typed = (q.q || '').trim();
         const isLong = typed.length > WORDS_MAX, words = isLong ? '' : typed;
         const all = await dbm.find(entity, {});
@@ -446,6 +462,7 @@ class StudioData {
             if (kind === 'check') return await this.check.forScreen(q.project, q.for === 'publish');
             if (kind === 'feed') return await this.describeFeed(q.project, q.url);
             if (kind === 'protection') return await this.describeProtection(q.project);
+            if (kind === 'members') return await this.describeMembers(q.project, paramsOf(m[2] || ''));
             if (kind === 'datafile') return await this.describeDataFile(q.project);
             if (kind === 'backups') return await this.backups.list(q.project);
             if (kind === 'restore') return await this.backups.describe(q.project, q.backup);
@@ -511,7 +528,7 @@ class StudioData {
             });
         } catch (e) {
             // Neither what was searched for nor a piece of the data goes into the log (#131)
-            this.logger(['browse', 'import', 'backups', 'restore'].includes(kind) ? `[Studio] Fetch error: ${logUrl(href)}` : `[Studio] Fetch error: ${href}: ${e instanceof SyntaxError ? 'a value that is not JSON' : e.message}`);
+            this.logger(['browse', 'import', 'backups', 'restore', 'members'].includes(kind) ? `[Studio] Fetch error: ${logUrl(href)}` : `[Studio] Fetch error: ${href}: ${e instanceof SyntaxError ? 'a value that is not JSON' : e.message}`);
             return null;
         }
     }
@@ -673,6 +690,18 @@ class StudioData {
             } catch (e) {
                 this.logger(`[Studio] language error: ${e.message}`);
                 back(this.server.studioError(t('language.notSaved')));
+            }
+        });
+        // The members of the preview (#112): member-part.html sends these forms
+        app.post('/_sys/studio/members', async (req, res) => {
+            if (!this.server.checkOrigin(req, res)) return;
+            const q = req.query || {}, project = String(q.project || '');
+            try {
+                const result = await memberRoutes.act(this.membersFor(await this.resolveProjectPath(project)), req.body);
+                res.redirect(303, memberRoutes.address('/members.html', { project, ...memberRoutes.placeOf(q), ...result }));
+            } catch (e) {
+                this.logger(`[Studio] members error: ${e.message}`);
+                this.server.redirectBack(req, res, e.userSafe ? e.message : t('error.internal'));
             }
         });
         this.projects.register(app);

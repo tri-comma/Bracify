@@ -7,7 +7,7 @@ const db = require('./db/index.cjs');
 const settings = require('./settings.cjs');
 const schemaScanner = require('./schema-scanner.cjs');
 const ssrData = require('./ssr-data.cjs');
-const { hasAccessMeta } = require('./access-meta.cjs');
+const { accessLevel } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 const { secretNames } = require('./secret-names.cjs');
@@ -293,20 +293,21 @@ async function build(options) {
                 try {
                     const html = fs.readFileSync(file, 'utf-8');
                     const composed = await compose(html, resolveInclude);
-                    const adminOk = isRootLogin(relative);
-                    // A page only the administrator may see is never written out: a static host has no login (#147)
-                    if (!adminOk && hasAccessMeta(composed)) {
+                    const isLogin = isRootLogin(relative);
+                    const warnSkipped = (level) => warn(`Skipped (only ${level === 'admin' ? 'the administrator' : 'members and the administrator'} can see it): ${relative}`);
+                    // A page only the administrator or members may see is never written out: a static host has no login (#147, #112)
+                    if (!isLogin && accessLevel(composed)) {
                         result.skipped.push(relative);
-                        warn(`Skipped (only the administrator can see it): ${relative}`);
+                        warnSkipped(accessLevel(composed));
                         continue;
                     }
                     const page = await renderPage(html, composed, relative);
                     // A dynamic include (data-t-include="{...}") is resolved only with the data: check the rendered page
                     // too, like the server does
-                    if (!adminOk && hasAccessMeta(page.rendered)) {
+                    if (!isLogin && accessLevel(page.rendered)) {
                         result.skipped.push(relative);
                         result.skippedRendered.push(relative);
-                        warn(`Skipped (only the administrator can see it): ${relative}`);
+                        warnSkipped(accessLevel(page.rendered));
                         continue;
                     }
                     const { result: verdict, name } = await page.judge();
@@ -353,7 +354,7 @@ async function build(options) {
 /**
  * What does not work on a static host, page by page (docs/ja/deployment.md "静的では動かないもの"):
  * [{ page, kind: 'form' | 'query' | 'today' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
- * admin page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
+ * protected page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
  * (skippedRendered).
  */
 async function warnings(projectDir) {
@@ -365,7 +366,7 @@ async function warnings(projectDir) {
         const page = rel(root, file);
         let composed;
         try { composed = await compose(fs.readFileSync(file, 'utf-8'), resolveInclude); } catch (e) { continue; }
-        if (!isRootLogin(page) && hasAccessMeta(composed)) { out.push({ page, kind: 'admin' }); continue; }
+        if (!isRootLogin(page) && accessLevel(composed)) { out.push({ page, kind: 'admin' }); continue; }
         if (hasDataForm(composed)) out.push({ page, kind: 'form' });
         if (queryDependentSources(composed).size) out.push({ page, kind: 'query' });
         if (usesToday(composed)) out.push({ page, kind: 'today' });

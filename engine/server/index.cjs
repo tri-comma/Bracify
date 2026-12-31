@@ -23,7 +23,7 @@ const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
 const { isPublicPath, pagePath, isSamePage, locate, readInclude } = require('./public-path.cjs');
 const { secretNames, normalName } = require('./secret-names.cjs');
-const { logUrl } = require('./log-text.cjs');
+const { logUrl, maskUrl, logText } = require('./log-text.cjs');
 const qs = require('qs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
@@ -35,9 +35,10 @@ function buildSysQuery(req) {
 
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const { hasAccessMeta } = require('./access-meta.cjs');
+const { accessLevel, strongest, unknownAccess } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
+const { MemberRoutes, isRegisterForm } = require('./member-routes.cjs');
 const { watchTree } = require('./watch-tree.cjs');
 const { LiveReload, kindOf, isLocalHost } = require('./live-reload.cjs');
 
@@ -58,23 +59,37 @@ const leadsTo = (urlPath, page) => { try { return isSamePage(decodeURIComponent(
 // Removes every error=... parameter from a path+query (a login error must never end up inside a "next" target)
 const stripError = (url) => String(url).replace(/([?&])(?:error=[^&#]*(?:&|(?=#|$)))+/g, '$1').replace(/[?&](?=#|$)/, '');
 
-// The login page Bracify serves when a protected page is requested and the project has no login.html
-function builtInLoginPage(next, error) {
-    return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">' +
-        '<title>Log in</title><style>body{font-family:system-ui,sans-serif;max-width:22rem;margin:4rem auto;padding:0 1rem}' +
+// The login page Bracify serves when a protected page is requested and the project has no login.html. isMember: the form of the members
+// (#112), else that of the administrator. lang: 'ja' or 'en'
+const LOGIN_TEXTS = {
+    en: {
+        member: 'Log in', admin: 'Log in', email: 'Email address', password: 'Password', button: 'Log in',
+        wrong: 'Wrong password.', many: 'Too many failed logins. Try again later.', failed: 'Internal Server Error'
+    },
+    ja: {
+        member: 'ログイン', admin: '管理者のログイン', email: 'メールアドレス', password: 'パスワード', button: 'ログイン',
+        wrong: 'パスワードが違います。', many: '失敗が続いたため、しばらく受け付けません。15 分ほど待ってください。', failed: 'ログインできませんでした。時間をおいて、もう一度試してください。'
+    }
+};
+function builtInLoginPage(next, error, { isMember = false, lang = 'en' } = {}) {
+    const t = LOGIN_TEXTS[lang], title = isMember ? t.member : t.admin;
+    return `<!DOCTYPE html>\n<html lang="${lang}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">` +
+        `<title>${title}</title><style>body{font-family:system-ui,sans-serif;max-width:22rem;margin:4rem auto;padding:0 1rem}` +
         'input,button{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem}.err{color:#b91c1c}</style></head><body>' +
-        '<h1>Log in</h1>' +
+        `<h1>${title}</h1>` +
         (error ? `<p class="err">${escapeHtml(error)}</p>` : '') +
         '<form method="POST" action="/_sys/auth/login">' +
         `<input type="hidden" name="next" value="${escapeHtml(next || '')}">` +
-        '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>' +
-        '<button type="submit">Log in</button></form></body></html>';
+        (isMember ? `<label>${t.email}<input type="email" name="email" required autocomplete="username"></label>` : '') +
+        `<label>${t.password}<input type="password" name="password" required autocomplete="current-password"></label>` +
+        `<button type="submit">${t.button}</button></form></body></html>`;
 }
 
 // Spam protection (#124): limits that are not settings
 const PUBLIC_MIN_MS = 2000;
 const PUBLIC_MAX_BYTES = 32768;
 const PUBLIC_MAX_FIELDS = 100;
+const SPAM_STATUS = { size: 413, tooFast: 400, token: 400, rate: 429 };
 const FLASH_COOKIE = 'bracify_flash';
 const FLASH_MAX_AGE = 300;
 // Confirmation page (#121): the key of the pending input of a browser, for 30 minutes
@@ -201,6 +216,10 @@ class EngineServer {
         // Mail notification, auto-reply and webhook for data-t-notify forms (#108); mailTransport / webhookFetch are test seams
         this.notifier = createNotifier({ logger: this.logger, transport: options.mailTransport, fetchImpl: options.webhookFetch });
         this.protectionStatsCache = null;
+        // The members of the site (#112). memberOptions is a test seam: see createMembers
+        this.memberOptions = options.memberOptions || {};
+        this.memberRoutes = new MemberRoutes(this, localPath);
+        this.metaWarned = new Set(); // bracify-access values that protect nothing, already warned about
         this.accessWarnedFor = null;
         this.processManager = new ProcessManager(this.logger, {
             onUnexpectedExit: (id) => this.markProjectStopped(id)
@@ -244,7 +263,7 @@ class EngineServer {
 
     // Write forms of the project grouped by entity: Map(entity -> [{ fields }]), cached until an HTML file changes.
     // The map also carries `publicAccess` (Map(entity -> Set of 'POST' | 'PUT' | 'DELETE')): the kinds opened by
-    // data-t-access="public" forms (#106). Delete forms are scanned for that only; they are not validation forms.
+    // data-t-access="public" forms (#106), and `userAccess`: those opened to the members (#112). Delete forms are scanned for that only; they are not validation forms.
     // Partials included inside a form (data-t-include) are expanded so their fields are seen.
     // A failed scan (a file that could not be read) is logged and NOT cached; callers then skip validation (fail open) rather than
     // block every write, and hand no data to pages (see hiddenFields).
@@ -323,9 +342,10 @@ class EngineServer {
         res.send(entry.src);
     }
 
-    // Studio's Data screens have what was searched for in their address (#131)
+    // Studio's Data and Members screens have what was searched for in their address (#131), and a form with the wrong method sends a
+    // password in it (#112)
     urlForLog(req) {
-        return this.manageProjects ? logUrl(req.url) : req.url;
+        return maskUrl(this.manageProjects ? logUrl(req.url) : req.url);
     }
 
     // The HTML of a Studio screen with its texts ({t.key}) in the display language (#128); that of a site stays as it is
@@ -342,6 +362,8 @@ class EngineServer {
     // Reads an include file confined to the project (no traversal, no _sys, no symlink escape).
     // Returns '' (empty include) for rejected paths, null when the file does not exist.
     resolveInclude(includePath, folder) {
+        // The list of the members is the same on the screen of Studio and on /_sys/members of a site (#112)
+        if (this.manageProjects && includePath === '_parts/members.html') return this.withTexts(this.memberRoutes.part());
         try { return this.withTexts(readInclude(this.currentProjectPath, includePath, folder, console.warn)); } catch (e) { return null; }
     }
 
@@ -385,8 +407,11 @@ class EngineServer {
         });
 
         // The logged-in administrator of this request (#106): { role: 'admin' } or null
-        this.app.use((req, res, next) => {
+        // The logged-in member (#112) is kept apart: { id, name, email } or null, and null while the administrator is logged in. What only
+        // the administrator may do asks for bracifyUser.
+        this.app.use(async (req, res, next) => {
             req.bracifyUser = this.resolveUser(req);
+            req.bracifyMember = req.bracifyUser ? null : await this.memberRoutes.resolve(req);
             next();
         });
 
@@ -433,6 +458,9 @@ class EngineServer {
             });
         });
 
+        // The members of a published site (#112), before the underscore guard too
+        if (!this.manageProjects) this.memberRoutes.registerPage(this.app);
+
         // Serve Engine Libs (legacy /engine/engine.cjs; .cjs must be sent as JavaScript, not application/node)
         this.app.use('/engine', express.static(path.join(__dirname, '../lib'), {
             setHeaders: (res, file) => { if (/\.c?js$/i.test(file)) res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); }
@@ -456,6 +484,7 @@ class EngineServer {
             if (!this.checkOrigin(req, res)) return;
             next();
         });
+        this.app.use('/_sys/auth', (req, res, next) => { if (this.checkSameSite(req, res)) next(); });
 
         // --- Data API (Collection Support) ---
         // Route: /_sys/data/:entity.json
@@ -514,7 +543,7 @@ class EngineServer {
                 // redirect that came from data-t-redirect alone could be planted by another site
                 try { if (dest.viaReferer) flashId = this.keepFlash(req, entity, method, target, errors, await context()); }
                 catch (e) { this.logger(`[Engine] Could not keep the form input: ${e.message}`); }
-                if (flashId) res.append('Set-Cookie', this.flashCookie(req, flashId, FLASH_MAX_AGE));
+                if (flashId) res.append('Set-Cookie', this.flashCookie(req, flashId));
                 return res.redirect(303, this.withError(target, text));
             };
             // A refusal that is not a validation error
@@ -602,11 +631,19 @@ class EngineServer {
                 return out;
             };
             try {
-                // Write protection (#106): the administrator, or a data-t-access="public" form of the same kind, may write.
-                // Everyone else is refused in production and only warned about in dev. The Studio server is exempt.
+                // Write protection (#106): the administrator, or a data-t-access="public" form of the same kind, may write, and a member
+                // may send a data-t-access="user" form (#112). Everyone else is refused in production and only warned about in dev. The
+                // Studio server is exempt. publicWrite: a send by one of these forms, by somebody who is not the administrator.
                 const isWrite = method === 'POST' || method === 'PUT' || method === 'DELETE';
                 const anonymousWrite = !this.manageProjects && isWrite && !req.bracifyUser;
-                const publicWrite = anonymousWrite && await this.isPublicWrite(entity, method);
+                const openTo = anonymousWrite ? await this.writeOpenTo(entity, method) : '';
+                const publicWrite = openTo === 'public' || (openTo === 'user' && (!!req.bracifyMember || !this.enforceAccess));
+                // The answer to a write that is not open to this visitor
+                const refuseAccess = (level) => {
+                    const hasCredential = !!this.adminCredential();
+                    this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
+                    return refuse(401, level === 'user' && this.memberRoutes.mode() ? this.memberRoutes.without(req, 'memberLogin') : hasCredential ? 'adminLogin' : 'adminNoPassword');
+                };
                 // The file fields of the entity's forms (#107)
                 const fileInfo = await this.uploadFields(entity);
                 const limits = settings.effective(this.currentProjectPath);
@@ -676,21 +713,21 @@ class EngineServer {
                         if (cookieKey && !entry) res.append('Set-Cookie', this.confirmCookie(req, '', 0));
                         return res.redirect(303, this.withError(found.path, text));
                     }
+                    // The input of a member is saved by that member only (#112). The entry stays as it is.
+                    if (!this.isOwn(entry, req)) return await refuseAccess('user');
                     // A second send of the same input (double click, Back button) goes to the done page without saving again
                     if (entry.done) return res.redirect(303, entry.redirect);
-                    // An input made through a write that only the administrator may make is saved only while the administrator is
-                    // logged in (#106): after a logout nobody can finish it. The entry stays as it is.
-                    if (entry.access !== 'public' && this.enforceAccess && !req.bracifyUser) {
-                        const hasCredential = !!this.adminCredential();
-                        this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
-                        return await refuse(401, hasCredential ? 'adminLogin' : 'adminNoPassword');
+                    // An input made through a write that only the administrator (or a member) may make is saved only while the administrator
+                    // (or a member) is logged in (#106): after a logout nobody can finish it. The entry stays as it is.
+                    if (entry.access !== 'public' && this.enforceAccess && !req.bracifyUser && !(entry.access === 'user' && req.bracifyMember)) {
+                        return await refuseAccess(entry.access);
                     }
                     // Marked before anything is awaited: a concurrent send of the same input finds it done
                     entry.done = true;
                     let saved = false;
                     try {
                         let capInfo = null;
-                        if (entry.access === 'public') {
+                        if (entry.access !== 'admin') {
                             const count = await db.count(entity, {});
                             if (count >= limits.publicMaxRecords) {
                                 this.getProtectionStats().refuse('cap');
@@ -724,12 +761,10 @@ class EngineServer {
                     return;
                 }
                 if (anonymousWrite && !publicWrite) {
-                    const hasCredential = !!this.adminCredential();
-                    if (this.enforceAccess) {
-                        this.logger(`[Access] Refused an anonymous ${method} to "${entity}"` + (hasCredential ? '' : ' (no admin password is set)'));
-                        return await refuse(401, hasCredential ? 'adminLogin' : 'adminNoPassword');
-                    }
+                    if (this.enforceAccess) return await refuseAccess(openTo);
                     this.logger(`[Access] WARNING: anonymous ${method} to "${entity}" is accepted in dev mode; production would refuse it (log in as the administrator, or mark the form data-t-access="public").`);
+                } else if (openTo === 'user' && !req.bracifyMember) {
+                    this.logger(`[Access] WARNING: ${method} to "${entity}" without login is accepted in dev mode; production would refuse it (log in as a member).`);
                 }
                 if (up && up.fieldOverflow && !publicWrite) return await refuse(413, 'size');
                 const redirect = this.safeRedirectTarget(req, req.body['data-t-redirect']) || '/';
@@ -747,29 +782,18 @@ class EngineServer {
                 // Spam protection (#124) for writes anyone may send: size, honeypot, time token, send limit, then the record cap
                 let capToCheck = null; // set for a public create: the cap that applies
                 if (publicWrite) {
-                    const stats = this.getProtectionStats();
-                    const turnAway = (reason, status, key) => { stats.refuse(reason); return refuse(status, key); };
                     // A multipart body counts its non-file fields only: the files have their own limit (#107)
-                    if (Math.max(up ? 0 : Number(req.headers['content-length']) || 0, req.bodyBytes || 0) > PUBLIC_MAX_BYTES || (up && up.fieldOverflow) || countFields(unflattenedBody) > PUBLIC_MAX_FIELDS) {
-                        return await turnAway('size', 413, 'size');
-                    }
-                    const trap = req.body['data-t-hp'];
-                    if (trap !== undefined && trap !== null && trap !== '') {
-                        // A bot gets the answer of a successful save, so it has no reason to change its behaviour
-                        stats.refuse('honeypot');
-                        return res.redirect(redirect);
-                    }
-                    const verdict = protection.checkToken(auth.loadSessionKey(this.sessionKeyDir()), req.body['data-t-ts'], Date.now(), { minMs: this.publicMinMs });
-                    if (verdict === 'fast') return await turnAway('tooFast', 400, 'tooFast');
-                    if (verdict !== 'ok') return await turnAway('token', 400, 'token');
-                    const limits = settings.effective(this.currentProjectPath);
-                    if (this.sendLimiter.hit(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') {
-                        return await turnAway('rate', 429, 'rate');
-                    }
+                    const refused = this.refuseSpam(req, unflattenedBody, up);
+                    // A bot gets the answer of a successful save, so it has no reason to change its behaviour
+                    if (refused === 'honeypot') return res.redirect(redirect);
+                    if (refused) return await refuse(SPAM_STATUS[refused], refused);
                     if (method === 'POST') {
                         capToCheck = limits.publicMaxRecords;
                         const existingCount = await db.count(entity, {});
-                        if (existingCount >= capToCheck) return await turnAway('cap', 429, 'cap');
+                        if (existingCount >= capToCheck) {
+                            this.getProtectionStats().refuse('cap');
+                            return await refuse(429, 'cap');
+                        }
                         capToCheck = { cap: capToCheck, count: existingCount };
                     }
                 }
@@ -797,7 +821,7 @@ class EngineServer {
                             if (up) {
                                 if (!this.confirmWarned.has(entity)) { this.confirmWarned.add(entity); this.logger(`[Confirm] ${entity}: data-t-confirm is ignored on forms that send files`); }
                             } else if (req.is('application/x-www-form-urlencoded')) {
-                                const kept = await this.keepConfirm(req, entity, unflattenedBody, publicWrite, redirect, await context());
+                                const kept = await this.keepConfirm(req, entity, unflattenedBody, publicWrite ? openTo : 'admin', redirect, await context());
                                 if (kept.refused) return await refuse(413, 'size');
                                 if (kept.location) {
                                     res.append('Set-Cookie', this.confirmCookie(req, kept.id, CONFIRM_MAX_AGE));
@@ -1033,7 +1057,8 @@ class EngineServer {
         // --- Admin login / logout (#106, project servers only) ---
         if (!this.manageProjects) {
             this.app.post('/_sys/auth/login', (req, res) => { this.handleLogin(req, res).catch(() => { if (!res.headersSent) res.status(500).send('Internal Server Error'); }); });
-            this.app.post('/_sys/auth/logout', (req, res) => this.handleLogout(req, res));
+            this.app.post('/_sys/auth/logout', (req, res) => { this.handleLogout(req, res).catch(() => { if (!res.headersSent) res.status(500).send('Internal Server Error'); }); });
+            this.memberRoutes.registerForms(this.app);
         }
 
         // --- Project Static & SSR ---
@@ -1077,22 +1102,27 @@ class EngineServer {
                 try {
                     const { html: htmlContent, composed } = await this.loadPage(filePath, reqPath);
 
-                    // Page protection (#106): <meta name="bracify-access" content="admin"> in the page, a layout or a part.
+                    // Page protection (#106, #112): <meta name="bracify-access" content="admin"> or "user" in the page, a layout or a part.
                     // login.html at the site root is never protected (a shared layout would otherwise loop the redirect).
                     const isLoginPage = loc.segments.length === 1 && loc.segments[0].toLowerCase() === 'login.html';
-                    const user = req.bracifyUser;
-                    let protectedPage = !isLoginPage && hasAccessMeta(composed);
-                    if (protectedPage && !user) {
-                        if (this.enforceAccess) return this.denyPage(req, res);
-                        this.logger(`[Access] WARNING: ${reqPath} is protected (bracify-access); it is served without login in dev mode, production would ask for the administrator login.`);
-                    }
+                    let level = isLoginPage ? '' : accessLevel(composed);
+                    // Answers the request (true) when the visitor may not see the page
+                    const isDenied = () => {
+                        if (this.maySee(req, level)) return false;
+                        if (this.enforceAccess) { this.denyPage(req, res, level, composed); return true; }
+                        this.logger(`[Access] WARNING: ${reqPath} is protected (bracify-access); it is served without login in dev mode, production would ask for the ${level === 'user' ? 'login of a member' : 'administrator login'}.`);
+                        return false;
+                    };
+                    this.warnUnknownAccess(reqPath, composed);
+                    if (isDenied()) return;
 
                     // The one-time flash of a refused form send (#120): any GET of a page that carries the cookie clears it and
                     // takes the entry; it is applied only to the page it was made for. Assets, /bracify.js and /_sys/ never get here.
                     let flashEntry = null;
                     if (req.method === 'GET' && this.hasCookieName(req.headers.cookie, FLASH_COOKIE)) {
-                        res.append('Set-Cookie', this.flashCookie(req, '', 0));
-                        const entry = this.flash.take(auth.getCookie(req.headers.cookie, FLASH_COOKIE));
+                        // (undefined: what another member sent waits for that member, #112)
+                        const entry = this.flash.take(auth.getCookie(req.headers.cookie, FLASH_COOKIE), (e) => this.isOwn(e, req));
+                        if (entry !== undefined) res.append('Set-Cookie', this.flashCookie(req, '', 0));
                         if (entry && leadsTo(entry.path, reqPath)) flashEntry = entry;
                     }
 
@@ -1101,7 +1131,7 @@ class EngineServer {
                     let confirmView = null;
                     if (req.method === 'GET' && !this.manageProjects && this.hasCookieName(req.headers.cookie, CONFIRM_COOKIE)) {
                         const pending = this.confirm.get(auth.getCookie(req.headers.cookie, CONFIRM_COOKIE));
-                        if (pending && !pending.done) {
+                        if (pending && !pending.done && this.isOwn(pending, req)) {
                             if (leadsTo(pending.confirmPath, reqPath)) confirmView = { entry: pending, page: 'confirm' };
                             else if (pending.inputPath && leadsTo(pending.inputPath, reqPath)) confirmView = { entry: pending, page: 'input' };
                         }
@@ -1139,16 +1169,15 @@ class EngineServer {
                     this.logger(`[Bracify] SSR Start: ${this.urlForLog(req)}`);
 
                     const sources = [], failedEntities = new Set();
-                    const { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities, protectedPage });
+                    const { html: processed, hasProtectedForm } = await this.renderPage(req, htmlContent, data, { sources, failedEntities, protectedPage: level === 'admin' });
 
                     // A dynamic include (data-t-include="{...}") is resolved only now: check the rendered document too, and
                     // decide before anything is sent
-                    if (!protectedPage && !isLoginPage && hasAccessMeta(processed)) {
-                        protectedPage = true;
-                        if (!user) {
-                            if (this.enforceAccess) return this.denyPage(req, res);
-                            this.logger(`[Access] WARNING: ${reqPath} is protected (bracify-access); it is served without login in dev mode, production would ask for the administrator login.`);
-                        }
+                    this.warnUnknownAccess(reqPath, processed);
+                    const rendered = isLoginPage ? '' : strongest([level, accessLevel(processed)]);
+                    if (rendered !== level) {
+                        level = rendered;
+                        if (isDenied()) return;
                     }
 
                     // Judged last (#127): a visitor who is not logged in never learns whether a protected page has its data
@@ -1166,7 +1195,8 @@ class EngineServer {
                     res.vary('Cookie');
                     if (hasProtectedForm) res.set('Cache-Control', 'no-cache');
                     if (flashEntry || confirmView) res.set('Cache-Control', 'no-store');
-                    if (protectedPage) res.set('Cache-Control', 'private, no-store');
+                    // (the name of the visitor may be on any page)
+                    if (level || req.bracifyUser || req.bracifyMember) res.set('Cache-Control', 'private, no-store');
                     res.send(processed);
                 } catch (e) {
                     this.logger(`[Bracify] SSR Error: ${e.message}`);
@@ -1259,7 +1289,7 @@ class EngineServer {
         const sys = {
             query: this.manageProjects ? this.studioQuery(req) : buildSysQuery(req),
             params: req.params,
-            user: { role: req.bracifyUser ? req.bracifyUser.role : '' },
+            user: req.bracifyMember ? { role: 'user', ...req.bracifyMember } : { role: req.bracifyUser ? req.bracifyUser.role : '' },
             ...day // today and __timeZone (#122)
         };
         // Part of the page state only when the page reads it: it changes every time, and so would the ETag of every page
@@ -1355,7 +1385,7 @@ class EngineServer {
     }
 
     // Renders 404.html or 500.html at the top of the project once: { html } , { denied: true } for one that only the
-    // administrator may see (nothing sends the visitor to the login: every missing URL would), { missing: true } when there is
+    // administrator or members may see (nothing sends the visitor to the login: every missing URL would), { missing: true } when there is
     // none, or {} when it fails. Never answers the request and never calls notFound / serverError, so an error page cannot
     // lead to another one.
     async renderErrorPage(req, name) {
@@ -1363,14 +1393,15 @@ class EngineServer {
             const loc = this.locateProjectFile(name);
             if (!loc || loc.segments.length !== 1 || loc.segments[0].startsWith('_') || !fs.statSync(loc.file).isFile()) return { missing: true };
             // False when the page must not be shown to this visitor
-            const allowed = (html) => {
-                if (!hasAccessMeta(html) || req.bracifyUser) return true;
+            const allowed = (level) => {
+                if (this.maySee(req, level)) return true;
                 if (this.enforceAccess) return false;
                 this.logger(`[Access] WARNING: ${name} is protected (bracify-access); it is shown without login in dev mode, production would show only a short text.`);
                 return true;
             };
             const page = await this.loadPage(loc.file, '/' + name);
-            if (!allowed(page.composed)) return { denied: true };
+            const level = accessLevel(page.composed);
+            if (!allowed(level)) return { denied: true };
             const noData = name === '500.html';
             const search = req.url.indexOf('?');
             const data = { ...(noData ? errorPage.emptySources(page.composed) : {}), _sys: this.pageSys(req) };
@@ -1385,7 +1416,8 @@ class EngineServer {
                 }
             });
             // A part chosen by the data can be protected too, like on any page
-            if (!hasAccessMeta(page.composed) && !allowed(html)) return { denied: true };
+            const rendered = strongest([level, accessLevel(html)]);
+            if (rendered !== level && !allowed(rendered)) return { denied: true };
             return { html };
         } catch (e) {
             this.logger(`[Bracify] ${name} could not be shown: ${e.message}`);
@@ -1481,15 +1513,16 @@ class EngineServer {
         return this.protectionStatsCache.stats;
     }
 
-    // Spam protection (#124): puts the honeypot and the signed time token into every public POST form of a rendered
-    // document (first children, so hydration and SPA navigation keep them). Returns true when a form was changed.
+    // Spam protection (#124): puts the honeypot and the signed time token into every POST form of a rendered document that is
+    // for anyone or for members, and into the registration of members (first children, so hydration and SPA navigation keep them).
+    // Returns true when a form was changed.
     injectProtectionFields(document) {
         let token = null;
         let changed = false;
         for (const form of Array.from(document.querySelectorAll('form'))) {
-            if (String(form.getAttribute('data-t-access') || '').trim().toLowerCase() !== 'public') continue;
             if (String(form.getAttribute('method') || '').trim().toLowerCase() !== 'post') continue;
-            if (!schemaScanner.entityFromHref(form.getAttribute('action')) || schemaScanner.isConfirmForm(form)) continue;
+            const isOpen = ['public', 'user'].includes(String(form.getAttribute('data-t-access') || '').trim().toLowerCase()) && schemaScanner.entityFromHref(form.getAttribute('action')) && !schemaScanner.isConfirmForm(form);
+            if (!isOpen && !isRegisterForm(form)) continue;
             if (token === null) {
                 try { token = protection.issueToken(auth.loadSessionKey(this.sessionKeyDir()), Date.now()); }
                 catch (e) {
@@ -1616,13 +1649,52 @@ class EngineServer {
         return typeof header === 'string' && header.split(';').some(part => part.slice(0, Math.max(part.indexOf('='), 0)).trim() === name && part.indexOf('=') >= 0);
     }
 
-    // Whether a data-t-access="public" form of the project opens this kind of write (POST / PUT / DELETE) for the entity.
-    // Fails closed: a failed scan opens nothing.
-    async isPublicWrite(entity, kind) {
+    // Whom a form of the project opens this kind of write (POST / PUT / DELETE) of the entity to: 'public' (data-t-access="public"),
+    // 'user' (the members, #112) or ''. Fails closed: a failed scan opens nothing.
+    async writeOpenTo(entity, kind) {
         try {
-            const kinds = (await this.getWriteSchema()).publicAccess.get(entity);
-            return !!kinds && kinds.has(kind);
-        } catch (e) { return false; }
+            const { publicAccess, userAccess } = await this.getWriteSchema();
+            const has = (map) => !!map.get(entity) && map.get(entity).has(kind);
+            return has(publicAccess) ? 'public' : has(userAccess) ? 'user' : '';
+        } catch (e) { return ''; }
+    }
+
+    // Whether this visitor may see a page of a level (see access-meta.cjs)
+    maySee(req, level) {
+        return !level || !!req.bracifyUser || (level === 'user' && !!req.bracifyMember);
+    }
+
+    // The id of the logged-in member, '' without one
+    memberId(req) {
+        return req.bracifyMember ? req.bracifyMember.id : '';
+    }
+
+    // Whether the kept input of a send (flash, confirm) may be shown to this visitor: that of a member is for that member only (#112)
+    isOwn(entry, req) {
+        return !entry.memberId || entry.memberId === this.memberId(req);
+    }
+
+    // Spam protection (#124) of a send that anyone, or any member, may make: why it is refused (a key of SPAM_STATUS, or 'honeypot'),
+    // counted for Studio, or '' when it may go on. data: the fields as they are saved; up: the multipart read of the send
+    refuseSpam(req, data, up = null) {
+        const refuse = (reason) => { this.getProtectionStats().refuse(reason); return reason; };
+        if (Math.max(up ? 0 : Number(req.headers['content-length']) || 0, req.bodyBytes || 0) > PUBLIC_MAX_BYTES || (up && up.fieldOverflow) || countFields(data) > PUBLIC_MAX_FIELDS) return refuse('size');
+        const trap = req.body['data-t-hp'];
+        if (trap !== undefined && trap !== null && trap !== '') return refuse('honeypot');
+        const verdict = protection.checkToken(auth.loadSessionKey(this.sessionKeyDir()), req.body['data-t-ts'], Date.now(), { minMs: this.publicMinMs });
+        if (verdict !== 'ok') return refuse(verdict === 'fast' ? 'tooFast' : 'token');
+        const limits = settings.effective(this.currentProjectPath);
+        return this.sendLimiter.hit(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) === 'ok' ? '' : refuse('rate');
+    }
+
+    // Tells the author, once per page, about a bracify-access that protects nothing
+    warnUnknownAccess(page, html) {
+        for (const value of unknownAccess(html)) {
+            const line = `[Access] WARNING: ${logText(page)}: bracify-access="${logText(value)}" does not protect the page; write admin or user`;
+            if (this.metaWarned.has(line)) continue;
+            this.metaWarned.add(line);
+            this.logger(line);
+        }
     }
 
     // Logs once per project (when the server is listening and the project is known, in either order of start() and
@@ -1634,26 +1706,37 @@ class EngineServer {
         this.logger('[Access] WARNING: no admin password is set. Data API writes (except forms marked data-t-access="public") and pages with bracify-access are refused, and nobody can log in. Set one in the Studio settings screen (Admin password) or with BRACIFY_ADMIN_PASSWORD.');
     }
 
-    // A protected page was requested without the admin login: redirect to login.html (with ?next=) when the project has one,
-    // else serve the built-in login page. Nothing of the protected page has been rendered at this point.
-    denyPage(req, res) {
+    // The project's own login page
+    hasLoginPage() {
+        const l = this.locateProjectFile('login.html');
+        return !!(l && l.segments.length === 1 && fs.statSync(l.file).isFile());
+    }
+
+    // A protected page was requested without the login it needs: redirect to login.html (with ?next=) when the project has one,
+    // else serve the built-in login page. level, html: of the protected page, of which nothing is sent.
+    denyPage(req, res, level, html) {
         res.set('Cache-Control', 'no-store');
         res.vary('Cookie');
         const original = stripError(req.originalUrl || req.url || '/');
-        const loginLoc = this.locateProjectFile('login.html');
-        if (loginLoc && loginLoc.segments.length === 1 && fs.statSync(loginLoc.file).isFile()) {
-            return res.redirect(303, '/login.html?next=' + encodeURIComponent(original));
-        }
-        return this.sendBuiltInLogin(res, original, buildSysQuery(req).error);
+        if (this.hasLoginPage()) return res.redirect(303, '/login.html?next=' + encodeURIComponent(original));
+        const isMember = level === 'user' && !!this.memberRoutes.mode();
+        return this.sendBuiltInLogin(res, original, buildSysQuery(req).error, { isMember, lang: isMember ? this.memberRoutes.langOf(html) : 'en' });
     }
 
-    sendBuiltInLogin(res, next, error) {
-        res.status(401).type('html').send(builtInLoginPage(next, error));
+    sendBuiltInLogin(res, next, error, options) {
+        res.status(401).type('html').send(builtInLoginPage(next, error, options));
+    }
+
+    // The login of the administrator for /_sys/members, whatever login.html has. code: of a failed login (see fail in handleLogin)
+    sendAdminLogin(res, next, code, lang) {
+        this.sendBuiltInLogin(res, next, ['wrong', 'many', 'failed'].includes(code) ? LOGIN_TEXTS[lang][code] : '', { lang });
     }
 
     async handleLogin(req, res) {
         const body = req.body || {};
         res.set('Cache-Control', 'no-store');
+        // A form with an email field is that of the members (#112), once the site uses members
+        const isMember = this.memberRoutes.takesLogin(body);
         const referer = (() => { try { return new URL(String(req.header('Referer') || '')); } catch (e) { return null; } })();
         // Where a failed login goes: the form's own page (the Referer, which keeps ?next=), else data-t-redirect
         // A protected page sent the visitor here: next (body, else the Referer's ?next=) is where to go after the login
@@ -1661,24 +1744,24 @@ class EngineServer {
             const n = localPath(typeof body.next === 'string' ? body.next : '') || localPath(referer ? referer.searchParams.get('next') : '');
             return n ? (localPath(stripError(n)) || '/') : null;
         })();
-        const hasLoginPage = () => {
-            const l = this.locateProjectFile('login.html');
-            return !!(l && l.segments.length === 1 && fs.statSync(l.file).isFile());
-        };
-        const fail = (message) => {
+        // code: the reason for /_sys/members, which has its own words
+        const fail = (message, code) => {
+            if (next && !isMember && this.memberRoutes.isPage(next)) return res.redirect(303, `/_sys/members?login=${code}`);
             // With a next the error goes to the login page (or, without a login.html, to next itself, which is protected and
             // shows the built-in login page with the error); never to the page the SPA left in the address bar
-            if (next) return res.redirect(303, this.withError(hasLoginPage() ? '/login.html?next=' + encodeURIComponent(next) : next, message));
+            if (next) return res.redirect(303, this.withError(this.hasLoginPage() ? '/login.html?next=' + encodeURIComponent(next) : next, message));
             const back = this.safeRedirectTarget(req, undefined) || this.safeRedirectTarget(req, body['data-t-redirect']);
-            if (!back) return this.sendBuiltInLogin(res, localPath(body.next) || '', message);
+            if (!back) return this.sendBuiltInLogin(res, localPath(body.next) || '', message, { isMember });
             res.redirect(303, this.withError(back, message));
         };
+        const done = () => res.redirect(303, next || localPath(body['data-t-redirect']) || '/');
         try {
             if (!this.currentProjectPath) return res.status(404).send('Not Found');
+            if (isMember) return await this.memberRoutes.login(req, res, { fail, done });
             const cred = this.adminCredential();
-            if (!cred) return fail('No admin password is set.');
+            if (!cred) return fail('No admin password is set.', 'none');
             const ip = auth.clientKey(req.ip);
-            if (this.rateLimiter.isBlocked(ip)) return fail('Too many failed logins. Try again later.');
+            if (this.rateLimiter.isBlocked(ip)) return fail('Too many failed logins. Try again later.', 'many');
             // Counted before the (slow) check and cleared on success, so parallel guesses cannot outrun the limit
             this.rateLimiter.recordFailure(ip);
             const given = body.password;
@@ -1690,23 +1773,35 @@ class EngineServer {
                     ok = crypto.timingSafeEqual(sha(given), sha(cred.password));
                 }
             }
-            if (!ok) return fail('Wrong password.');
+            if (!ok) return fail('Wrong password.', 'wrong');
             this.rateLimiter.reset(ip);
             const key = auth.loadSessionKey(this.sessionKeyDir());
             const value = auth.signSession(key, this.credentialId(cred), Math.floor(Date.now() / 1000) + auth.SESSION_SECONDS);
-            res.setHeader('Set-Cookie', auth.sessionCookie(value, { secure: req.secure }));
-            res.redirect(303, next || localPath(body['data-t-redirect']) || '/');
+            res.append('Set-Cookie', auth.sessionCookie(value, { secure: req.secure }));
+            await this.memberRoutes.logout(req, res); // one login at a time in a browser
+            done();
         } catch (e) {
             this.logger(`[Access] Login error: ${e.message}`);
-            fail('Internal Server Error');
+            fail('Internal Server Error', 'failed');
         }
     }
 
-    handleLogout(req, res) {
+    async handleLogout(req, res) {
         const body = req.body || {};
         res.set('Cache-Control', 'no-store');
-        res.setHeader('Set-Cookie', auth.sessionCookie('', { secure: req.secure, maxAge: 0 }));
+        res.append('Set-Cookie', auth.sessionCookie('', { secure: req.secure, maxAge: 0 }));
+        await this.memberRoutes.logout(req, res);
         res.redirect(303, localPath(body['data-t-redirect']) || '/');
+    }
+
+    // The logins and /_sys/members take a send from a page of this site only (#112). Sec-Fetch-Site is not sent by old browsers and
+    // by other programs; Origin is checked too (checkOrigin). Returns false (and responds 403) when rejected.
+    checkSameSite(req, res) {
+        const site = req.headers['sec-fetch-site'];
+        if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || site === undefined || site === 'same-origin') return true;
+        this.logger('[Security] Blocked a request from another site: Sec-Fetch-Site');
+        res.status(403).send('Forbidden');
+        return false;
     }
 
     // CSRF: reject cross-origin form posts. Returns false (and responds 403) when rejected.
@@ -1954,14 +2049,14 @@ class EngineServer {
         if (!count && !hasErrors) return null;
         let pathname;
         try { pathname = new URL(target, 'http://bracify-internal.local').pathname; } catch (e) { return null; }
-        return this.flash.put({ path: pathname, entity, kind, values: count ? values : null, errors: hasErrors ? { ...errors } : {} });
+        return this.flash.put({ path: pathname, entity, kind, values: count ? values : null, errors: hasErrors ? { ...errors } : {}, memberId: this.memberId(req) });
     }
 
     // Keeps the validated, converted input of a form with data-t-confirm until the confirmation page saves it (#121).
     // Returns { location, id } (the confirmation page to go to), or { refused: true } when the input is too large to keep, or {}
     // when the input cannot be kept (no known form: the send is saved as usual).
     // A password / file value is never kept. `raw` is what the form sent, to fill the form again ("修正する"); `values` is what is saved.
-    async keepConfirm(req, entity, converted, publicWrite, redirect, ctx) {
+    async keepConfirm(req, entity, converted, access, redirect, ctx) {
         if (!ctx.known) {
             if (!this.confirmWarned.has(entity + ':unknown')) {
                 this.confirmWarned.add(entity + ':unknown');
@@ -1990,7 +2085,7 @@ class EngineServer {
             labels: buildFormLabels(values, ctx.form, ctx.lang, schemaScanner.setPath, schemaScanner.getPath),
             never: ctx.never,
             confirmPath: pathOf(location), inputPath, inputPage: this.refererPage(req),
-            redirect, lang: ctx.lang, access: publicWrite ? 'public' : 'admin', done: false
+            redirect, lang: ctx.lang, access, memberId: this.memberId(req), done: false
         };
         const id = this.confirm.put(entry);
         if (!id) return { refused: true };
@@ -2025,7 +2120,7 @@ class EngineServer {
     }
 
     // The Set-Cookie value of the one-time key (maxAge 0 clears it)
-    flashCookie(req, id, maxAge) {
+    flashCookie(req, id, maxAge = FLASH_MAX_AGE) {
         return `${FLASH_COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}` + (req.secure ? '; Secure' : '');
     }
 
@@ -2090,6 +2185,8 @@ class EngineServer {
         this.currentProjectPath = projectPath;
         this.logger(`[Bracify] Setting project: ${projectPath}`);
         if (this.live) this.live.close(); // until the project below is ready
+
+        await this.memberRoutes.close();
 
         // Stop previous watcher
         if (this.watcher) {
@@ -2177,6 +2274,7 @@ class EngineServer {
                 if (err) return reject(err);
                 this.server = null;
                 await db.close();
+                await this.memberRoutes.close();
                 this.logger('[Bracify] Server stopped');
                 resolve();
             });

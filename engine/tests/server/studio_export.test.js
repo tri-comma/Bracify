@@ -342,6 +342,24 @@ const addDynamicAdmin = (root) => {
     write(root, '_sys/data/cfg.json', JSON.stringify([{ id: 'x', part: '_parts/secret.html' }]));
 };
 
+test('#112 build(): pages for members are not written, and their data is not in the output', async () => {
+    const root = makeProject(mkTmp('bracify-exmem-')), user = '<meta name="bracify-access" content="user">';
+    const write = (name, html) => fs.writeFileSync(path.join(root, name), html);
+    write('member.html', `<html><head>${user}</head><body>MEMBER-SECRET</body></html>`);
+    write('list.html', '<html><head><meta name="bracify-access" content="user, admin"></head><body>MEMBER-SECRET</body></html>');
+    write('login.html', `<html><head>${user}</head><body>LOGIN [{_sys.user.role}{_sys.user.name}]</body></html>`);
+    write('_member.html', user);
+    fs.writeFileSync(path.join(root, '_sys/data/kinds.json'), JSON.stringify([{ id: '1', part: '_member.html' }]));
+    write('dyn-member.html', '<html><head><link data-t-source="kinds" href="_sys/data/kinds.json"></head><body><div data-t-list="kinds"><div data-t-include="{kinds.part}"></div></div>MEMBER-SECRET</body></html>');
+    const out = mkTmp('bracify-exmem-out-'), lines = [];
+    const result = await staticBuild.build({ inputDir: root, outputDir: out, warn: (l) => lines.push(l) });
+    for (const name of ['member.html', 'list.html', 'dyn-member.html']) assert.ok(result.skipped.includes(name) && !fs.existsSync(path.join(out, name)), name);
+    assert.deepStrictEqual(result.skippedRendered, ['dyn-member.html']);
+    assert.match(fs.readFileSync(path.join(out, 'login.html'), 'utf8'), /LOGIN \[\]/);
+    assert.ok(lines.includes('Skipped (only members and the administrator can see it): member.html'));
+    assert.ok(lines.includes('Skipped (only the administrator can see it): list.html'));
+});
+
 test('#147 build(): a page that is admin-only through a dynamic include is skipped after the data is applied', async () => {
     const root = makeProject(mkTmp('bracify-exdyn-'));
     addDynamicAdmin(root);
@@ -418,7 +436,7 @@ test('#147 the Studio export reports a page that is admin-only through a dynamic
     assert.strictEqual(r.status, 303);
     const u = new URL(loc(r), 'http://x');
     assert.strictEqual(u.searchParams.get('exported'), '5');
-    assert.match(u.searchParams.get('error'), /Only the administrator can see these pages.*dyn\.html/);
+    assert.match(u.searchParams.get('error'), /Only the administrator or members can see these pages.*dyn\.html/);
     assert.ok(!fs.existsSync(path.join(out, 'dyn.html')));
 });
 

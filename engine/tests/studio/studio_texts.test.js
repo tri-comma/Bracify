@@ -23,9 +23,11 @@ after(reset);
 
 // The screens; demo.html is an old page for a video, linked from nowhere
 const SCREENS = walk('studio').filter(f => f.endsWith('.html') && !f.endsWith('/demo.html'));
+// The list of the members (#112), which a published site shows too
+SCREENS.push('engine/server/member-part.html', 'engine/server/member-page.html');
 // The code that says something on the screens of Studio (studio-migrate.cjs only writes into the log)
 const CODE = [...walk('engine/server').filter(f => /\/(?:studio-(?!migrate)[a-z]+|transfer-[a-z]+|process-manager|settings|publish\/(?:publisher|ssh))\.cjs$/.test(f)),
-    ...walk('gui').filter(f => /^gui\/[^/]+\.js$/.test(f)), 'engine/server/schema-scanner.cjs', 'engine/server/static-build.cjs', 'engine/server/notify.cjs', 'engine/server/index.cjs'];
+    ...walk('gui').filter(f => /^gui\/[^/]+\.js$/.test(f)), 'engine/server/schema-scanner.cjs', 'engine/server/static-build.cjs', 'engine/server/notify.cjs', 'engine/server/member-routes.cjs', 'engine/server/index.cjs'];
 
 test('every language has the same texts, with the same values and all of its plural forms', () => {
     for (const [language, { texts }] of Object.entries(i18n.LANGUAGES)) {
