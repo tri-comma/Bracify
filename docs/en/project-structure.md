@@ -32,6 +32,9 @@ project/
   - **Exception**: the `.well-known` folder at the top of the project is public (for files that must be in a fixed place, such as `.well-known/security.txt`). Names starting with `.` or `_` inside it are not.
   - Forms in pages starting with `.` are not used for checking input or for allowing writes.
 - **`mock-data.json` at the top**: an optional file for the [static export](./deployment.md#data). The server answers 404.
+- **Bracify's own files in the data folder**: the database, the members, the signing key of logins, the records of form sends, the feed cache, and the stored files that forms received. Even when [`BRACIFY_DATA_DIR`](./deployment.md#starting-server-mode) puts the data folder inside the project, the server answers 404 for them, publishing and the static export leave them out, and `data-t-include` does not read them.
+  - Images and pages you put into the same folder yourself are public as before. Files received by forms still open at their own URL ([file uploads](./files.md)).
+  - Studio does not always know where the data folder is, so the content of the files is looked at too. A file named `data.db` that is not a Bracify database is an ordinary, public file.
 
 Even with a name starting with `.`, it is safest not to keep files that nobody else may see (passwords, keys) in the project folder.
 
