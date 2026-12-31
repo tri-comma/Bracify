@@ -365,6 +365,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Data containing `$` followed by certain characters no longer breaks the page.
 - In development mode on Linux, the second and later saves from some editors were not picked up (#132).
 - Stopping a preview could take a long time while a browser was still connected to it (#132).
+- Security: the files of the data folder are never public, wherever that folder is. They are left out of what the server
+  serves, of publishing and of the static export.
 
 ### 日本語
 
@@ -697,6 +699,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - データに `$` と特定の文字の並びがあると、ページが壊れることがあったのを直しました。
 - Linux の開発モードで、エディタによっては 2 回目以降の保存が反映されないことがあったのを直しました（#132）。
 - ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。
+- セキュリティ: データのフォルダのファイルは、フォルダの置き場所にかかわらず公開しません。サーバーの配信にも、公開にも、静的な書き出しにも
+  入りません。
 
 ## [0.2.0] - 2026-10-30
 

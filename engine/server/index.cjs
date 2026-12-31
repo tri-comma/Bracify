@@ -21,7 +21,7 @@ const { createFlashStore } = require('./flash.cjs');
 const { createNotifier } = require('./notify.cjs');
 const { createConfirmStore, buildFormLabels } = require('./confirm.cjs');
 const uploads = require('./uploads.cjs');
-const { isPublicPath, pagePath, isSamePage, locate, isMemberFile, readInclude } = require('./public-path.cjs');
+const { isPublicPath, pagePath, isSamePage, locate, isDataFile, readInclude } = require('./public-path.cjs');
 const { secretNames, normalName } = require('./secret-names.cjs');
 const { logUrl, maskUrl, logText } = require('./log-text.cjs');
 const qs = require('qs');
@@ -1089,7 +1089,7 @@ class EngineServer {
                 return res.redirect(302, url);
             }
             // (the answer of a file that is not there)
-            if (!isPublicPath(loc.segments) || isMemberFile(loc.file, this.sessionKeyDir())) return next();
+            if (!isPublicPath(loc.segments) || isDataFile(loc.file, this.sessionKeyDir())) return next();
             // Every alias of the root bracify.js (/./, //, %62..., case) is the engine, never a project file (Issue #55)
             if (loc.segments.length === 1 && loc.segments[0].toLowerCase() === 'bracify.js') return this.serveEngine(req, res, next);
             const filePath = loc.file;
