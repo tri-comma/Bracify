@@ -288,6 +288,7 @@ A message board where anyone can read the posts, and only the person who wrote o
 - **Where it is not found**: it does not work in these places (the same as for [password fields](./data-api.md#password-fields)).
   - An `action` or `href` whose data name is decided by a `{ }`, or a form whose destination is decided by the `formaction` of a button.
   - A part chosen by a `{ }` whose extension is not `.html` or `.htm`, or that is a symbolic link (a link to another place).
+  - Inside a `<template>`, and in a `node_modules` folder.
 - **When there is a folder Bracify has no permission to read**: `data-t-read` may be in it, so data for which none is found is also handed to the administrator only (the same for files and the static export). This is only for sites that use members ("Member registration" is not "Off") and sites that use `data-t-read` somewhere. The log and "Check" tell you; make the folder readable.
 - **Files that were sent** can also be opened only by that member and the administrator ([who can see files](./files.md#serving-files-and-who-can-see-them)).
 - Data without `data-t-read` can be seen by everyone who can see the page that loads it, as before, even with `data-t-access="owner"`.
