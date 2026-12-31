@@ -223,7 +223,7 @@ They are in Japanese when the `<html lang>` of the form's page starts with `ja`,
 | When | Japanese | English |
 |---|---|---|
 | Login: wrong email address or password, not registered, or stopped | メールアドレスかパスワードが違います。 | The email address or the password is wrong. |
-| Login or password change: too many failures | 失敗が続いたため、しばらく受け付けません。15 分ほど待ってください。 | Too many failed attempts. Please wait about 15 minutes. |
+| Login, registration or password change: too many failures, or too many sends | 失敗が続いたため、しばらく受け付けません。15 分ほど待ってください。 | Too many failed attempts. Please wait about 15 minutes. |
 | Registration is not accepted (also with "Off") | 会員登録は受け付けていません。 | Registration is closed. |
 | `email` is not an address | メールアドレスの形式が正しくありません。 | The email address is not valid. |
 | `email` is already used | このメールアドレスは登録済みです。 | This email address is already registered. |
@@ -251,6 +251,7 @@ Registration can also show the [refusal messages](./data-api.md#showing-input-er
   - The mark is only for the member who logged in last. Changing or resetting the password makes earlier marks useless (the browser that changed it gets a new one). When marked browsers fail 30 times in all for one member, they are counted like browsers without a mark until 15 minutes have passed.
   - Wrong current passwords (when changing the password) are limited to 10 in 15 minutes per member too.
   - Logins, registrations and password changes, successful ones included, are limited to 60 in 15 minutes from the same client. People who share a connection, such as at a company or school, share this limit.
+  - The counts are kept in memory and are gone when the server restarts.
 - **Hiding whether an account exists**: a failed login gives the same message whatever the reason, and takes the same time.
 - **Spam protection for registration**: the registration form automatically gets the same [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) as forms anyone can send. Its sends are counted together with theirs. The "Public record cap" setting is used for the number of members (members added by the administrator are not limited).
 - **From other sites**: logins, registrations, logouts and changes sent from other sites are refused with 403. Another site cannot be the next page.
