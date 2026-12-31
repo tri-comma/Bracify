@@ -44,7 +44,7 @@ const make = () => {                                                       // St
     const pass = (opt.find(o => o.startsWith('pass=')) || '').slice(5);
     put('_sys/settings.json', JSON.stringify({ version: 1, timeZone: 'Asia/Tokyo', ...(pass && { adminPasswordHash: require(R + '/engine/server/auth.cjs').hashPassword(pass) }) }));
     if (id === 'company' && mode === 'shots') put('_sys/data/contacts.json', JSON.stringify([{ id: '1', name: '山田 花子', email: 'hanako@example.com', message: '1 行目\n2 行目', received_at: '2026-04-01T03:00:00.000Z' }]));
-    if (opt.includes('long')) for (const f of fs.readdirSync(dir + '/_sys/data')) put('_sys/data/' + f, fs.readFileSync(`${dir}/_sys/data/${f}`, 'utf8').replace(/("(?:name|title|catch|about|price|address|place|category|message|body)": ?"[^"]*)"/g, `$1 ${'長い文LONGWORD'.repeat(9)}"`));
+    if (opt.includes('long')) for (const f of fs.readdirSync(dir + '/_sys/data')) put('_sys/data/' + f, fs.readFileSync(`${dir}/_sys/data/${f}`, 'utf8').replace(/("(?:name|title|catch|about|price|address|place|category|message|body)": ?"(?:[^"\\]|\\.)*)"/g, `$1 ${'長い文LONGWORD'.repeat(9)}"`));
     return dir;
 };
 const studio = async () => {                                               // id: テンプレートのフォルダ（空なら R のもの）
@@ -171,7 +171,7 @@ const electron = async () => {                                             // �
 | ID | 手順 | 期待する結果 | 方法 |
 |---|---|---|---|
 | E-01 | `TP: company: the public pages`、`TP: news: the published posts` | 管理者用のページ・受信内容・下書きが出ない。公開した記事と、そこへのリンクがある | 自 |
-| E-02 | 開発モードの company で `contact.html`・`thanks.html` を消し、`_parts/layout.html` の `contact.html` の行を消して、`node $R/cli/index.js $DIR $W/out-c` | 終了コード 0。`grep -rE 'contact\.html\|thanks\.html' $W/out-c --include='*.html'` は何も出ない。どのページの `href`・`src` にも、行き先のファイルがある | H |
+| E-02 | 開発モードの company で `contact.html`・`thanks.html` を消し、`_parts/layout.html` の `contact.html` の行を消して、`node $R/cli/index.js $DIR $W/out-c` | 終了コード 0。`grep -rE 'contact\.html\|thanks\.html' $W/out-c --include='*.html'` は何も出ない。どのページの `href`・`src` にも、行き先のファイルがある（データはページに入るので、`<link data-t-source>` は除く） | H |
 | E-03 | E-02 と、news をそのまま書き出したものを、静的なファイルだけを返すサーバー（`python3 -m http.server`）で開き、リンクをすべてたどる | 404 が無い。見た目は公開したものと同じ。管理へのリンクは無い | 画 |
 | E-04 | B-04 の書き出しの画面を、押す前に見る。そのあと「データ」で記事を足し、同じフォルダにもう一度書き出す | 押す前に「静的では動かないもの」に管理者だけのページが出る。2 回目で、足した記事が出る。register の書き出しの画面では `index.html`・`edit.html` がそこに出る | 画 |
 
