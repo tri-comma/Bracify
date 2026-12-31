@@ -453,6 +453,19 @@ test('the forms cannot be read, or a folder cannot: closed', async () => {
     });
 });
 
+test('a folder that cannot be read is told in the log, on a site with members or data-t-read only', async (t) => {
+    const readdir = fs.readdirSync;
+    t.mock.method(fs, 'readdirSync', function (dir, ...rest) { if (path.basename(String(dir)) === 'closed') throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return readdir.call(this, dir, ...rest); });
+    const closed = { 'p.html': page('x', { head: source('things.json') }), 'closed/x.html': page('x') };
+    for (const [members, files, count] of [['', closed, 0], ['open', closed, 1], ['', { ...closed, 'r.html': page('x', { head: source('other.json').replace('>', ' data-t-read="admin">') }) }, 1]]) {
+        await withSite({ members, files }, async ({ server, logs, browser }) => {
+            for (let i = 0; i < 2; i++) { await browser().go('/p.html'); server.fileChanged(null); }
+            await server.getWriteSchema();
+            assert.strictEqual(logs.filter(l => l.includes('may hold a data-t-read')).length, count);
+        });
+    }
+});
+
 test('a database that cannot tell the creator gives a visitor nothing and takes nothing', async () => {
     await withPeople({ files: readFiles('owner') }, async (site) => {
         const { a, admin, post, edit, get, records } = site;

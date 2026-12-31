@@ -280,7 +280,13 @@ class EngineServer {
             };
             const build = schemaScanner.scanProjectWriteSchema(root, (includePath) => readInclude(root, includePath, null, console.warn), { warn });
             this.writeSchemaCache = build;
-            build.then(() => { this.scanFailed = ''; }, (e) => {
+            build.then((schema) => {
+                this.scanFailed = '';
+                // (#113) see readLevelOf in ownership.cjs
+                if ((schema.hasUnreadFolder || schema.hasUnreadPart) && (this.memberRoutes.mode() || schema.readAccess.size)) {
+                    warn('[Access] WARNING: a part of the project cannot be read and may hold a data-t-read, so data without one is shown to the administrator only. Make it readable');
+                }
+            }, (e) => {
                 if (this.writeSchemaCache === build) this.writeSchemaCache = null;
                 // Which file it was, once per failure (every page asks again)
                 const reason = schemaScanner.scanFailure(e);
