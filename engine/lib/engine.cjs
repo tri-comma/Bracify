@@ -45,7 +45,7 @@ const factory = function () {
         return true;
     }
 
-    // Allow-list URL sanitizer. Normalizes like the browser URL parser (strip leading/trailing
+    // Allow-list URL sanitizer. Normalizes like the browser URL parser (strip leading
     // C0 controls + space, drop TAB/LF/CR anywhere) before reading the scheme. Values without a
     // scheme (relative URLs) are returned unchanged.
     const SAFE_SCHEMES = ['http', 'https', 'mailto', 'tel'];
@@ -53,7 +53,7 @@ const factory = function () {
     const SAFE_DATA_IMAGE = /^data:image\/(png|gif|jpe?g|webp|avif|bmp);/i;
     function sanitizeUrl(url) {
         if (typeof url !== 'string') return url;
-        const normalized = url.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '').replace(/[\t\n\r]/g, '');
+        const normalized = url.replace(/^[\u0000-\u0020]+/, '').replace(/[\t\n\r]/g, '');
         const m = /^([a-z][a-z0-9+.-]*):/i.exec(normalized);
         if (m && !SAFE_SCHEMES.includes(m[1].toLowerCase()) && !SAFE_DATA_IMAGE.test(normalized)) return 'about:blank';
         return url;
@@ -64,11 +64,13 @@ const factory = function () {
         // Candidate = URL (non-whitespace run, so commas inside data: URLs survive) + optional descriptors up to the next comma.
         const out = [];
         const re = /[\s,]*([^\s]+)([^,]*)/g;
+        const text = String(val).trimEnd(); // so that every search finds a candidate at once
         let m;
-        while ((m = re.exec(String(val)))) {
+        while ((m = re.exec(text))) {
             let url = m[1], desc = m[2].trim();
-            const trail = /,+$/.exec(url);
-            if (trail) { url = url.slice(0, -trail[0].length); desc = ''; }
+            let end = url.length;
+            while (end && url[end - 1] === ',') end--;
+            if (end < url.length) { url = url.slice(0, end); desc = ''; }
             if (!url || sanitizeUrl(url) !== url) continue;
             out.push(desc ? url + ' ' + desc : url);
         }

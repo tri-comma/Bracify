@@ -140,7 +140,7 @@ before(async () => {
     for (let i = 0; i < 5; i++) routes.set(`/r${i}`, (req, res) => { res.writeHead(302, { Location: i === 4 ? '/yt.xml' : `/r${i + 1}` }); res.end(); });
     routes.set('/to-yt', (req, res) => { res.writeHead(301, { Location: `${origin}/yt.xml` }); res.end(); });
 });
-after(() => new Promise(r => feedServer.close(r)));
+after(() => new Promise(r => { feedServer.close(r); feedServer.closeAllConnections(); }));
 
 test('#150 fetchText: the default check refuses a literal internal address and a name that resolves to one', async () => {
     await assert.rejects(fetchText(`${origin}/yt.xml`), /internal address/);
@@ -155,7 +155,7 @@ test('#150 fetchText: a redirect to an internal address is refused too', async (
     await assert.rejects(fetchText(`${origin}/to-yt`, { isAllowedAddress: allowOnce }), /internal address/);
 });
 
-test('#150 fetchText: credentials in the URL, other protocols, more than 3 redirects, 10 s, 5 MB and errors are refused', async () => {
+test('#150 fetchText: credentials in the URL, other protocols, more than 3 redirects, 10 s, 5 MB and errors are refused', { timeout: 5000 }, async () => {
     await assert.rejects(fetchText(`http://user:pw@127.0.0.1:${feedServer.address().port}/yt.xml`, ALLOW), /user name or password/);
     await assert.rejects(fetchText('ftp://ex.org/feed', ALLOW), /Only http/);
     await assert.rejects(fetchText('file:///etc/passwd', ALLOW), /Only http/);
@@ -450,7 +450,7 @@ const trickle = (req, res) => {
     res.on('close', () => clearInterval(t));
 };
 
-test('#150 fetchText: the time limit covers the whole fetch: a body sent a byte at a time is cut off, redirects included', async () => {
+test('#150 fetchText: the time limit covers the whole fetch: a body sent a byte at a time is cut off, redirects included', { timeout: 5000 }, async () => {
     routes.set('/trickle.xml', trickle);
     routes.set('/to-trickle', (req, res) => { setTimeout(() => { res.writeHead(302, { Location: '/trickle.xml' }); res.end(); }, 150); });
     let t = Date.now();
@@ -461,7 +461,7 @@ test('#150 fetchText: the time limit covers the whole fetch: a body sent a byte 
     assert.ok(Date.now() - t < 1500, `with a redirect: cut off after ${Date.now() - t} ms`);
 });
 
-test('#150 Feeds: a first fetch that trickles does not hold every later request: all of them get the empty list in time', async () => {
+test('#150 Feeds: a first fetch that trickles does not hold every later request: all of them get the empty list in time', { timeout: 5000 }, async () => {
     routes.set('/trickle.xml', trickle);
     const dir = mkTmp('bracify-feed-trickle-');
     const href = `${origin}/trickle.xml`;
@@ -735,27 +735,114 @@ test('parseFeed: the size pre-check counts elements after a processing instructi
     assert.strictEqual(ok[0].title, 'a');
 });
 
-test('fetchText: the connections of an error answer and of a redirect are closed once the fetch is over', async () => {
+test('fetchText: the connections of an error answer and of a redirect are closed once the fetch is over', { timeout: 20000 }, async () => {
     const closed = [];
+    const open = new Map(); // answer -> its timer
     const endless = (status, headers = {}) => (req, res) => {
         res.writeHead(status, headers);
-        const timer = setInterval(() => res.write(Buffer.alloc(16384, 120)), 5);
-        res.on('close', () => { clearInterval(timer); closed.push(req.url); });
+        open.set(res, setInterval(() => res.write(Buffer.alloc(16384, 120)), 5));
+        res.on('close', () => { clearInterval(open.get(res)); open.delete(res); closed.push(req.url); });
     };
     routes.set('/endless-500', endless(500));
     routes.set('/endless-302', endless(302, { Location: '/endless-500b' }));
     routes.set('/endless-500b', endless(500));
-    await assert.rejects(fetchText(`${origin}/endless-500`, ALLOW), /answered 500/);
-    await assert.rejects(fetchText(`${origin}/endless-302`, ALLOW), /answered 500/);
-    const until = Date.now() + 2000;
-    while (closed.length < 3 && Date.now() < until) await sleep(20);
-    assert.deepStrictEqual(closed.sort(), ['/endless-302', '/endless-500', '/endless-500b']);
+    try {
+        await assert.rejects(fetchText(`${origin}/endless-500`, ALLOW), /answered 500/);
+        await assert.rejects(fetchText(`${origin}/endless-302`, ALLOW), /answered 500/);
+        const until = Date.now() + 2000;
+        while (closed.length < 3 && Date.now() < until) await sleep(20);
+        assert.deepStrictEqual([...closed].sort(), ['/endless-302', '/endless-500', '/endless-500b']);
+    } finally {
+        for (const [res, timer] of open) { clearInterval(timer); res.destroy(); }
+    }
 });
+
+// A copy of feeds.cjs whose HTML parser records the pages it reads. fn(lib, parsed)
+const withCountedParser = (fn) => {
+    const file = require.resolve('../../server/feeds.cjs');
+    const jsdom = require.cache[createRequire(file).resolve('jsdom')];
+    const { exports: real } = jsdom;
+    const own = require.cache[file];
+    const parsed = [];
+    try {
+        jsdom.exports = { ...real, JSDOM: class extends real.JSDOM { constructor(html, ...rest) { super(html, ...rest); parsed.push(html); } } };
+        delete require.cache[file];
+        return fn(require(file), parsed);
+    } finally {
+        jsdom.exports = real;
+        require.cache[file] = own;
+    }
+};
 
 test('scanFeedHrefs: pages that only use project data are not parsed, and an href written with entities is still found', () => {
     const dir = mkTmp('bracify-feed-scan-');
+    const feed = '<link data-t-source="v" href="&#104;ttps://ex.org/feed.xml?_limit=3">';
     write(dir, 'data.html', '<link data-t-source="news" href="_sys/data/news.json"><a href="https://ex.org/">x</a>');
-    write(dir, 'feed.html', '<link data-t-source="v" href="&#104;ttps://ex.org/feed.xml?_limit=3">');
-    const map = feedsLib.scanFeedHrefs(dir);
-    assert.deepStrictEqual(Array.from(map.entries()), [['https://ex.org/feed.xml?_limit=3', 'v']]);
+    write(dir, 'style.html', '<link rel="stylesheet" href="https://ex.org/a.css"><link data-t-source="news" href="_sys/data/news.json">');
+    write(dir, 'none.html', '<p>data-t-source href="https://ex.org/"</p>');
+    write(dir, 'feed.html', feed);
+    withCountedParser((lib, parsed) => {
+        const map = lib.scanFeedHrefs(dir);
+        assert.deepStrictEqual(Array.from(map.entries()), [['https://ex.org/feed.xml?_limit=3', 'v']]);
+        assert.deepStrictEqual(parsed, [feed]);
+    });
+});
+
+test('scanFeedHrefs: a > inside a quoted value does not end the link, and links after unfinished markup are found', () => {
+    const pages = [
+        '<link title="a > b" data-t-source="v" href="https://ex.org/f.xml">',
+        "<link data-t-source='v' title='a > b' href=https://ex.org/f.xml>",
+        '<!-- <link title="x --><link rel="icon" href="_a.png"><link href="https://ex.org/f.xml" data-t-source="v">',
+        '<!-- <link title=" --><p>"</p><link data-t-source="v" href="https://ex.org/f.xml">'
+    ];
+    for (const html of pages) {
+        const dir = mkTmp('bracify-feed-quoted-');
+        write(dir, 'index.html', html);
+        assert.deepStrictEqual(Array.from(feedsLib.scanFeedHrefs(dir)), [['https://ex.org/f.xml', 'v']], html);
+    }
+});
+
+test('scanFeedHrefs: a long page is checked in a short time', () => {
+    const dir = mkTmp('bracify-feed-long-');
+    for (const [i, part] of ['<link ', '<link data-t-source ', '<link a="', `<link a="<link b='`].entries()) {
+        write(dir, `p${i}.html`, part.repeat(Math.ceil(600000 / part.length)) + '\'"> data-t-source');
+    }
+    const t = Date.now();
+    assert.strictEqual(feedsLib.scanFeedHrefs(dir).size, 0);
+    const ms = Date.now() - t;
+    assert.ok(ms < 3000, `took ${ms} ms`);
+});
+
+const imageIn = (summary, content = '') => parseFeed(rssOf(`<item><title>a</title><description><![CDATA[${summary}]]></description><content:encoded><![CDATA[${content}]]></content:encoded></item>`), 'https://ex.org/')[0].image;
+
+test('parseFeed: the image in the text of an item: which src is read', () => {
+    const ok = 'https://ex.org/a.png';
+    assert.strictEqual(imageIn('<img alt="x" src="/a.png">'), ok);
+    assert.strictEqual(imageIn("<IMG\nSRC = '/a.png'>"), ok);
+    assert.strictEqual(imageIn('<img src=/a.png>'), ok);
+    assert.strictEqual(imageIn('<img alt="x"><script src="/no.js"></script><img src="/a.png">'), ok, 'only a src before the > of the img');
+    assert.strictEqual(imageIn('<img data-src="/no.png" src="/a.png">'), ok);
+    assert.strictEqual(imageIn('<img src="ftp://ex.org/x.png"><img src="/a.png">'), ok);
+    assert.strictEqual(imageIn('<p>x</p>', '<img src="/a.png">'), ok, 'the content after the summary');
+    assert.strictEqual(imageIn(`<img alt="${'x'.repeat(1900)}" src="/a.png">`), ok);
+    assert.strictEqual(imageIn(`<img alt="${'x'.repeat(2100)}" src="/a.png">`), '');
+    assert.strictEqual(imageIn('x'.repeat(65536) + '<img src="/a.png">'), '', 'only the first 64 KB');
+});
+
+test('parseFeed: the search for an image stops after 50 unusable ones in the summary and the content together', () => {
+    const bad = (n) => '<img src="ftp://ex.org/x.png">'.repeat(n);
+    const good = '<img src="/a.png">';
+    assert.strictEqual(imageIn(bad(49) + good), 'https://ex.org/a.png');
+    assert.strictEqual(imageIn(bad(50) + good), '');
+    assert.strictEqual(imageIn(bad(20), bad(29) + good), 'https://ex.org/a.png');
+    assert.strictEqual(imageIn(bad(20), bad(30) + good), '');
+});
+
+test('parseFeed: many items with long texts are read in a short time', () => {
+    const text = '<img '.repeat(13000);
+    const xml = rssOf(Array.from({ length: 200 }, (_, i) => `<item><title>t${i}</title><description><![CDATA[${i}${text}]]></description></item>`).join(''));
+    const t = Date.now();
+    assert.strictEqual(parseFeed(xml, 'https://ex.org/').length, 200);
+    const ms = Date.now() - t;
+    assert.ok(ms < 4000, `took ${ms} ms`);
 });

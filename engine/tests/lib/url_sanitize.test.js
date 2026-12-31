@@ -270,6 +270,19 @@ test('Security: URL sanitization extras (#31 review)', async (t) => {
         const bad = await attrOf('<img srcset="{u} 1x, /ok.png 2x">', 'img', 'srcset', { u: 'data:image/svg+xml;base64,AAAA' });
         assert.strictEqual(bad, '/ok.png 2x');
     });
+    await t.test('srcset: the commas after a URL and the spaces at the end are left out', async () => {
+        assert.strictEqual(await attrOf('<img srcset="{u}">', 'img', 'srcset', { u: ' /a.png,,, 2x, /b.png 2x \n\t' }), '/a.png, /b.png 2x');
+        assert.strictEqual(await attrOf('<img srcset="{u}">', 'img', 'srcset', { u: ' ,, , ' }), '');
+    });
+    await t.test('long values are checked in a short time', async () => {
+        const n = 200000;
+        const start = Date.now();
+        assert.strictEqual(await attrOf('<img srcset="{u}">', 'img', 'srcset', { u: '/a.png 1x,' + ' '.repeat(n) }), '/a.png 1x');
+        assert.strictEqual(await attrOf('<img srcset="{u}">', 'img', 'srcset', { u: '/a' + ','.repeat(n) + 'b' }), '/a' + ','.repeat(n) + 'b');
+        assert.strictEqual(await attrOf('<a href="{u}">x</a>', 'a', 'href', { u: '/a' + ' '.repeat(n) + 'b' }), '/a' + ' '.repeat(n) + 'b');
+        const ms = Date.now() - start;
+        assert.ok(ms < 3000, `took ${ms} ms`);
+    });
     await t.test('srcset candidate without descriptor', async () => {
         const v = await attrOf('<img srcset="/a.png, {u}">', 'img', 'srcset', { u: 'javascript:alert(1)' });
         for (const u of srcsetUrls(v)) assert.ok(isSafeUrl(u), v);

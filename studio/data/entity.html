@@ -28,13 +28,14 @@
 
         <div class="stack" data-t-include="_parts/data-file.html"></div>
 
-        <div class="card" data-t-if="sync.conflict !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
+        <div class="card" data-t-if="sync.conflict !sync.isSame !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
             <span class="section-label">{t.datafile.title}</span>
             <p style="color: #f59e0b;">{t.sync.conflict}</p>
             <p style="font-size: 0.9rem; color: var(--text-muted);">
                 {t.sync.conflictAbout}
             </p>
             <p data-t-if="sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">{sync.unwritable}</p>
+            <p data-t-if="sync.password" style="font-size: 0.9rem; color: var(--text-muted);">{t.sync.onlyUseFile}</p>
             <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
                 <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
                     <input type="hidden" name="use" value="file">
@@ -63,14 +64,15 @@
             <p style="font-size: 0.85rem;"><a href="/data/backups.html?project={?project}" style="text-decoration: underline;">{t.common.backups}</a></p>
         </div>
 
-        <div class="card" data-t-if="sync.dataChanged !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
+        <div class="card" data-t-if="sync.dataChanged !sync.isSame !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
             <span class="section-label">{t.datafile.title}</span>
             <p style="color: #f59e0b;">{t.sync.dataChanged}</p>
             <p style="font-size: 0.9rem; color: var(--text-muted);">
                 {t.sync.dataChangedAbout}
             </p>
             <p data-t-if="sync.unwritable" style="font-size: 0.9rem; color: var(--text-muted);">{sync.unwritable}</p>
-            <p style="font-size: 0.9rem; color: var(--text-muted);">{t.sync.chooseOne}</p>
+            <p data-t-if="sync.password" style="font-size: 0.9rem; color: var(--text-muted);">{t.sync.onlyUseFile}</p>
+            <p data-t-if="!sync.password" style="font-size: 0.9rem; color: var(--text-muted);">{t.sync.chooseOne}</p>
             <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
                 <form method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
                     <input type="hidden" name="use" value="file">
@@ -97,6 +99,22 @@
                 {t.sync.saveFileAbout}
             </p>
             <p style="font-size: 0.85rem;"><a href="/data/backups.html?project={?project}" style="text-decoration: underline;">{t.common.backups}</a></p>
+        </div>
+
+        <div class="card" data-t-if="sync.isSame !datafile.isDamaged" style="margin-bottom: 2rem;">
+            <span class="section-label">{t.datafile.title}</span>
+            <p data-t-if="sync.password" style="font-size: 0.9rem; color: var(--text-muted);">{sync.unwritable}</p>
+            <p data-t-if="!sync.password" style="font-size: 0.9rem; color: var(--text-muted);">
+                {t.sync.same}
+            </p>
+            <form data-t-if="!sync.password" method="POST" action="/_sys/studio/records/sync?project={?project}&entity={?entity}">
+                <input type="hidden" name="use" value="data">
+                <input type="hidden" name="data-t-redirect" value="/data/entity.html?project={?project}&entity={?entity}">
+                <button type="submit" class="btn-secondary">{t.sync.saveFile}</button>
+            </form>
+            <p data-t-if="!sync.password" style="font-size: 0.85rem; color: #f59e0b;">
+                {t.sync.saveFileAbout}
+            </p>
         </div>
 
         <div class="card" data-t-if="sync.file !sync.conflict !sync.dataChanged !datafile.isDamaged" style="margin-bottom: 2rem;">
