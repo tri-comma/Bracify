@@ -248,7 +248,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
   and data source addresses (#130). Before, every second one stayed on the page as it was written. The search for placeholders is now in one place.
 - "Scaffold" in Studio now adds `<meta name="bracify-access" content="admin">` to both pages when a form that anyone can send has
   an email field or `data-t-notify` (#130), so that only the administrator can open them on the published site. It is also added when a page
-  of the project cannot be read. Such pages also get the values of password fields. If everyone may see the content, delete that line from `index.html`. Pages you already have are not
+  of the project cannot be read. Such pages also get the values of password fields, unless a form of that data has `data-t-notify`. If everyone may see the content, delete that line from `index.html`. Pages you already have are not
   changed: add the line to their `<head>` yourself.
 - "Edit" on Studio's Data screen no longer changes a choice whose stored value is empty or is not one of the choices (#130). Before, the first
   choice was shown and saved, even when you edited another field. Now the stored value is shown as one more choice and stays as it is until you choose another.
@@ -561,7 +561,7 @@ change needs nothing from you. Otherwise check these in order. The other changes
   データの取得先のどれでも同じです。以前は 1 つおきに、書いたままの文字が残っていました。置き換えの探し方を 1 つにまとめました。
 - Studio の「一覧・編集ページを作る」で、だれでも送れるフォームにメールアドレスの欄か `data-t-notify` があるときは、2 つのページに
   `<meta name="bracify-access" content="admin">` を付けるようにしました（#130）。公開したサイトでは管理者だけが開けます。読み取れない
-  ページがあるときも付けます。付いたページには、パスワードの項目の値も渡ります。だれに見せてもよい内容なら、`index.html` のその行を消してください。すでにあるページは変わりません。
+  ページがあるときも付けます。付いたページには、パスワードの項目の値も渡ります（`data-t-notify` のあるフォームのデータを除く）。だれに見せてもよい内容なら、`index.html` のその行を消してください。すでにあるページは変わりません。
   付けたいときは、`<head>` にその行を書いてください。
 - Studio の「データ」の「編集」で、選択肢から選ぶ項目の今の値が空か、選択肢に無いとき、保存しても値が変わらなくなりました（#130）。
   以前は最初の選択肢が選ばれて表示され、ほかの項目だけを直しても、その値で保存されていました。今の値も選択肢に加えて表示し、

@@ -119,7 +119,7 @@ The server records the number of refused sends (per reason) and the entities abo
 
 - In the preview they open without logging in. On a published site, set the [admin password](#setting-the-admin-password) and log in to open them. They are not part of a [static export](./deployment.md#what-does-not-work-on-a-static-host).
 - **To remove it**: when the content may be seen by everyone, delete the line `<meta name="bracify-access" content="admin">` in the `<head>` of `index.html`. Anyone can then see the records of that entity (fields that are not in the list can be read in the page source too). "Edit" and "Delete" stay for the administrator only. We recommend keeping the line in `edit.html` (only the administrator edits).
-- If there are password fields, their values are handed to the two pages with this `<meta>` too. The input in `edit.html` shows the value, and saving it empty removes the password ([password fields](./data-api.md#password-fields)).
+- If there are password fields, their values are handed to the two pages with this `<meta>` too. The input in `edit.html` shows the value, and saving it empty removes the password. For data sent through a form with `data-t-notify` they are not handed over: the input is empty, and saving it empty keeps the password ([password fields](./data-api.md#password-fields)).
 - Pages that already exist are not changed. To protect them, write the `<meta>` above in their `<head>`.
 
 ## Using the login state (`{_sys.user.role}`)
