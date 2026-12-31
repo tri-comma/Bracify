@@ -104,7 +104,7 @@ if (mode === 'studio') (async () => {
 | A-03 | 部品とレイアウト: データのあるページが 1 つでもあれば、共通の一覧は出さない。どのページにも無ければ 1 件だけ。`{ }` は 1 ページでも無ければ出す。調べきれないファイルや `{ }` の include があれば、一覧の名前は出さない | `a list of a layout is wrong only when`、`a { } of a part`、`a page with the element twice`、`a part that shows its elements` |
 | A-04 | どのページも読まない部品と、`_` で始まるフォルダは、ページとして調べない。消える要素の中の名前を重ねて出さない | `which files are pages`、`finds: an element that is taken out, but nothing inside it` |
 | A-05 | 項目名の誤検出（`body` で）: 一部のレコードだけの `{articles.price}`、関連 `{articles.author.name}`、システムの `{articles.id} {articles._created_at}`、同じページのフォームにだけある `<form method="POST" action="…"><input name="body"></form>{articles.body}`、データが空（`'_sys/data/articles.json=[]'`）の `{articles.any}` | どれも `E=0 W=0`。`data.db` にだけある項目は `fields that only data.db has` と `studio_check.test.js` の `the fields of data.db count` |
-| A-06 | 正しいサイト: `examples/bracify-books`、テンプレート 3 種・白紙（日英）、それに Studio の雛形を足したもの | `the examples, the templates, a blank project`。エラー 0。注意は、紹介サイトの `contacts` の一覧の `private-list` だけ。`node $W/ck.cjs dir $R/examples/bracify-books` も `E=0 W=0` |
+| A-06 | 正しいサイト: `examples/bracify-books`、テンプレート 3 種・白紙（日英）、それに Studio の雛形を足したもの | `the examples, the templates, a blank project`。エラーも注意も 0。`node $W/ck.cjs dir $R/examples/bracify-books` も `E=0 W=0` |
 | A-07 | 調べない場所（`body` で）: `x` と、`<!DOCTYPE html><p data-t-if="a==b">x</p>` を入れた `node_modules/a/x.html`・`_sys/x.html`・`.x/x.html`・`.x.html` | `E=0 W=0`。同じ中身の `a/x.html` なら E `if-format` と W `script-missing` の 2 件 |
 
 ### B. チェックの画面（画）

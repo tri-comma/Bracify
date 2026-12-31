@@ -345,7 +345,7 @@ Publishing again does not replace the data on the server, so you fix it on the s
 1. Set the [admin password](./auth.md#setting-the-admin-password) (not needed if it is already set).
 2. If the file on your computer (`_sys/data/<entity>.json`) is wrapped in `[ ]`, fix it with the steps of [A project on your computer](#a-project-on-your-computer) above.
 3. In Studio's data manager, press "Scaffold" for the entity. This makes `<entity>/index.html` and `<entity>/edit.html` (not if pages with the same names exist: if Scaffold made them earlier, use them as they are; otherwise rename them first).
-4. Write `<meta name="bracify-access" content="admin">` in the `<head>` of both pages (without it, anyone can see the content).
+4. Check that the `<head>` of both pages has `<meta name="bracify-access" content="admin">`, and write it if it does not (without it, anyone can see the content).
 5. Write `<pre>{site | json}</pre>` just below `<body>` in `index.html` (`site` is the name of the entity).
 6. Publish.
 7. In a browser that is not logged in, open `/<entity>/index.html` on the site and log in (if you are not asked to log in, step 4 is missing: fix it and publish again at once). Every field of the two records is shown with its `id`. Password fields are shown too, so open it where nobody else can see.

@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const { check, LIMITS } = require('../../server/check/index.cjs');
 const { isNear } = require('../../server/check/rules.cjs');
 const scanner = require('../../server/schema-scanner.cjs');
+const { readInclude } = require('../../server/public-path.cjs');
 const Projects = require('../../server/studio-projects.cjs');
 const Templates = require('../../server/studio-templates.cjs');
 const i18n = require('../../server/studio-i18n/index.cjs');
@@ -318,11 +319,13 @@ test('the examples, the templates, a blank project and the pages that Studio mak
             const r = await run(dir);
             assert.deepStrictEqual([r.found, r.skipped], [[], []], `${language} ${id}`);
             const records = Object.fromEntries(fs.readdirSync(path.join(dir, '_sys/data')).filter(f => f.endsWith('.json')).map(f => [f.slice(0, -5), [].concat(JSON.parse(fs.readFileSync(path.join(dir, '_sys/data', f), 'utf8')))]));
+            const { allForms } = await scanner.scanProjectWriteSchema(dir, (p) => readInclude(dir, p, null, () => { }), { warn: () => { } });
             for (const schema of scanner.scan(dir, { records })) {
-                for (const [rel, content] of Object.entries({ ...scanner.scaffoldFiles(schema), ...scanner.inboxFile(schema) })) if (typeof content === 'string' && !fs.existsSync(path.join(dir, rel))) write(dir, { [rel]: content });
+                const admin = scanner.takesVisitorData(allForms.get(schema.entity));
+                assert.strictEqual(admin, id === 'company' && schema.entity === 'contacts', `${id} ${schema.entity}`);
+                for (const [rel, content] of Object.entries({ ...scanner.scaffoldFiles(schema, { admin }), ...scanner.inboxFile(schema) })) if (typeof content === 'string' && !fs.existsSync(path.join(dir, rel))) write(dir, { [rel]: content });
             }
-            // The list page of what visitors sent has no protection, so this warning is right
-            assert.deepStrictEqual((await run(dir)).items.map(i => [i.level, i.rule, i.params.entity]), id === 'company' ? [['warning', 'private-list', 'contacts']] : [], `${language} ${id} with the pages of Studio`);
+            assert.deepStrictEqual((await run(dir)).found, [], `${language} ${id} with the pages of Studio`);
         }
     }
 });

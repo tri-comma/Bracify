@@ -929,16 +929,16 @@ const factory = function () {
 
         if (hasNestedPlaceholder(exprStr)) return exprStr;
 
-        return exprStr.replace(/(^|[^\\])((?:\\\\)*)\{\s*([^{}|]+?)\s*(?:\|\s*([^}]+?)\s*)?\}/g, (match, prefix0, bs, key, pipeExpr) => {
-            // An even run of backslashes before '{' is escaped backslashes, not an escaped brace.
-            const prefix = prefix0 + bs;
-            const { val } = evaluatePlaceholder(key, pipeExpr, data, ctx);
-            // Return original match if value is undefined (preserves template for SSR/CSR later)
-            if (val === undefined) return match;
+        // One pass over the template's own text: a value that holds braces is never read again.
+        return scanPlaceholders(exprStr).map(part => {
+            if (typeof part === 'string') return part;
+            const { val } = evaluatePlaceholder(part.key, part.pipeExpr, data, ctx);
+            // The placeholder stays if the value is undefined (preserves template for SSR/CSR later)
+            if (val === undefined) return part.match;
             // ctx.encodeOutput: the value lands inside a URL query, so it must stay a single parameter value.
-            if (ctx && ctx.encodeOutput) return prefix + encodeValue(val);
-            return prefix + (escapeOutput ? escapeBound(val) : toText(val));
-        });
+            if (ctx && ctx.encodeOutput) return encodeValue(val);
+            return escapeOutput ? escapeBound(val) : toText(val);
+        }).join('');
     }
 
     // --- Conditional Logic (Data API Style) ---
@@ -1567,9 +1567,9 @@ const factory = function () {
         return { form: BLOCK_PARENTS.includes(box.tagName) ? 'block' : 'inline', links: !parent.closest('a, button') };
     }
 
-    // Splits a text into the template's own strings and its placeholders ({ match, key, pipeExpr }). Used only for text nodes
-    // with an HTML pipe: unlike the expression of resolveValue() it also finds a placeholder right after another one.
-    // The backslashes are counted before the body is read, and nothing backtracks, so the time stays linear.
+    // Splits a text into the template's own strings and its placeholders ({ match, key, pipeExpr }): the only search for { }, used by
+    // resolveValue() and for the HTML pipes. key may have spaces around it. An odd run of backslashes before '{' escapes the brace,
+    // an even one is escaped backslashes.
     const PLACEHOLDER_KEY = /[^{}|]*/y;
     function scanPlaceholders(text) {
         const parts = [];

@@ -829,8 +829,14 @@ const inputFor = (f, withId) => {
     return `<input type="${esc(type)}" ${idAttr}${attrs.join(' ')}>`;
 };
 
-// Generates {'<entity>/index.html': ..., '<entity>/edit.html': ...} using only documented Bracify attributes
-const scaffoldFiles = (schema) => {
+// Whether an entity takes what visitors sent: a new record by a public form with an email field or data-t-notify.
+// forms: those of the entity in allForms of scanProjectWriteSchema(), if any
+const takesVisitorData = (forms) => (forms || []).some(f => f.kind === 'POST' && f.access === 'public' && (f.notify || f.emailFields.length > 0));
+
+// Generates {'<entity>/index.html': ..., '<entity>/edit.html': ...} using only documented Bracify attributes.
+// opts.admin: only the administrator can open them
+const scaffoldFiles = (schema, opts = {}) => {
+    const access = opts.admin ? '\n    <meta name="bracify-access" content="admin">' : '';
     const e = schema.entity;
     const fields = schema.fields.filter(f => f.name !== 'id' && f.type !== 'object');
     const listed = fields.filter(f => f.type !== 'password'); // the list page does not get a password
@@ -848,7 +854,7 @@ const scaffoldFiles = (schema) => {
 <html lang="${current()}">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">${access}
     <title>${esc(title)}</title>
     <link data-t-source="${e}" href="_sys/data/${e}.json">
     <script src="../bracify.js"></script>
@@ -894,7 +900,7 @@ const scaffoldFiles = (schema) => {
 <html lang="${current()}">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">${access}
     <title>${esc(t('scaffold.editTitle', { entity: e }))}</title>
     <link data-t-source="${e}" href="_sys/data/${e}.json?id={?id}&_limit=1">
     <script src="../bracify.js"></script>
@@ -1118,7 +1124,7 @@ const scanFailure = (e) => {
 // fields, see fieldNamesOf in ssr-data.cjs).
 // resolveInclude(path) returns a partial's HTML, '' when refused, null when missing, and throws when it cannot be read.
 // Throws when a file cannot be read (see scanFailure): the caller must not take the result for complete. A folder without the permission to read
-// it is only reported with warn(line): one folder that has nothing to do with the site must not stop all of its data.
+// it is only reported with warn(line) and `hasUnreadFolder`: one folder that has nothing to do with the site must not stop all of its data.
 async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } } = {}) {
     const byEntity = new Map();
     const publicAccess = new Map();
@@ -1176,11 +1182,13 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
     const usedLayouts = new Set();
     const scanned = []; // { key, forms, namesOnly } per scanned file
     const dots = [], htm = [];
+    let hasUnreadFolder = false;
     const relOf = (file) => path.relative(rootDir, file).split(path.sep).join('/');
     const files = walkHtml(rootDir, {
         dots, htm,
         onError: (e, dir) => {
             if (dir === rootDir || !['EACCES', 'EPERM'].includes(e.code)) throw unread(e, relOf(dir) || '.');
+            hasUnreadFolder = true;
             warn(`[Bracify] WARNING: the folder ${logText(relOf(dir))} cannot be read (no permission), so password fields that only its forms have are not known`);
         }
     });
@@ -1247,7 +1255,8 @@ async function scanProjectWriteSchema(root, resolveInclude, { warn = () => { } }
     byEntity.publicAccess = publicAccess;
     byEntity.allForms = allForms;
     byEntity.nameForms = nameForms;
+    byEntity.hasUnreadFolder = hasUnreadFolder;
     return byEntity;
 }
 
-module.exports = { FIELD_NAME_RE, isIndex, scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };
+module.exports = { FIELD_NAME_RE, isIndex, scanProjectWriteSchema, scanFailure, inboxFile, scan, isMultiline, validateRecord, validateRecordErrors, scanWriteForms, validateWriteForms, validateWriteFormsErrors, buildTypePlan, typeErrors, typeErrorsStructured, legacyText, coerceRecord, getPath, setPath, deletePath, walkHtml, takesVisitorData, scaffoldFiles, isValidEntityName, entityFromHref, isConfirmForm, formKind };

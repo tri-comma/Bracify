@@ -2,7 +2,7 @@
 // includes together, and judge names, conditions and paths the way the engine does. What is not certain is a warning or left out:
 // an error in correct HTML is worse than a mistake that is not found.
 const Bracify = require('../../lib/engine.cjs');
-const { entityFromHref, isValidEntityName, formKind } = require('../schema-scanner.cjs');
+const { entityFromHref, isValidEntityName, formKind, takesVisitorData } = require('../schema-scanner.cjs');
 const { VALID_HREF } = require('../ssr-data.cjs');
 const { isFeedHref } = require('../feeds.cjs');
 
@@ -168,8 +168,7 @@ function searchWildcard(page, el) {
 function privateList(page, el) {
     const href = el.getAttribute('href') || '', entity = isFeedHref(href) ? null : entityFromHref(href);
     if (!entity || page.isProtected || page.isOpen || /[?&](?:_fields|id)=/.test(href)) return;
-    const forms = (page.project.forms && page.project.forms.allForms.get(entity)) || [];
-    if (forms.some(f => f.kind === 'POST' && f.access === 'public' && (f.notify || f.emailFields.length))) page.add('private-list', 'warning', el, entity, { entity }, { attr: 'data-t-source' });
+    if (page.project.forms && takesVisitorData(page.project.forms.allForms.get(entity))) page.add('private-list', 'warning', el, entity, { entity }, { attr: 'data-t-source' });
 }
 
 // --- Includes: the elements that are left after the engine put the page together ---
