@@ -273,6 +273,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Studio for Windows and Mac can be downloaded as a zip: extract it and start it, without Node.js (#116). The downloads
   are not signed, so a warning appears the first time. See [Install and Start](./docs/en/install.md). On Linux, start
   Studio from source as before.
+- Forms are saved in local mode too (#56): open a page as a file in Chrome or Edge, select the project folder, and an ordinary
+  `<form>` creates, updates and deletes records in `_sys/data/*.json`, without a server or Studio. The HTML is the same as on
+  the server. The browser asks before the first save whether files may be changed, and no longer when a page is opened.
+  Records you did not change stay as they are in the file. Forms with passwords, chosen files, a confirmation page or a
+  member login are refused with a message. In a project you already have, replace its `bracify.js` with the new one, and
+  select the folder once more with "Disconnect Folder". See [Saving forms](./docs/en/local-mode.md#saving-forms).
 
 #### Fixes
 
@@ -621,6 +627,13 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Windows と Mac 向けの Studio を zip でダウンロードし、展開するだけで起動できるようになりました。Node.js は要りません
   （#116）。署名が付いていないため、初めて起動するときに警告が出ます。手順は
   [インストールと起動](./docs/ja/install.md)にあります。Linux では、これまでどおりソースから起動します。
+- ローカルモードでもフォームを保存できるようになりました（#56）。Chrome か Edge でページをファイルのまま開き、プロジェクトの
+  フォルダを選べば、ふつうの `<form>` で `_sys/data/*.json` のデータを登録・更新・削除できます。サーバーも Studio も要らず、
+  HTML の書き方はサーバーと同じです。ファイルを変更してよいかは、最初に保存するときにブラウザが確認します（ページを開いた
+  だけでは聞かれなくなりました）。変えていないレコードは、ファイルの中でそのまま残ります。パスワード・選んだファイル・
+  確認画面・会員のログインがあるフォームは、理由を出して断ります。今あるプロジェクトでは、`bracify.js` を新しいものに
+  置き換え、「Disconnect Folder」を押してフォルダを一度選び直してください。[フォームの保存](./docs/ja/local-mode.md#フォームの保存)
+  を参照してください。
 
 #### 修正
 

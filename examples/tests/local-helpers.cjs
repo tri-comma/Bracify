@@ -8,33 +8,62 @@ const { pathToFileURL } = require('url');
 const { JSDOM, ResourceLoader, VirtualConsole } = require('jsdom');
 const { ENGINE_LIB } = require('./helpers.cjs');
 
+const named = (name, message = '') => Object.assign(new Error(`${name}: ${message}`), { name });
+
+// env (shared by all handles of a folder): what the browser would do.
+//   permission: { read, readwrite } ('granted', 'prompt', 'denied'); answer: what the person chooses when asked ('granted' ...)
+//   asked: the modes that were asked for; writes: the files written; fail(step, name): may throw (steps: create, open, write, close, read)
+const newEnv = () => ({ permission: { read: 'granted', readwrite: 'granted' }, answer: 'granted', asked: [], writes: [], fail: () => { } });
+
 class FsFileHandle {
-    constructor(p) { this.kind = 'file'; this.name = path.basename(p); this.p = p; }
+    constructor(p, env = newEnv()) { this.kind = 'file'; this.name = path.basename(p); this.p = p; this.env = env; }
     async getFile() {
-        const content = fs.readFileSync(this.p, 'utf8');
-        return { name: this.name, text: async () => content };
+        await this.env.fail('read', this.name);
+        const bytes = fs.readFileSync(this.p);
+        return { name: this.name, size: bytes.length, text: async () => bytes.toString('utf8'), arrayBuffer: async () => new Uint8Array(bytes).buffer };
     }
+    // Like the browser: the file changes only in close()
     async createWritable() {
-        const p = this.p;
-        let buf = '';
-        return { write: async (d) => { buf += d; }, close: async () => { fs.writeFileSync(p, buf); } };
+        if (this.env.permission.readwrite !== 'granted') throw named('NotAllowedError');
+        await this.env.fail('open', this.name);
+        let buf = '', isOpen = true;
+        return {
+            write: async (d) => { await this.env.fail('write', this.name); buf += d; },
+            close: async () => {
+                if (!isOpen) throw new TypeError('closed');
+                await this.env.fail('close', this.name);
+                isOpen = false;
+                fs.writeFileSync(this.p, buf);
+                this.env.writes.push(this.name);
+            },
+            abort: async () => { isOpen = false; }
+        };
     }
 }
 
 class FsDirHandle {
-    constructor(p) { this.kind = 'directory'; this.name = path.basename(p); this.p = p; }
-    async getDirectoryHandle(name) {
+    constructor(p, env = newEnv()) { this.kind = 'directory'; this.name = path.basename(p); this.p = p; this.env = env; }
+    async get(name, { create = false } = {}, isDir = false) {
         const full = path.join(this.p, name);
-        if (fs.existsSync(full) && fs.statSync(full).isDirectory()) return new FsDirHandle(full);
-        throw new Error('NotFoundError: ' + name);
+        if (!fs.existsSync(full)) {
+            if (!create) throw named('NotFoundError', name);
+            if (this.env.permission.readwrite !== 'granted') throw named('NotAllowedError');
+            await this.env.fail('create', name);
+            if (isDir) fs.mkdirSync(full); else fs.writeFileSync(full, '');
+        }
+        if (fs.statSync(full).isDirectory() !== isDir) throw named('TypeMismatchError', name);
+        return isDir ? new FsDirHandle(full, this.env) : new FsFileHandle(full, this.env);
     }
-    async getFileHandle(name) {
-        const full = path.join(this.p, name);
-        if (fs.existsSync(full) && fs.statSync(full).isFile()) return new FsFileHandle(full);
-        throw new Error('NotFoundError: ' + name);
+    async getDirectoryHandle(name, options) { return this.get(name, options, true); }
+    async getFileHandle(name, options) { return this.get(name, options, false); }
+    async removeEntry(name) { fs.unlinkSync(path.join(this.p, name)); }
+    async isSameEntry(other) { return other.p === this.p; }
+    async queryPermission({ mode = 'read' } = {}) { return this.env.permission[mode]; }
+    async requestPermission({ mode = 'read' } = {}) {
+        this.env.asked.push(mode);
+        if (this.env.permission[mode] === 'prompt') this.env.permission[mode] = this.env.answer;
+        return this.env.permission[mode];
     }
-    async queryPermission() { return 'granted'; }
-    async requestPermission() { return 'granted'; }
 }
 
 // Minimal IndexedDB stub (object stores as Maps) so the engine can persist/restore the folder handle.
@@ -98,6 +127,9 @@ const GLOBAL_KEYS = ['window', 'document', 'DOMParser', 'history', 'location', '
  * @param {string} [o.query]        query string without '?'
  * @param {boolean} [o.connected]   a folder handle is stored (True Zero Server mode) - default true
  * @param {boolean} [o.noPicker]    browser without File System Access API
+ * @param {string} [o.folder]       the selected folder - default: o.root
+ * @param {string|null} [o.rootPath] the path saved with the folder (null: a folder selected with an older bracify.js)
+ * @param {object} [o.env]          see newEnv()
  */
 function bootLocal(o) {
     const page = o.page || 'index.html';
@@ -106,8 +138,10 @@ function bootLocal(o) {
     const url = pathToFileURL(file).href + (o.query ? '?' + o.query : '');
     const dom = new JSDOM(html, { url, resources: new Offline(), runScripts: 'dangerously', virtualConsole: new VirtualConsole() });
     const win = dom.window;
-    const rootHandle = new FsDirHandle(o.root);
-    const idb = createFakeIndexedDB(o.connected === false ? {} : { root: rootHandle });
+    const folder = o.folder || o.root;
+    const rootHandle = new FsDirHandle(folder, Object.assign(newEnv(), o.env));
+    const rootPath = o.rootPath !== undefined ? o.rootPath : decodeURIComponent(pathToFileURL(folder).pathname);
+    const idb = createFakeIndexedDB(o.connected === false ? {} : { root: rootHandle, ...(rootPath === null ? {} : { rootPath: { handle: rootHandle, path: rootPath } }) });
     win.indexedDB = idb;
     if (!o.noPicker) win.showDirectoryPicker = async () => rootHandle;
     win.scrollTo = () => { };
@@ -133,7 +167,7 @@ function bootLocal(o) {
     const Bracify = require(enginePath); // registers the DOMContentLoaded bootstrap + SPA link/form interception
     const doc = win.document;
     const api = {
-        dom, win, doc, Bracify, idb, rootHandle,
+        dom, win, doc, Bracify, idb, rootHandle, env: rootHandle.env,
         /** Wait until the engine finished rendering the current page (Disconnect button is the last thing it adds). */
         ready: () => until(() => doc.getElementById('bracify-disconnect-btn'), 6000, 'engine render (' + page + ')'),
         /** Click an SPA link and wait for the re-render. */
@@ -152,6 +186,21 @@ function bootLocal(o) {
             form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
             await api.ready();
         },
+        /** The text of the notice of a save, '' without one. */
+        notice: () => { const el = doc.querySelector('#bracify-save-notice span'); return el ? el.textContent : ''; },
+        /**
+         * Presses the submit button of a form that saves data, and waits until the page was made again or a notice is shown.
+         * @param {HTMLFormElement|string} form  @param {HTMLElement} [button] default: the first submit button
+         */
+        async save(form, button) {
+            if (typeof form === 'string') form = doc.querySelector(form);
+            const btn = doc.getElementById('bracify-disconnect-btn');
+            if (btn) btn.remove();
+            form.noValidate = true; // the checks of the engine, not those of the browser
+            form.requestSubmit(button || form.querySelector('button:not([type=button]), input[type=submit]') || undefined);
+            await until(() => doc.getElementById('bracify-disconnect-btn') || doc.getElementById('bracify-save-notice'), 6000, 'the end of the save');
+            await wait(30); // a notice may come after the page
+        },
         cleanup() {
             for (const k of GLOBAL_KEYS) {
                 if (saved[k]) Object.defineProperty(globalThis, k, saved[k]); else delete globalThis[k];
@@ -163,4 +212,4 @@ function bootLocal(o) {
     return api;
 }
 
-module.exports = { FsDirHandle, FsFileHandle, createFakeIndexedDB, bootLocal, until, wait };
+module.exports = { newEnv, FsDirHandle, FsFileHandle, createFakeIndexedDB, bootLocal, until, wait };

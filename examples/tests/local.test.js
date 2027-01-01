@@ -19,7 +19,7 @@ const titles = (doc) => texts(doc, 'tbody tr td:nth-child(2) a');
 /** Everything a user can see or submit in <main>: text, form control state and link targets. */
 function snapshot(doc) {
     const main = doc.querySelector('main');
-    // The spam protection fields of public forms (#124) are added only by the server: local mode has no writes (#56).
+    // The spam protection fields of public forms (#124) are added only by the server.
     main.querySelectorAll('input[name="data-t-ts"]').forEach(el => el.remove());
     main.querySelectorAll('input[name="data-t-hp"]').forEach(el => (el.closest('[aria-hidden="true"]') || el).remove());
     return {
@@ -320,6 +320,76 @@ describe('Bracify Books: local mode (file:// + File System Access API)', () => {
                     assert.ok(check(b.doc), 'after clicking ' + sel + ' -> ' + text(b.doc.querySelector('main')).slice(0, 120));
                 }
             } finally { b.cleanup(); }
+        });
+    });
+
+    describe('saving forms (#56)', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const sqlite3 = require('sqlite3');
+        const fill = (doc, values) => {
+            for (const [name, value] of Object.entries(values)) {
+                const els = Array.from(doc.querySelectorAll(`form[method=POST] [name="${name}"]`));
+                assert.ok(els.length, name);
+                if (els[0].type === 'radio') els.find(el => el.value === value).checked = true;
+                else if (els[0].type === 'checkbox') els[0].checked = value;
+                else els[0].value = value;
+            }
+        };
+
+        test('creating, editing and deleting with the forms of the app: the JSON files hold what the server saves for the same sends', async () => {
+            const dir = h.makeAppCopy(), serverDir = h.makeAppCopy();
+            const own = await h.startServer(serverDir);
+            const file = (name) => path.join(dir, '_sys', 'data', name + '.json');
+            const read = (name) => JSON.parse(fs.readFileSync(file(name), 'utf8'));
+            const before = fs.readFileSync(file('books'), 'utf8');
+            // Opens a page, fills its form, sends it to the server too, saves it and returns what the next page shows
+            const save = async (pageWithQuery, values, sel, check) => {
+                const [page, query] = pageWithQuery.split('?');
+                const b = bootLocal({ root: dir, page, query });
+                try {
+                    await b.ready();
+                    fill(b.doc, values);
+                    const form = b.doc.querySelector(sel);
+                    const pairs = Array.from(new b.win.FormData(form).entries(), ([k, v]) => [k, v.replace(/\r?\n/g, '\r\n')]); // as a browser sends it
+                    if (form.hasAttribute('data-t-access')) pairs.push(['data-t-hp', ''], ['data-t-ts', await h.fetchAgedToken(own.base + '/' + pageWithQuery)]);
+                    const res = await fetch(own.base + form.getAttribute('action'), {
+                        method: 'POST', redirect: 'manual', body: new URLSearchParams(pairs).toString(),
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: own.base, Referer: own.base + '/' + pageWithQuery }
+                    });
+                    assert.doesNotMatch(res.headers.get('location'), /error=/, pageWithQuery);
+                    await b.save(form);
+                    assert.strictEqual(b.notice(), '', pageWithQuery);
+                    await check(b);
+                } finally { b.cleanup(); }
+            };
+            try {
+                await save('book-new.html', { title: 'Local Book', author_id: '4', category_id: '4', year: '2026', price: '900', 'tags.0': 'new', 'meta.isbn': '978-1', summary: 'a\r\nb' }, 'form[method=POST]', () => {
+                    assert.ok(fs.readFileSync(file('books'), 'utf8').startsWith(before.trimEnd().slice(0, -1).trimEnd() + ','), 'the other books keep every character');
+                });
+                await save('book-edit.html?id=1', { title: 'Renamed', featured: false, 'tags.1': 'changed', price: '' }, 'form[action*="PUT"]', (b) => {
+                    assert.strictEqual(text(b.doc.querySelector('article h2')), 'Renamed');
+                });
+                await save('book-edit.html?id=2', {}, 'form[action*="DELETE"]', (b) => assert.ok(!titles(b.doc).includes('Kitchen Physics')));
+                await save('author-new.html', { name: 'New Author', country: 'JP' }, 'form[method=POST]', (b) => assert.ok(text(b.doc.querySelector('main')).includes('New Author')));
+                await save('author-edit.html?id=3', { name: 'Edited Author' }, 'form[method=POST]', (b) => assert.ok(text(b.doc.querySelector('main')).includes('Edited Author')));
+                await save('book.html?id=3', { reviewer: 'Me', rating: '4', comment: 'Good' }, 'form[action*="reviews"]', (b) => assert.ok(text(b.doc.querySelector('.reviews')).includes('Good')));
+                await own.stop();
+                const db = new sqlite3.Database(path.join(serverDir, '_sys', 'data.db'));
+                const all = (sql, params) => new Promise((resolve, reject) => db.all(sql, params, (e, rows) => e ? reject(e) : resolve(rows)));
+                // (ids and times are made anew on each side)
+                const plain = (list, seeds) => list.map(({ _created_at, _updated_at, ...r }) => ({ ...r, id: seeds.has(String(r.id)) ? String(r.id) : 'new' })).sort((a, b) => (a.id < b.id ? -1 : 1));
+                for (const name of ['books', 'authors', 'reviews', 'categories']) {
+                    const seeds = new Set(JSON.parse(fs.readFileSync(path.join(h.APP_DIR, '_sys', 'data', name + '.json'), 'utf8')).map(r => String(r.id)));
+                    const rows = (await all('SELECT id, value FROM data_records WHERE entity = ?', [name])).map(r => ({ ...JSON.parse(r.value), id: r.id }));
+                    assert.deepStrictEqual(plain(read(name), seeds), plain(rows, seeds), name);
+                }
+                await new Promise(r => db.close(r));
+            } finally {
+                await own.stop();
+                await h.removeDir(dir);
+                await h.removeDir(serverDir);
+            }
         });
     });
 

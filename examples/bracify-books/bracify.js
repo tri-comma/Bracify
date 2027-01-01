@@ -2960,6 +2960,47 @@ const factory = function () {
             return result;
         };
 
+        // The pairs of a form ([name, value], in order) as the server reads them from the body (body-parser with qs), for local mode.
+        // A name that qs would read in a surprising way (a mixed with a[b], a[][x], a[b].c ...) throws an Error with the code badName.
+        const parsePairs = (pairs) => {
+            const maxIndex = Math.max(100, pairs.length); // from here on qs makes an object of a list
+            const bad = (name) => Object.assign(new Error('badName'), { code: 'badName', name });
+            const newNode = () => ({ kind: '', children: new Map(), values: [] });
+            const root = newNode();
+            const nodes = new Map([[root, '']]); // in order, with the name that made each
+            for (const [name, value] of pairs) {
+                if (!name) continue;
+                const m = name.includes('[') ? /^([^[\]]+)((?:\[[^[\]]*\])+)$/.exec(name) : [name, name, ''];
+                if (!m) throw bad(name);
+                const path = [m[1], ...Array.from(m[2].matchAll(/\[([^\]]*)\]/g), part => part[1])];
+                if (path.length > 33 || path.slice(1, -1).includes('')) throw bad(name);
+                if (path.some(key => PROTO_KEYS.has(key))) continue;
+                let node = root;
+                const become = (kind) => { if (node.kind && node.kind !== kind) throw bad(name); node.kind = kind; };
+                for (const [i, key] of path.entries()) {
+                    if (i && key === '') break;
+                    become('keys');
+                    if (!node.children.has(key)) { const child = newNode(); node.children.set(key, child); nodes.set(child, name); }
+                    node = node.children.get(key);
+                }
+                become(path.length > 1 && path[path.length - 1] === '' ? 'list' : 'value');
+                node.values.push(value);
+            }
+            const build = (node) => {
+                if (node.kind === 'list') return node.values;
+                if (node.kind === 'value') return node.values.length > 1 ? node.values : node.values[0];
+                const entries = Array.from(node.children);
+                const numbers = node === root ? [] : entries.filter(([key]) => isIndex(key));
+                if (!numbers.length) return Object.fromEntries(entries.map(([key, child]) => [key, build(child)]));
+                if (numbers.length < entries.length || numbers.some(([key]) => Number(key) >= maxIndex)) throw bad(nodes.get(node));
+                return numbers.sort((a, b) => a[0] - b[0]).map(([, child]) => build(child));
+            };
+            return build(root);
+        };
+        // The limits of the server for a form (bodyLimit, and the number of fields)
+        const isTooLarge = (pairs, isMultipart) => pairs.length > 1000 || (isMultipart
+            ? pairs.reduce((n, pair) => n + new TextEncoder().encode(pair.join('')).length, 0) : new URLSearchParams(pairs).toString().length) > 102400;
+
         // A path with the query parameters `names` taken out and `added` put at the end of the query (a #fragment stays last)
         const withQuery = (base, names, added) => {
             const hashIdx = base.indexOf('#');
@@ -2996,8 +3037,181 @@ const factory = function () {
             FIELD_NAME_RE, RESERVED_FIELDS, REFUSALS, isReserved, isIndex, getPath, setPath, deletePath, lang, validation,
             join, baseField, mergeField, fieldFromControl, staticOptions, controlLabel, readFields, validateRecordErrors,
             validateWriteFormsErrors, buildTypePlan, typeErrorsStructured, coerceRecord, checkWrite, errorTexts, deepMerge,
-            listGuard, unflatten, withQuery, errorQuery, listedFields, applyListed
+            listGuard, unflatten, parsePairs, isTooLarge, withQuery, errorQuery, listedFields, applyListed
         };
+    })();
+
+    // --- The data file of a form saved in local mode (#56, docs/ja/local-mode.md "フォームの保存") ---
+    // Only the characters of the changed record are replaced: the other records, their order, the indentation and the line breaks stay
+    // as they were written, with the numbers that JavaScript cannot hold. What cannot be saved throws an Error with a code.
+    const localData = (() => {
+        const refusal = (code, more) => Object.assign(new Error(code), { code, ...more });
+        const idOf = (o) => hasOwn(o, 'id') && o.id !== null && o.id !== '' ? o.id : undefined;
+
+        // The text of a file that is not empty and has an encoding that the server reads too
+        const decode = (bytes) => {
+            if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) throw refusal('encoding');
+            let text;
+            try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { throw refusal('encoding'); }
+            if (!text.trim()) throw refusal('empty');
+            return text;
+        };
+
+        // { text, isList, records, spans }: spans are the [start, end) of each record in the text
+        const read = (text) => {
+            let data;
+            try { data = JSON.parse(text); } catch (e) { throw refusal('json'); }
+            const isList = Array.isArray(data), records = isList ? data : [data];
+            if (!records.every(isRecord)) throw refusal('shape');
+            const spans = [], top = isList ? 1 : 0;
+            for (let i = 0, depth = 0, start = 0; i < text.length; i++) {
+                const c = text[i];
+                if (c === '"') { while (text[++i] !== '"') if (text[i] === '\\') i++; }
+                else if (c === '{' || c === '[') { if (depth++ === top) start = i; }
+                else if (c === '}' || c === ']') { if (--depth === top) spans.push([start, i + 1]); }
+            }
+            if (spans.length !== records.length) throw refusal('writeFailed');
+            return { text, isList, records, spans };
+        };
+
+        // Whether a record would change by being written again: a number beyond JavaScript's, or a field that is there twice
+        const isLossy = (text, record) => {
+            // The digits without the zeros around them, and the exponent
+            const plain = (number) => {
+                const m = /^-?(\d+)(?:\.(\d+))?(?:e([-+]?\d+))?$/i.exec(number);
+                const digits = m && (m[1] + (m[2] || '')).replace(/^0+/, ''), kept = digits && digits.replace(/0+$/, '');
+                return m && (kept ? `${number[0] === '-' ? '-' : ''}${kept}e${Number(m[3] || 0) - (m[2] || '').length + digits.length - kept.length}` : '0');
+            };
+            let fields = 0;
+            for (const [token] of text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d[-+.\deE]*|:/g)) {
+                if (token === ':') fields++;
+                else if (token[0] !== '"' && plain(token) !== plain(String(Number(token)))) return true;
+            }
+            const count = (v) => v && typeof v === 'object' ? Object.values(v).reduce((n, child) => n + count(child), Array.isArray(v) ? 0 : Object.keys(v).length) : 0;
+            return count(record) !== fields;
+        };
+
+        const lineBreakOf = (text) => text.includes('\r\n') ? '\r\n' : '\n';
+        // A record written the way another one is: on one line, or with the same indentation
+        const textLike = (record, like, lineBreak) => {
+            if (like.includes('\n')) {
+                const outer = (/\n([ \t]*)\}$/.exec(like) || ['', ''])[1], inner = (/^\{\s*\n([ \t]*)/.exec(like) || ['', ''])[1];
+                const step = inner.length > outer.length && inner.startsWith(outer) ? inner.slice(outer.length) : '  ';
+                return JSON.stringify(record, null, step).replace(/\n/g, lineBreak + outer);
+            }
+            if (!/^\{\s*"[^"\\]*(?:\\.[^"\\]*)*"\s*:\s/.test(like)) return JSON.stringify(record);
+            const edge = /^\{\s/.test(like) ? ' ' : ''; // (a line break in the text below is never part of a value)
+            return JSON.stringify(record, null, 1).replace(/([{[])\n\s*/g, '$1' + edge).replace(/\n\s*(?=[}\]])/g, edge).replace(/\n\s*/g, ' ');
+        };
+
+        // The text with the record at `index` replaced, or with a new one at the end (index -1)
+        const withRecord = (doc, index, record) => {
+            const { text, spans } = doc, lineBreak = lineBreakOf(text);
+            const texts = spans.map(([start, end]) => text.slice(start, end));
+            let out;
+            if (index >= 0) {
+                texts[index] = textLike(record, texts[index], lineBreak);
+                out = text.slice(0, spans[index][0]) + texts[index] + text.slice(spans[index][1]);
+            } else if (spans.length) {
+                const last = spans[spans.length - 1], before = spans[spans.length - 2];
+                const gap = before ? text.slice(before[1], last[0]).replace(',', '') : text.slice(text.indexOf('[') + 1, last[0]);
+                texts.push(textLike(record, texts[texts.length - 1], lineBreak));
+                out = text.slice(0, last[1]) + ',' + gap + texts[texts.length - 1] + text.slice(last[1]);
+            } else {
+                texts.push(JSON.stringify(record, null, 2).replace(/\n/g, lineBreak + '  '));
+                out = text.slice(0, text.indexOf('[') + 1) + lineBreak + '  ' + texts[0] + lineBreak + text.slice(text.lastIndexOf(']'));
+            }
+            return checked(out, doc, texts, index >= 0 ? index : texts.length - 1, record);
+        };
+        const withoutRecords = (doc, gone) => {
+            const { text, spans } = doc;
+            const kept = spans.map((_, i) => i).filter(i => !gone.has(i));
+            if (!kept.length) return checked(text.slice(0, text.indexOf('[')) + '[]' + text.slice(text.lastIndexOf(']') + 1), doc, []);
+            // Up to the first record that stays, then each one with the comma before it
+            let out = text.slice(0, spans[0][0]) + text.slice(...spans[kept[0]]);
+            for (const i of kept.slice(1)) out += text.slice(spans[i - 1][1], spans[i][1]);
+            return checked(out + text.slice(spans[spans.length - 1][1]), doc, kept.map(i => text.slice(...spans[i])));
+        };
+        // The new text, read once more before it may be written: it has to hold these records and nothing else
+        const checked = (out, doc, texts, index, record) => {
+            const next = read(out);
+            const isRight = next.isList === doc.isList && next.spans.length === texts.length && next.spans.every(([start, end], i) => out.slice(start, end) === texts[i]);
+            if (!isRight || (record && JSON.stringify(next.records[index]) !== JSON.stringify(record))) throw refusal('writeFailed');
+            return out;
+        };
+
+        // What a send asks for, checked as far as that is possible without the file.
+        // kind: POST, PUT or DELETE; query: the conditions in the action; body: what parsePairs() gave; form: what readFields() gave;
+        // fileNames: Set of the names of its file controls
+        const prepare = ({ kind, query, body, form, fileNames, isNotify, timeZone }) => {
+            if (kind === 'DELETE') {
+                if (hasSearchKey(query)) throw refusal('deleteSearch');
+                const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
+                const conditions = expandDateFilters(Object.fromEntries(Object.entries(query).filter(([key]) => !reserved.includes(key))), timeZone);
+                if (!Object.keys(conditions).length) throw refusal('deleteNoFilter');
+                return { kind, conditions };
+            }
+            const record = forms.unflatten(body), bodyId = idOf(record), queryId = idOf(query);
+            if (bodyId !== undefined && typeof bodyId !== 'string') throw refusal('badId');
+            // A file field is never rewritten from the list: the stored one stays
+            const listed = kind === 'PUT' ? forms.listedFields(body['data-t-fields']).filter(n => n.split('.')[0] !== 'id' && !fileNames.has(n)) : null;
+            const result = forms.checkWrite([form], record, { listed });
+            if (result.errors) throw refusal('invalid', { errors: result.errors.map(e => fileNames.has(e.field) && e.code === 'required' ? { ...e, code: 'fileRequired' } : e) });
+            return { kind, bodyId, queryId, result, listed, isNotify };
+        };
+
+        // The new text of the file (text null: there is none yet) after a prepared send, or null when nothing changes
+        const change = (text, { kind, conditions, bodyId, queryId, result, listed, isNotify }, now) => {
+            const doc = text === null ? null : read(text);
+            const records = doc ? doc.records : [], isList = !doc || doc.isList;
+            const isAt = (id) => (r) => idOf(r) !== undefined && String(r.id) === id;
+            // The place of the record with an id, -1 without one
+            const find = (id) => {
+                if (records.filter(isAt(id)).length > 1) throw refusal('duplicateInFile');
+                return records.findIndex(isAt(id));
+            };
+            if (!isList && kind !== 'PUT') throw refusal('oneRecord');
+            if (kind === 'DELETE') {
+                if (hasOwn(conditions, 'id') && (isBlankIdFilter(conditions.id) || find(conditions.id) < 0)) return null;
+                const meets = Object.entries(conditions).map(([key, value]) => {
+                    const m = /^(.+):(ne|gt|gte|lt|lte)$/.exec(key);
+                    return (r) => matchCondition(r, m ? m[1] : key, m ? m[2] : undefined, String(value), false);
+                });
+                const gone = new Set(records.flatMap((r, i) => meets.every(meet => meet(r)) ? [i] : []));
+                return gone.size ? withoutRecords(doc, gone) : null;
+            }
+            const { id: sent, ...body } = result.body; // the id is never written from here
+            let id = bodyId, index = -1, existing = {};
+            if (kind === 'POST') {
+                if ([bodyId, queryId].some(x => x !== undefined && records.some(isAt(x)))) throw refusal('duplicateId');
+                while (id === undefined || records.some(isAt(id))) id = newId();
+                if (isNotify) body.received_at = now;
+            } else {
+                id = queryId !== undefined ? queryId : bodyId;
+                if (isList) index = id === undefined ? -1 : find(id);
+                // One-record data without an id is updated whatever id is sent, or none
+                else if (idOf(records[0]) !== undefined ? isAt(id)(records[0]) : Object.keys(records[0]).some(k => k !== 'id' && !RECORD_META.includes(k))) index = 0;
+                if (index < 0 && id === undefined) throw refusal('putNoId');
+                if (index < 0 && !isList) throw refusal('oneRecord');
+                if (index >= 0) existing = records[index];
+            }
+            let record = body;
+            if (kind === 'PUT') {
+                record = forms.deepMerge(JSON.parse(JSON.stringify(existing)), body);
+                forms.applyListed(record, result, listed);
+                // Who made the record is never changed by what is sent
+                if (hasOwn(existing, '_created_by')) record._created_by = existing._created_by;
+            }
+            if (index < 0) {
+                record = { id, ...stampCreate(record, now) };
+                return doc ? withRecord(doc, -1, record) : JSON.stringify([record], null, 2) + '\n';
+            }
+            if (sameContent(existing, record)) return null;
+            if (isLossy(doc.text.slice(...doc.spans[index]), existing)) throw refusal('lossy');
+            return withRecord(doc, index, stampUpdate(existing, record, now));
+        };
+
+        return { refusal, decode, prepare, change };
     })();
 
     return {
@@ -3006,7 +3220,7 @@ const factory = function () {
         sourceFilters, matchCondition, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
-        relationNotices, forms, newId,
+        relationNotices, forms, newId, localData,
         // For Studio's check of the HTML (#130)
         scanPlaceholders, parsePipes, hasNestedPlaceholder, isArithmeticExpression, tokenizeArithmetic, normalizeIncludePath, pipeNames: [...Object.keys(pipes), ...HTML_PIPES],
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
@@ -3023,13 +3237,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } catch (e) { window._sys = { query: {}, params: {} }; }
     }
 
+    // Where the opened page is: the host and the decoded path of its file, kept because the SPA may change the location. And the same
+    // path of the selected folder (null: not known), which tells whether the page belongs to it (#56).
+    const openedPath = (({ host = '', pathname = '' } = {}) => [host, ...pathname.split('/').filter(Boolean)
+        .map(s => { try { return decodeURIComponent(s).normalize('NFC'); } catch (e) { return s; } })].join('/'))(window.location);
+    let rootPath = null;
+    const isFileIn = async (handle, path) => { const h = await BracifyLib.resolvePathHandle(handle, path); return !!h && h.kind === 'file'; };
+    // A handle does not tell its path: it is where a folder of the same name stands on the way to the page and holds the page
+    async function findRootPath(handle) {
+        const segs = openedPath.split('/');
+        for (let i = 1; i < segs.length - 1; i++) {
+            if (segs[i] === String(handle.name).normalize('NFC') && await isFileIn(handle, segs.slice(i + 1).join('/'))) return segs.slice(0, i + 1).join('/');
+        }
+        return null;
+    }
+
     BracifyLib.requestRootAccess = async function () {
         try {
             const handle = await window.showDirectoryPicker({
-                mode: 'readwrite',
+                mode: 'read', // writing is asked for when a form is saved (#56)
                 id: 'bracify-project-root' // Browser will remember the last used directory for this ID
             });
             BracifyLib.rootHandle = handle;
+            rootPath = await findRootPath(handle);
             return handle;
         } catch (e) {
             console.error('[Bracify] Access denied or failed:', e);
@@ -3069,8 +3299,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // Pages and parts are loaded only from this site's own origin (#127)
     const isSameOrigin = (url) => !!url && url.protocol === location.protocol && url.host === location.host;
 
+    let rendering = 0; // a form is not saved while the page is being made (#56)
+    async function initializeBracify(initOptions) {
+        rendering++;
+        try { return await renderPage(initOptions); } finally {
+            rendering--;
+            rememberPasswords();
+        }
+    }
+
     // Returns true when an error page was shown in place of the page, with its scripts already run (local mode, #127)
-    async function initializeBracify(initOptions = {}) {
+    async function renderPage(initOptions = {}) {
         // navigate() re-creates every script of the swapped-in body itself (hydrateScripts); the initial load only
         // re-creates the scripts the engine inserted (includes/slots), since the page's own ones already ran at parse.
         // opened (navigate() only): { path, isErrorPage, isStale } of the page shown.
@@ -3175,7 +3414,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
      * We use IndexedDB to store the directory handle so the user doesn't have to
      * re-select the folder on every reload.
      */
-    async function saveHandle(handle) {
+    async function saveHandle(handle, path) {
         if (typeof window === 'undefined' || !window.indexedDB) return;
         return new Promise((resolve) => {
             const request = window.indexedDB.open('BracifyDB', 2);
@@ -3189,17 +3428,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 const db = e.target.result;
                 const tx = db.transaction(['handles'], 'readwrite');
                 tx.objectStore('handles').put(handle, 'root');
+                // With the handle: a project with an older bracify.js changes only `root`
+                tx.objectStore('handles').put({ handle, path }, 'rootPath');
                 resolve();
             };
             request.onerror = () => resolve();
         });
     }
 
+    // { handle, known }: known is what was saved as rootPath
     async function loadHandle() {
-        if (typeof window === 'undefined' || !window.indexedDB) return null;
+        if (typeof window === 'undefined' || !window.indexedDB) return {};
         return new Promise((resolve) => {
             const request = window.indexedDB.open('BracifyDB', 2);
-            request.onerror = () => resolve(null);
+            request.onerror = () => resolve({});
             request.onupgradeneeded = (e) => {
                 const db = e.target.result;
                 if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles');
@@ -3209,10 +3451,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 try {
                     const tx = db.transaction(['handles'], 'readonly');
                     const req = tx.objectStore('handles').get('root');
-                    req.onsuccess = () => resolve(req.result);
-                    req.onerror = () => resolve(null);
+                    const path = tx.objectStore('handles').get('rootPath'); // (answered after the first one)
+                    path.onsuccess = () => resolve({ handle: req.result, known: path.result });
+                    path.onerror = () => resolve({ handle: req.result });
                 } catch (err) {
-                    resolve(null);
+                    resolve({});
                 }
             };
         });
@@ -3232,6 +3475,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                     const db = e.target.result;
                     const tx = db.transaction(['handles'], 'readwrite');
                     tx.objectStore('handles').delete('root');
+                    tx.objectStore('handles').delete('rootPath');
                     tx.oncomplete = () => resolve();
                     tx.onerror = () => resolve();
                     tx.onabort = () => resolve();
@@ -3250,7 +3494,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     BracifyLib.resetRootAccess = async function () {
         resetGeneration++;
         await deleteHandle();
-        BracifyLib.rootHandle = null;
+        BracifyLib.rootHandle = rootPath = null;
         const btn = document.getElementById('bracify-disconnect-btn');
         if (btn) btn.remove();
         const old = document.getElementById('bracify-init-overlay');
@@ -3275,7 +3519,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     async function verifyPermission(handle) {
         if (!handle) return false;
-        const opts = { mode: 'readwrite' };
+        const opts = { mode: 'read' };
         if ((await handle.queryPermission(opts)) === 'granted') return true;
         if ((await handle.requestPermission(opts)) === 'granted') return true;
         return false;
@@ -3363,7 +3607,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             btnChoose.onclick = async () => {
                 const handle = await BracifyLib.requestRootAccess();
                 if (handle) {
-                    await saveHandle(handle);
+                    await saveHandle(handle, rootPath);
                     overlay.remove();
                     initializeBracify();
                 } else {
@@ -3391,7 +3635,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
     }
 
-    BracifyLib.navigate = async function (path, push = true) {
+    BracifyLib.navigate = (path, push = true) => openPage(path, push);
+
+    // given: { errors, __flash } of a refused save (local mode, #56), for the page that is shown again
+    async function openPage(path, push, given) {
         if (!BracifyLib.rootHandle) {
             const url = resolveUrl(path);
             const onFile = location.protocol === 'file:';
@@ -3413,7 +3660,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const isStale = () => token !== navGeneration;
 
         try {
-            await runNavigation(path, push, controller, isStale);
+            await runNavigation(path, push, controller, isStale, undefined, given);
         } catch (e) {
             // An aborted (superseded) navigation ends quietly
             if (isStale() || (e && e.name === 'AbortError')) return;
@@ -3421,7 +3668,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } finally {
             if (navController === controller) navController = null;
         }
-    };
+    }
 
     // Local mode with a connected folder (#127): the project's 404.html, or null
     const ERROR_PAGE = '404.html';
@@ -3462,7 +3709,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     // errorHtml (local mode, #127): the content of 404.html, shown in place of the page at `path`, which stays the opened one
-    async function runNavigation(path, push, controller, isStale, errorHtml) {
+    async function runNavigation(path, push, controller, isStale, errorHtml, given) {
         // 1. Fetch Page
         const cleanPath = path.split('?')[0].split('#')[0];
         let html = '';
@@ -3521,6 +3768,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         // 3. Sync Head
         syncHead(doc);
 
+        // The language of the page that is left must not stay: the messages of a save follow it (local mode, #56)
+        if (BracifyLib.rootHandle && location.protocol === 'file:') {
+            const lang = doc.documentElement.getAttribute('lang');
+            if (lang === null) document.documentElement.removeAttribute('lang'); else document.documentElement.setAttribute('lang', lang);
+        }
+
         // 4. Replace Body
         document.body.innerHTML = doc.body.innerHTML;
         // Copy body attributes
@@ -3555,7 +3808,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             // Replace the query object entirely to ensure all observers see it
             window._sys.query = newQuery;
             // The errors and restored values (#120) belong to the page the server just rendered, never to the previous one
-            const fresh = (ssrState && ssrState.sys) || {};
+            const fresh = given || (ssrState && ssrState.sys) || {};
             if (fresh.errors) window._sys.errors = fresh.errors; else delete window._sys.errors;
             if (fresh.__flash) window._sys.__flash = fresh.__flash; else delete window._sys.__flash;
             // The confirmation page's input (#121) is server-only too: it belongs to the page the server just rendered
@@ -3721,7 +3974,305 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         BracifyLib._renderedProjectPath = path;
     }
 
+    // --- Saving a form in local mode (#56, docs/ja/local-mode.md "フォームの保存"): a page opened as a file writes
+    // _sys/data/<entity>.json of the selected folder. On a server none of this runs. ---
+    const SAVE_TEXTS = {
+        ja: {
+            noSupport: 'このブラウザでは保存できません。Chrome か Edge で開くか、Bracify Studio のプレビューを使ってください。',
+            noFolder: '保存するには、プロジェクトのフォルダを選んでください。ページを読み込み直すと選べます。',
+            loading: 'ページの準備ができていません。少し待ってから、もう一度送ってください。',
+            wrongFolder: '開いているページと、選んだフォルダが合わないため、保存しませんでした。右下の「Disconnect Folder」を押して、プロジェクトのフォルダを選び直してください。',
+            denied: '書き込みが許可されなかったため、保存しませんでした。もう一度送って許可してください。確認が出ないときは、ページを読み込み直してください。',
+            password: 'パスワードの欄があるフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            file: 'ファイルは、ローカルモードでは保存できません。ファイルを選ばずに送るか、Studio のプレビューで確かめてください。',
+            confirm: '確認画面のあるフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            member: '会員だけのフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            badName: '「{name}」という項目名は、ローカルモードでは使えません。items.0.name のように点で書いてください。',
+            badEntity: '保存先（action）が正しくありません。/_sys/data/名前.json の形で書いてください。',
+            badQuery: '保存先（action）の ? の後ろが正しくありません。同じ名前は 1 回だけ、[ ] を付けずに書いてください。',
+            oneRecord: '1 件だけのデータは、ローカルモードでは更新だけができます。',
+            empty: '{e} が空のため、保存しませんでした。データが無いときは [] と書いてください。',
+            encoding: '{e} の文字コードが違うため、保存しませんでした。「UTF-8（BOM なし）」で保存し直してください。',
+            json: '{e} を JSON として読めないため、保存しませんでした。ファイルを直してください。',
+            shape: '{e} がレコードの一覧になっていないため、保存しませんでした。',
+            duplicateInFile: '{e} に同じ id のレコードが 2 つ以上あるため、保存しませんでした。',
+            lossy: 'このレコードには、書き戻すと変わってしまう値（とても大きな数や、同じ名前の項目）があるため、保存しませんでした。{e} を直してください。',
+            changed: '{e} をほかのプログラムが使っているため、保存しませんでした。閉じてから、もう一度送ってください。',
+            disk: '空き容量が足りないため、保存しませんでした。',
+            writeFailed: '{e} に書き込めないため、保存しませんでした。',
+            unverified: '保存できたか確かめられませんでした。送り直す前に、{e} の中身を確かめてください。',
+            savedNoPage: '保存しました。移動先のページ（{page}）が見つかりません。',
+            close: '閉じる'
+        },
+        en: {
+            noSupport: 'This browser cannot save. Open the page in Chrome or Edge, or use the Bracify Studio preview.',
+            noFolder: 'To save, select the project folder. Reload the page to choose it.',
+            loading: 'The page is not ready yet. Wait a moment and send again.',
+            wrongFolder: 'Nothing was saved, because this page does not belong to the selected folder. Press "Disconnect Folder" at the bottom right and select the project folder again.',
+            denied: 'Nothing was saved, because writing was not allowed. Send again and allow it. If you are not asked, reload the page.',
+            password: 'Local mode cannot save a form with a password field. Check it in the Studio preview.',
+            file: 'Local mode cannot save files. Send without a file, or check it in the Studio preview.',
+            confirm: 'Local mode cannot save a form with a confirmation page. Check it in the Studio preview.',
+            member: 'Local mode cannot save a form for members. Check it in the Studio preview.',
+            badName: 'Local mode cannot use the field name "{name}". Write it with dots, as in items.0.name.',
+            badEntity: "The form's action is not valid. Write it as /_sys/data/name.json.",
+            badQuery: "The part after ? in the form's action is not valid. Write each name once, without [ ].",
+            oneRecord: 'One-record data can only be updated in local mode.',
+            empty: 'Nothing was saved, because {e} is empty. Write [] when there is no data.',
+            encoding: 'Nothing was saved, because of the encoding of {e}. Save it as "UTF-8 (without BOM)".',
+            json: 'Nothing was saved, because {e} is not valid JSON. Fix the file.',
+            shape: 'Nothing was saved, because {e} is not a list of records.',
+            duplicateInFile: 'Nothing was saved, because two or more records in {e} have the same id.',
+            lossy: 'Nothing was saved, because this record has values that would change when written back (a very large number, or the same field twice). Fix {e}.',
+            changed: 'Nothing was saved, because another program is using {e}. Close it and send again.',
+            disk: 'Nothing was saved, because there is not enough free space.',
+            writeFailed: 'Nothing was saved, because {e} could not be written.',
+            unverified: 'It could not be confirmed whether the data was saved. Look at {e} before you send again.',
+            savedNoPage: 'Saved. The next page ({page}) was not found.',
+            close: 'Close'
+        }
+    };
+    // What the browser says about a file that cannot be read or written
+    const WRITE_ERRORS = {
+        QuotaExceededError: 'disk', NotAllowedError: 'denied', NoModificationAllowedError: 'changed', InvalidStateError: 'changed', NotReadableError: 'changed'
+    };
+    const { forms, localData } = BracifyLib;
+    const { refusal } = localData;
+    const LOCAL_ORIGIN = 'http://bracify-internal.local'; // stands for the top of the project
+
+    let isRestoring = true; // the folder of the last visit is not connected yet
+    const savingForms = new WeakSet();
+    // The password controls of the shown pages: a script that shows what was typed changes their type
+    const passwordControls = new WeakSet();
+    function rememberPasswords() {
+        if (location.protocol === 'file:') document.querySelectorAll('input[type="password"]').forEach(el => passwordControls.add(el));
+    }
+
+    // (the properties of a <form> can be hidden by a control of the same name, such as name="action")
+    const formAttr = (form, name) => window.Element.prototype.getAttribute.call(form, name);
+    const formControls = (form) => Array.from(Object.getOwnPropertyDescriptor(window.HTMLFormElement.prototype, 'elements').get.call(form))
+        .filter(el => ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName));
+
+    const saveText = (key, values = {}) => SAVE_TEXTS[forms.lang(formAttr(document.documentElement, 'lang'))][key].replace(/\{(\w+)\}/g, (m, name) => name in values ? values[name] : m);
+    function hideSaveNotice() {
+        const old = document.getElementById('bracify-save-notice');
+        if (old) old.remove();
+    }
+    function showSaveNotice(text) {
+        hideSaveNotice();
+        const box = document.createElement('div');
+        box.id = 'bracify-save-notice';
+        box.setAttribute('role', 'alert');
+        box.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:999998;box-sizing:border-box;width:min(640px,calc(100% - 24px));' +
+            'display:flex;gap:12px;align-items:flex-start;padding:12px 16px;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;' +
+            'color:#1d1d1f;background:#fffbe6;border:1px solid #d48806;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.15);';
+        const message = document.createElement('span');
+        message.style.flex = '1';
+        message.textContent = text;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.setAttribute('aria-label', saveText('close'));
+        close.style.cssText = 'border:0;background:none;color:inherit;font-size:20px;line-height:1;cursor:pointer;';
+        close.onclick = hideSaveNotice;
+        box.append(message, close);
+        document.body.appendChild(box);
+    }
+
+    // Where a form sends its data: { action, url, isMultipart } when it is one that writes to /_sys/data/, else null
+    function writeTarget(form, submitter) {
+        const attr = (name) => submitter && submitter.hasAttribute('form' + name) ? submitter.getAttribute('form' + name) : formAttr(form, name);
+        if (String(attr('method')).toLowerCase() !== 'post') return null;
+        const action = attr('action') || '';
+        let url;
+        try { url = new URL(action, LOCAL_ORIGIN); } catch (e) { return null; }
+        if (url.origin !== LOCAL_ORIGIN || !url.pathname.startsWith('/_sys/data/')) return null;
+        return { action, url, isMultipart: String(attr('enctype')).trim().toLowerCase() === 'multipart/form-data' };
+    }
+
+    function onLocalSubmit(e) {
+        if (location.protocol !== 'file:' || e.defaultPrevented) return;
+        const form = e.target, target = writeTarget(form, e.submitter);
+        if (!target) return;
+        e.preventDefault();
+        if (savingForms.has(form)) return; // pressed twice
+        savingForms.add(form);
+        hideSaveNotice();
+        saveForm(form, e.submitter, target).catch(err => console.error('[Bracify] Save failed:', err)).finally(() => savingForms.delete(form));
+    }
+
+    // What the browser would send: [name, value] with its line breaks, files left out
+    function sentPairs(form, submitter) {
+        const button = document.createElement('button'), probe = document.createElement('form');
+        button.name = 'b';
+        probe.appendChild(button);
+        let takesSubmitter = false;
+        try { takesSubmitter = new FormData(probe, button).has('b'); } catch (e) { /* an older browser */ }
+        const data = takesSubmitter && submitter ? new FormData(form, submitter) : new FormData(form);
+        if (!takesSubmitter && submitter && submitter.name) data.append(submitter.name, submitter.value);
+        const text = (v) => v.replace(/\r\n|\r|\n/g, '\r\n');
+        return Array.from(data.entries()).filter(([, value]) => typeof value === 'string').map(([name, value]) => [text(name), text(value)]);
+    }
+
+    // Reads a send and refuses what local mode cannot save. Nothing in here waits: the page may change later.
+    // `sent` takes what the page needs when it is shown again: { entity, kind, body, fields }
+    function readSend(form, submitter, { action, url, isMultipart }, sent) {
+        if (!window.showDirectoryPicker) throw refusal('noSupport');
+        if (isRestoring) throw refusal('loading');
+        if (!BracifyLib.rootHandle) throw refusal('noFolder');
+        if (rendering) throw refusal('loading');
+        const entity = (/^\/_sys\/data\/([A-Za-z0-9-][A-Za-z0-9_-]*)\.json$/.exec(url.pathname) || [])[1];
+        if (!entity || (action.includes('{') && action.includes('}'))) throw refusal('badEntity');
+        const names = Array.from(url.searchParams.keys());
+        if (names.some((n, i) => n.includes('[') || names.indexOf(n) !== i)) throw refusal('badQuery');
+        const { _method, ...query } = Object.fromEntries(url.searchParams);
+        const kind = ['PUT', 'DELETE'].find(k => k === String(_method).toUpperCase()) || 'POST';
+        Object.assign(sent, { entity, kind });
+
+        const controls = formControls(form), named = controls.filter(el => el.getAttribute('name') && !el.matches(':disabled'));
+        if (named.some(el => el.type === 'password' || passwordControls.has(el))) throw refusal('password');
+        const fileControls = named.filter(el => el.type === 'file');
+        if (fileControls.some(el => el.files && el.files.length)) throw refusal('file');
+        const fileNames = new Set(fileControls.map(el => el.getAttribute('name')));
+        const pairs = sentPairs(form, submitter).filter(([name]) => !fileNames.has(name));
+        if (formAttr(form, 'data-t-confirm') !== null || pairs.some(([name]) => name === 'data-t-confirm') || query._confirm === '1') throw refusal('confirm');
+        if (['user', 'owner'].includes(String(formAttr(form, 'data-t-access')).trim().toLowerCase())) throw refusal('member');
+        sent.body = forms.parsePairs(pairs);
+        sent.fields = forms.readFields(form, controls);
+        if (forms.isTooLarge(pairs, isMultipart)) throw refusal('size');
+        if (fileNames.size && !isMultipart && kind !== 'DELETE') throw refusal('multipartRequired');
+        return localData.prepare({
+            kind, query, body: sent.body, form: sent.fields, fileNames, isNotify: formAttr(form, 'data-t-notify') !== null,
+            timeZone: window._sys && window._sys.__timeZone
+        });
+    }
+
+    async function saveForm(form, submitter, target) {
+        const root = BracifyLib.rootHandle, generation = navGeneration, sent = {};
+        try {
+            const send = readSend(form, submitter, target, sent);
+            // At once, before waiting for another save: the browser asks only right after the click
+            const mode = { mode: 'readwrite' };
+            let isAllowed = false;
+            try { isAllowed = (await root.queryPermission(mode)) === 'granted' || (await root.requestPermission(mode)) === 'granted'; } catch (e) { /* not asked */ }
+            if (!isAllowed) throw refusal('denied');
+            await inTurn(async () => {
+                if (!(await isPageIn(root))) throw refusal('wrongFolder');
+                await saveData(root, sent.entity + '.json', send);
+            });
+        } catch (e) { return showRefusal(e, form, root, generation, sent); }
+        await showSaved(form, root, sent.body['data-t-redirect']);
+    }
+
+    // One save after another, over all pages and tabs
+    let saveTurn = Promise.resolve();
+    function inTurn(work) {
+        const locked = async () => {
+            let isStarted = false;
+            if (window.navigator.locks) {
+                try { return await window.navigator.locks.request('bracify-local-data', () => { isStarted = true; return work(); }); }
+                catch (e) { if (isStarted) throw e; /* no lock to have: without one */ }
+            }
+            return work();
+        };
+        const turn = saveTurn.then(locked);
+        saveTurn = turn.catch(() => { });
+        return turn;
+    }
+
+    // Whether the opened page is a file of the selected folder: the folder is remembered for every page opened as a file, so it may be
+    // that of another project
+    const isPageIn = async (root) => BracifyLib.rootHandle === root && !!rootPath && openedPath.startsWith(rootPath + '/') && isFileIn(root, openedPath.slice(rootPath.length + 1));
+
+    const bytesOf = async (handle) => new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    const isSameBytes = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
+    // null for what is not there. Any other failure is not taken for that
+    const orNull = async (promise) => { try { return await promise; } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; } };
+
+    // Reads the file, changes it for a prepared send and writes it. Nothing is written when anything is not as expected.
+    async function saveData(root, name, send) {
+        const sys = await orNull(root.getDirectoryHandle('_sys'));
+        let dir = sys && await orNull(sys.getDirectoryHandle('data'));
+        let handle = dir && await orNull(dir.getFileHandle(name));
+        const before = handle ? await bytesOf(handle) : new Uint8Array(0);
+        const text = localData.change(handle ? localData.decode(before) : null, send, new Date().toISOString());
+        if (text === null) return;
+        if (handle) return writeText(handle, before, text);
+        // Made only in a project, not in a folder above it
+        if (!sys && !(await orNull(root.getFileHandle('bracify.js')))) throw refusal('wrongFolder');
+        dir = dir || await (sys || await root.getDirectoryHandle('_sys', { create: true })).getDirectoryHandle('data', { create: true });
+        if (await orNull(dir.getFileHandle(name))) throw refusal('changed');
+        handle = await dir.getFileHandle(name, { create: true });
+        try { await writeText(handle, before, text); } catch (e) {
+            try { if (!(await bytesOf(handle)).length) await dir.removeEntry(name); } catch (e2) { /* the empty file stays */ }
+            throw e;
+        }
+    }
+
+    // before: what the file held when it was read. The file changes only in close(), so a failure on the way leaves it as it was
+    async function writeText(handle, before, text) {
+        const writable = await handle.createWritable({ keepExistingData: false });
+        try {
+            await writable.write(text);
+            if (!isSameBytes(await bytesOf(handle), before)) throw refusal('changed');
+        } catch (e) {
+            try { await writable.abort(); } catch (e2) { /* already closed */ }
+            throw e;
+        }
+        let closeError = null, after = null;
+        try { await writable.close(); } catch (e) { closeError = e; }
+        try { after = await bytesOf(handle); } catch (e) { /* not known */ }
+        if (after && isSameBytes(after, new TextEncoder().encode(text))) return;
+        throw closeError && after && isSameBytes(after, before) ? closeError : refusal('unverified');
+    }
+
+    // A refused save. A mistake in the input shows the page again like the server does: with ?error=, _sys.errors and what was typed.
+    // Anything else only shows a notice, so the same page can be sent again.
+    async function showRefusal(e, form, root, generation, { entity, kind, body, fields }) {
+        const code = typeof e.code === 'string' ? e.code : WRITE_ERRORS[e.name] || 'writeFailed'; // (a DOMException has a number)
+        const lang = forms.lang(formAttr(document.documentElement, 'lang'));
+        const notice = (key) => showSaveNotice(saveText(key, { e: `_sys/data/${entity}.json`, name: e.name }));
+        if (code === 'writeFailed') console.error('[Bracify] Save failed:', e);
+        if (!e.errors && code !== 'oneRecord' && !(code in forms.REFUSALS.en)) return notice(code);
+        const { errors = null, summary } = e.errors ? forms.errorTexts(e.errors, { ...fields, lang, order: Array.from(fields.fields.keys()) })
+            : { summary: code === 'oneRecord' ? saveText(code) : forms.REFUSALS[lang][code] };
+        if (generation !== navGeneration || !document.contains(form)) return showSaveNotice(summary);
+        if (!(await isPageIn(root))) return notice('wrongFolder');
+        const values = kind === 'DELETE' ? {} : Object.fromEntries(Object.entries(BracifyLib.stripRecordMeta(body)).filter(([name]) => !name.startsWith('data-t-') && name !== '_method'));
+        try {
+            const path = forms.withQuery(await shownProjectPath(), ['error'], forms.errorQuery(summary));
+            await openPage(path, false, { errors, __flash: { entity, kind, values } });
+        } catch (err) { console.error('[Bracify] Could not show the page again:', err); }
+        const plain = (text) => text.replace(/\s+/g, ' ');
+        const shown = plain(document.body.textContent);
+        const isShown = (text) => shown.includes(plain(Array.from(text).slice(0, 300).join('')).trim());
+        if (document.contains(form) || !(isShown(summary) || (errors && Object.values(errors).every(isShown)))) showSaveNotice(summary);
+    }
+
+    // The path in the project (and the query) of a data-t-redirect, read from the shown page like the server does. null: cannot be used
+    function redirectPath(value, shown) {
+        if (typeof value !== 'string' || !value || /[\x00-\x1f\x7f\\]/.test(value)) return null;
+        try {
+            const url = new URL(value, LOCAL_ORIGIN + '/' + shown.split('?')[0].split('/').map(encodeURIComponent).join('/'));
+            if (url.origin !== LOCAL_ORIGIN) return null;
+            const segs = (url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname).split('/').filter(Boolean).map(decodeURIComponent);
+            // A name with one of these would be read as something else (% ? # by navigate())
+            if (segs[0] === '_sys' || segs.some(s => s === '.' || s === '..' || /[\x00-\x1f\x7f/\\%?#]/.test(s))) return null;
+            return segs.join('/') + url.search + url.hash;
+        } catch (e) { return null; }
+    }
+
+    async function showSaved(form, root, redirect) {
+        const shown = forms.withQuery(await shownProjectPath() || '', ['error'], '');
+        const next = redirectPath(redirect, shown) || shown, page = next.split(/[?#]/)[0];
+        const isThere = await isFileIn(root, page);
+        try { await openPage(isThere ? next : shown, isThere && next !== shown); } catch (e) { console.error('[Bracify] Could not show the next page:', e); }
+        // Always a new page or a notice: a form that stays as it is would be sent again
+        if (!isThere || document.contains(form)) showSaveNotice(saveText('savedNoPage', { page }));
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
+        document.addEventListener('submit', onLocalSubmit); // before the folder is restored: no send may open file:///_sys/data/...
         BracifyLib._renderedPath = location.pathname + location.search; // path+search currently rendered (hash excluded)
         let forceReset = false;
         if (location.protocol === 'file:') {
@@ -3740,12 +4291,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const gen = resetGeneration;
         if (location.protocol === 'file:' && !forceReset) {
             try {
-                const saved = await loadHandle();
+                const { handle: saved, known } = await loadHandle();
                 if (saved && await verifyPermission(saved) && gen === resetGeneration) {
                     BracifyLib.rootHandle = saved;
+                    if (known && known.path && await known.handle.isSameEntry(saved) && BracifyLib.rootHandle === saved) rootPath = known.path;
                 }
             } catch (e) { }
         }
+        isRestoring = false;
 
         if (gen !== resetGeneration) {
             // resetRootAccess() ran while restoring: it already showed the overlay
