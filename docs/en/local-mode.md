@@ -42,6 +42,7 @@ Nothing is saved and the reason is shown. The text is Japanese when the page's `
 | :--- | :--- |
 | No folder is selected | Reload the page and select the folder |
 | The open page does not belong to the selected folder | Press "Disconnect Folder" at the bottom right and select the project's folder again |
+| The `action` is not written correctly (for example, a subfolder, or a name with symbols) | Write it as `/_sys/data/name.json`. A name can have letters, digits, `-` and `_` (it cannot start with `_`) |
 | After the `?` in `action`, the same name appears twice, or a name has `[ ]` as in `id[]` | Write each name once, without `[ ]` |
 | Writing was not allowed | Send again and allow it when asked. If you are not asked, reload the page |
 | The data file is empty or is not valid JSON | Fix the file. Write `[]` when there is no data |
@@ -49,7 +50,7 @@ Nothing is saved and the reason is shown. The text is Japanese when the page's `
 | The file is neither a list of records nor one record | Change it to the form `[ { ... }, { ... } ]` |
 | Another record has the same `id` as the one to update or delete | Change the `id` of one of them, or delete it |
 | A value would change when written back (a number of 16 digits or more, or the same field twice in one record) | Put the number in quotes, as in `"12345678901234567890"`, and keep only one of the repeated fields |
-| Another program is changing or using the file | Finish saving in that program, close it and send again |
+| Another program is changing or using the file | Finish saving in that program, close it and send again. If the message still appears, check that the file is not read-only |
 | There is not enough free space | Free some space and send again |
 | What you send is too large (more than 100 KB; the same limit as on the server) | Make the text shorter |
 
@@ -104,7 +105,7 @@ There is no login, so `{_sys.user}` is always empty, and the forms for registeri
 
 ### Resetting Folder Access
 
-The selected folder handle is stored in the browser's IndexedDB and restored automatically next time. To switch to another project or redo the permission, reset it in any of the following ways (`file://` mode only).
+The selected folder handle is stored in the browser's IndexedDB and restored automatically when you reload the page. When the browser's permission has ended, for example after you close and reopen the browser, the folder selection appears, so select the folder again. To switch to another project or redo the permission, reset it in any of the following ways (`file://` mode only).
 
 - **Disconnect Folder button**: While a folder is connected, the engine shows a small "Disconnect Folder" button at the bottom-right of the screen. Clicking it discards the stored handle and shows the folder selection overlay again.
 - **JavaScript API**: `Bracify.resetRootAccess()` (returns a Promise). It deletes the handle from IndexedDB, drops the in-memory handle, and shows the folder selection overlay again.
