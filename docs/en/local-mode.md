@@ -60,6 +60,7 @@ Only when the message says that it could not be confirmed whether the data was s
 - Only the record you create, update or delete changes. The other records, their order and the indentation stay as they are. Fields that are not in the form stay too.
 - A new record is added at the end of the file. If there is no file, it is made.
 - If you close the browser while saving, the file has either its earlier content or the fully saved one. If a file with a name like `books.json.crswap`, or an empty (0-byte) data file from the first record you added, is left behind, you can delete it.
+- While a form is being sent, do not save the same data file in an editor. If the file has already changed, the form is refused, but if both happen at almost the same moment, what you saved in the editor can be lost.
 - Select the folder of the project that the open page belongs to. Another folder is refused, but one with the same name that also has a page with the same name cannot be told apart, and the data is saved there.
 - Data you enter as a test stays in the project's files. Before you publish the project or hand it to somebody, check that it holds no personal data.
 
