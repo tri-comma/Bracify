@@ -159,7 +159,7 @@ Studio 启动后，点击“New project”创建新项目（会生成一个包�
 
 ### 本地模式（`file://`，无需服务器）
 
-在 Chrome / Edge 中双击打开 `index.html` 并选择项目文件夹即可运行（只读；使用 File System Access API）。每个页面都需要这一行。
+在 Chrome / Edge 中双击打开 `index.html` 并选择项目文件夹即可运行（使用 File System Access API）。用普通 `<form>` 新增、更新、删除的数据会保存到本机的 `_sys/data/*.json`（[保存表单，英文](./docs/en/local-mode.md#saving-forms)）。每个页面都需要这一行。
 
 ```html
 <script src="bracify.js"></script>
@@ -173,7 +173,7 @@ Studio 会从 HTML 中自动收集实体和 Schema，支持记录的列表、新
 
 Bracify 尚处于早期阶段，请在了解以下几点的前提下使用。
 
-- **本地模式是只读的。** 在 `file://` 下无法保存表单（[#56](https://github.com/tri-comma/Bracify/issues/56)）。
+- **本地模式仅在 Chrome / Edge 中可以保存表单。** 登录、密码、文件、确认页面和通知在其中不可用（[保存表单，英文](./docs/en/local-mode.md#saving-forms)）。
 - **认证仅限管理员登录和会员。** 在已发布的网站（生产模式）上，只有管理员可以写入数据，任何人都能提交的表单用 `data-t-access="public"` 开放（[管理员登录，英文](./docs/en/auth.md)）。访客可以注册并以[会员（英文）](./docs/en/members.md)身份登录。目前还没有外部服务登录、两步验证和记录的所有者。
 - **文件上传仅在服务器模式下可用**。本地模式（`file://`）和静态构建不处理上传的文件（[文件上传](./docs/en/files.md)）。
 - **站点发布到可通过 SSH 登录的 Linux 服务器。** 在 Studio 中点击“Publish”，即可将站点发布并更新到你自己的服务器（如 VPS）（[部署，英文](./docs/en/deployment.md#publishing-from-studio)）。没有面向特定托管服务的功能。只读站点也可以把静态构建产物放到静态托管。

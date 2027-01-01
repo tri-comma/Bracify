@@ -353,6 +353,9 @@ const factory = function () {
         return text(a, true) === text(b, true);
     }
 
+    // The id of a new record that was sent without one
+    const newId = () => Date.now().toString(36) + Math.random().toString(36).substr(2, 4);
+
     // now: an ISO string, one per write
     function stampCreate(record, now) {
         return { ...record, _created_at: now, _updated_at: now };
@@ -2390,13 +2393,834 @@ const factory = function () {
         return null;
     }
 
+    // --- The rules of a form that saves data: the same code on the server (schema-scanner.cjs, messages.cjs and index.cjs) and in local
+    // mode (#56) ---
+    const forms = (() => {
+        const FIELD_NAME_RE = /^[A-Za-z0-9_.-]+$/;
+        // Written by the server into public forms (#124) or by the engine: never part of a record
+        const RESERVED_FIELDS = ['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', 'data-t-hp', 'data-t-ts'];
+        // ... nor are the created / updated times (#122), which the save sets
+        const isReserved = (name) => RESERVED_FIELDS.includes(name) || isRecordMeta(name);
+        const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+        const NESTED_QUANTIFIER_RE = /\([^)]*[+*][^)]*\)[+*{]/;
+        const MAX_PATTERN_INPUT = 1000;
+
+        const NUMERIC = new Set(['number', 'range']);
+
+        // Own properties only: a field named "constructor" must not read the inherited function
+        const getPath = (obj, name) => name.split('.').reduce((o, k) => (o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined, obj);
+        // A number in a dotted name (members.0.name) is a place in a list; anything else (01, 1e3, an empty part) is a name
+        const isIndex = (part) => /^(0|[1-9]\d*)$/.test(part);
+        const isBlank = (x) => x === undefined || x === null || x === '';
+        // The non-blank values submitted for a field (an array of blanks is "empty")
+        const submittedItems = (v) => Array.isArray(v) ? v.filter(x => !isBlank(x)) : (isBlank(v) ? [] : [v]);
+
+        // Structured validation errors (#120): { field, code, params }. The Data API turns them into localized messages
+        // (validation below); legacyText() of schema-scanner.cjs gives the text of Studio and of the server's own errors, in the
+        // display language of Studio. params.why: which field.* text an 'invalid' one has there.
+        const verr = (field, code, params) => ({ field, code, params: params || {} });
+
+        // 'ja' when the <html lang> starts with "ja" (any case), else 'en'
+        const lang = (htmlLang) => (typeof htmlLang === 'string' && /^ja/i.test(htmlLang.trim())) ? 'ja' : 'en';
+
+        const VALIDATION = {
+            ja: {
+                required: (l) => `${l}は必須です。`,
+                maxlength: (l, n) => `${l}は${n}文字以内で入力してください。`,
+                minlength: (l, n) => `${l}は${n}文字以上で入力してください。`,
+                number: (l) => `${l}は数値で入力してください。`,
+                min: (l, n) => `${l}は${n}以上にしてください。`,
+                max: (l, n) => `${l}は${n}以下にしてください。`,
+                email: (l) => `${l}の形式が正しくありません。`,
+                date: (l) => `${l}は日付（YYYY-MM-DD）で入力してください。`,
+                pattern: (l) => `${l}の形式が正しくありません。`,
+                choice: (l) => `${l}は選択肢から選んでください。`,
+                invalid: (l) => `${l}の値が正しくありません。`,
+                fileRequired: (l) => `${l}を選んでください。`,
+                fileType: (l) => `${l}の種類が正しくありません。`,
+                fileSize: (l, n, p) => `${l}は${p.max} MB 以下にしてください。`
+            },
+            en: {
+                required: (l) => `${l} is required.`,
+                maxlength: (l, n) => `${l} must be at most ${n} characters.`,
+                minlength: (l, n) => `${l} must be at least ${n} characters.`,
+                number: (l) => `${l} must be a number.`,
+                min: (l, n) => `${l} must be at least ${n}.`,
+                max: (l, n) => `${l} must be at most ${n}.`,
+                email: (l) => `${l} must be a valid email address.`,
+                date: (l) => `${l} must be a date (YYYY-MM-DD).`,
+                pattern: (l) => `${l} is not in the expected format.`,
+                choice: (l) => `${l} must be one of the choices.`,
+                invalid: (l) => `${l} has an invalid value.`,
+                fileRequired: (l) => `Please choose ${l}.`,
+                fileType: (l) => `${l} is not an allowed file type.`,
+                fileSize: (l, n, p) => `${l} must be ${p.max} MB or smaller.`
+            }
+        };
+
+        // The refusals of a write that the server and local mode share (the others are in messages.cjs)
+        const REFUSALS = {
+            ja: {
+                duplicateId: '同じ ID のデータがすでにあります。',
+                badId: 'ID の値が正しくありません。',
+                putNoId: '更新するデータの ID がありません。',
+                deleteNoFilter: '削除するデータの条件がありません。',
+                deleteSearch: '検索の条件（_q）では削除できません。',
+                size: '送信内容が大きすぎます。',
+                multipartRequired: 'ファイルを送るフォームには enctype="multipart/form-data" が必要です。',
+                numberTooLarge: '項目名の番号が大きすぎるか、一覧が長すぎるため、保存しませんでした。',
+                tooDeep: '項目の入れ子が深すぎるため、保存しませんでした。'
+            },
+            en: {
+                duplicateId: 'A record with this id already exists.',
+                badId: 'The id is not valid.',
+                putNoId: 'The id of the record to update is missing.',
+                deleteNoFilter: 'The record to delete is not specified.',
+                deleteSearch: 'Records cannot be deleted by a search (_q).',
+                size: 'The form is too large.',
+                multipartRequired: 'A form that sends files needs enctype="multipart/form-data".',
+                numberTooLarge: 'Nothing was saved, because a number in a field name is too large or a list is too long.',
+                tooDeep: 'Nothing was saved, because the fields are nested too deeply.'
+            }
+        };
+
+        // validation(lang, code, label, params): the label is inserted literally
+        const validation = (l, code, label, params) => {
+            const t = VALIDATION[l === 'ja' ? 'ja' : 'en'];
+            const fn = Object.prototype.hasOwnProperty.call(t, code) ? t[code] : t.invalid;
+            return fn(String(label), params && params.n !== undefined ? params.n : '', params || {});
+        };
+
+        // The summary: Japanese as it is, English with spaces
+        const join = (l, list) => list.join(l === 'ja' ? '' : ' ');
+
+        const baseField = (name) => ({
+            name, type: 'unknown', required: false,
+            maxlength: null, minlength: null, min: null, max: null, pattern: null, options: null, patternSkipped: false
+        });
+
+        const numAttr = (el, attr) => {
+            if (!el.hasAttribute(attr)) return null;
+            const n = Number(el.getAttribute(attr));
+            return Number.isFinite(n) ? n : null;
+        };
+
+        const fieldFromControl = (el) => {
+            const tag = el.tagName.toLowerCase();
+            const f = baseField(el.getAttribute('name'));
+            // multiline (#126): a one-line control would drop the line breaks of the text when it is saved
+            if (tag === 'textarea') { f.type = 'text'; f.multiline = true; }
+            else if (tag === 'select') {
+                f.type = 'enum';
+                f.options = Array.from(el.querySelectorAll('option'))
+                    .map(o => o.hasAttribute('value') ? o.getAttribute('value') : o.textContent.trim())
+                    .filter(v => v !== '');
+            } else {
+                f.type = (el.getAttribute('type') || 'text').toLowerCase();
+            }
+            f.required = el.hasAttribute('required');
+            f.maxlength = numAttr(el, 'maxlength');
+            f.minlength = numAttr(el, 'minlength');
+            f.min = numAttr(el, 'min');
+            f.max = numAttr(el, 'max');
+            f.pattern = el.getAttribute('pattern') || null;
+            f.patternSkipped = !!(f.pattern && NESTED_QUANTIFIER_RE.test(f.pattern));
+            // A file control also records its accept attribute (#107); no other control has one
+            if (f.type === 'file' && tag === 'input') f.accept = (el.getAttribute('accept') || '').trim() || null;
+            return f;
+        };
+
+        // Merge b into a (a wins; only fill missing properties)
+        const mergeField = (a, b) => {
+            if (a.type === 'unknown' && b.type !== 'unknown') { a.type = b.type; if (b.options) a.options = b.options; }
+            if (b.required) a.required = true;
+            if (b.multiline) a.multiline = true;
+            for (const k of ['maxlength', 'minlength', 'min', 'max', 'pattern', 'options', 'accept']) {
+                if (a[k] === null || a[k] === undefined) a[k] = b[k];
+            }
+            return a;
+        };
+
+        // Options that are templated (e.g. value="{authors.id}") are only known at render time: no enum check then
+        const staticOptions = (values) => values.some(v => v.indexOf('{') !== -1) ? null : values;
+
+        // Text of a <label>: its form controls removed, whitespace collapsed. null when empty or when it holds a placeholder.
+        const labelText = (label) => {
+            const copy = label.cloneNode(true);
+            copy.querySelectorAll('input, select, textarea, button').forEach(c => c.remove());
+            const t = copy.textContent.replace(/\s+/g, ' ').trim();
+            return t && t.indexOf('{') === -1 ? t : null;
+        };
+
+        // The label of a control (#120): <label for> matching its id, else the wrapping <label>; for radio / checkbox groups
+        // the <legend> of the nearest enclosing <fieldset> (the wrapping labels there name the options, not the field)
+        const controlLabel = (el, grouped) => {
+            if (grouped) {
+                const fieldset = el.closest('fieldset');
+                const legend = fieldset ? Array.from(fieldset.children).find(c => c.tagName === 'LEGEND') || fieldset.querySelector('legend') : null;
+                return legend ? labelText(legend) : null;
+            }
+            const id = el.getAttribute('id');
+            if (id) {
+                const forLabel = Array.from(el.ownerDocument.querySelectorAll('label[for]')).find(l => l.getAttribute('for') === id);
+                if (forLabel) return labelText(forLabel);
+            }
+            const wrapping = el.closest('label');
+            return wrapping ? labelText(wrapping) : null;
+        };
+
+        // What some controls of a form declare: { fields: Map(name -> field), labels, messages, types } (name -> text, null-prototype)
+        const readFields = (form, controls) => {
+            const fields = new Map();
+            const labels = Object.create(null), messages = Object.create(null), types = Object.create(null);
+            const radios = new Map(); // name -> { field, values }
+            const countByName = new Map();
+            for (const c of controls) { const n = c.getAttribute('name'); if (n) countByName.set(n, (countByName.get(n) || 0) + 1); }
+            controls.forEach(el => {
+                const name = el.getAttribute('name');
+                if (!name || isReserved(name) || !FIELD_NAME_RE.test(name)) return;
+                const type = (el.getAttribute('type') || '').toLowerCase();
+                if (['submit', 'button', 'reset', 'image'].includes(type)) return;
+                // Disabled controls are never submitted
+                if (el.hasAttribute('disabled') || el.closest('fieldset[disabled]')) return;
+                // What the refusal of a send needs (#120): the field's label and message, and its type (password / file are never kept)
+                if (!Object.prototype.hasOwnProperty.call(types, name)) types[name] = el.tagName.toLowerCase() === 'input' ? (type || 'text') : el.tagName.toLowerCase();
+                const grouped = type === 'radio' || (type === 'checkbox' && countByName.get(name) > 1);
+                if (!Object.prototype.hasOwnProperty.call(labels, name)) { const l = controlLabel(el, grouped); if (l) labels[name] = l; }
+                if (!Object.prototype.hasOwnProperty.call(messages, name) && el.hasAttribute('data-t-message')) {
+                    const m = el.getAttribute('data-t-message');
+                    if (m && m.indexOf('{') === -1) messages[name] = m;
+                }
+                const field = fieldFromControl(el);
+                if (type === 'checkbox') field.checkValue = el.hasAttribute('value') ? el.getAttribute('value') : 'on';
+                if (type === 'hidden') Object.assign(field, { required: false, maxlength: null, minlength: null, min: null, max: null, pattern: null, patternSkipped: false, options: null });
+                if (el.tagName.toLowerCase() === 'select' || type === 'email') field.multiple = el.hasAttribute('multiple');
+                // Controls under a data-t-if inside the form may not be rendered: never require them. The same holds for
+                // controls repeated by data-t-list, except radios (a data-t-list radio group is still one required choice).
+                const cond = el.closest(type === 'radio' ? '[data-t-if]' : '[data-t-if],[data-t-list]');
+                if (cond && cond !== form && form.contains(cond)) field.required = false;
+                if (field.type === 'enum' && field.options) field.options = staticOptions(field.options);
+                if (type === 'checkbox') {
+                    const prev = fields.get(name);
+                    if (prev && prev.type === 'checkbox') { prev.group = true; prev.required = false; prev.strictRequired = false; return; }
+                    field.strictRequired = field.required;
+                }
+                if (type === 'radio') {
+                    // A radio group is one enum field: required if any radio of the group is, options are the radio values
+                    const group = radios.get(name) || { field: { ...field, type: 'enum', required: false }, values: [] };
+                    group.field.required = group.field.required || field.required;
+                    group.values.push(el.hasAttribute('value') ? el.getAttribute('value') : 'on');
+                    radios.set(name, group);
+                    fields.set(name, group.field);
+                    group.field.options = staticOptions(group.values);
+                    return;
+                }
+                const existing = fields.get(name);
+                if (existing) mergeField(existing, field); else fields.set(name, field);
+            });
+            return { fields, labels, messages, types };
+        };
+
+        // Per-value checks (one element for multi-value fields)
+        const checkValue = (f, s, errors) => {
+            if (f.maxlength !== null && f.maxlength !== undefined && s.length > f.maxlength) errors.push(verr(f.name, 'maxlength', { n: f.maxlength }));
+            if (f.minlength !== null && f.minlength !== undefined && s.length < f.minlength) errors.push(verr(f.name, 'minlength', { n: f.minlength }));
+            if (NUMERIC.has(f.type) || f.type === 'number') {
+                const n = Number(s);
+                if (s.trim() === '' || !Number.isFinite(n)) { errors.push(verr(f.name, 'number')); }
+                else {
+                    if (f.min !== null && f.min !== undefined && n < f.min) errors.push(verr(f.name, 'min', { n: f.min }));
+                    if (f.max !== null && f.max !== undefined && n > f.max) errors.push(verr(f.name, 'max', { n: f.max }));
+                }
+            } else if (f.type === 'email') {
+                // `multiple` email inputs take a comma-separated list
+                const parts = f.multiple ? s.split(',').map(x => x.trim()) : [s];
+                if (!parts.every(x => /^[^\s@]+@[^\s@]+$/.test(x))) errors.push(verr(f.name, 'email'));
+            } else if (f.type === 'date') {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) errors.push(verr(f.name, 'date'));
+            } else if (f.type === 'enum' && Array.isArray(f.options) && f.options.length) {
+                if (!f.options.includes(s)) errors.push(verr(f.name, 'choice', { options: f.options }));
+            }
+            if (f.pattern && !(f.patternSkipped || NESTED_QUANTIFIER_RE.test(f.pattern))) {
+                if (s.length > MAX_PATTERN_INPUT) { errors.push(verr(f.name, 'invalid', { why: 'tooLong', n: MAX_PATTERN_INPUT })); return; }
+                let re = null;
+                try { re = new RegExp('^(?:' + f.pattern + ')$'); } catch (e) { /* invalid pattern: ignore */ }
+                if (re && !re.test(s)) errors.push(verr(f.name, 'pattern'));
+            }
+        };
+
+        const validateRecordErrors = (schema, data) => {
+            const errors = [];
+            for (const f of (schema && schema.fields) || []) {
+                if (f.name === 'id') continue;
+                const v = getPath(data, f.name);
+                // A whitespace-only number counts as empty (it is omitted when stored)
+                const items = submittedItems(v).filter(x => !(NUMERIC.has(f.type) && typeof x === 'string' && x.trim() === ''));
+                if (!items.length) {
+                    // Required checkboxes are only enforced when the schema opts in (strictRequired: a single checkbox of a write form)
+                    if (f.required && (f.type !== 'checkbox' || f.strictRequired)) errors.push(verr(f.name, 'required'));
+                    continue;
+                }
+                if (f.type !== 'object') {
+                    // A scalar field takes one scalar; arrays only for multi-value controls (select[multiple], checkbox groups)
+                    if (items.some(x => typeof x === 'object') || (Array.isArray(v) && !(f.multiple || f.group))) {
+                        errors.push(verr(f.name, 'invalid', { why: 'single' }));
+                        continue;
+                    }
+                }
+                const before = errors.length;
+                for (const item of items) {
+                    // Newlines count as one character (like the browser's maxlength on a textarea)
+                    checkValue(f, toText(item).replace(/\r\n/g, '\n'), errors);
+                    if (errors.length > before) break;
+                }
+            }
+            return errors;
+        };
+
+        /**
+         * Validate a record against ALL write forms of one entity so that forms sharing an entity never reject each
+         * other's legitimate submissions (the loosest declaration wins):
+         *  - a field is required only if every form contains it and marks it required;
+         *  - any other constraint rejects a value only if it is violated in every form that declares the field;
+         *  - fields declared by no form are not validated.
+         * @param {Array<{fields: Map<string, object>}>} forms write forms of one entity (from scanWriteForms)
+         * @param {object} data unflattened record
+         * @param {{partial?: boolean, listed?: Set<string>}} [opts] partial: only submitted fields and `listed` ones (data-t-fields) are checked
+         * @returns {Array<{field: string, code: string, params: object}>} structured errors in field order (empty = valid); [] when there are no write forms
+         */
+        const validateWriteFormsErrors = (forms, data, opts = {}) => {
+            if (!forms || !forms.length) return [];
+            const names = new Set();
+            for (const f of forms) for (const n of f.fields.keys()) names.add(n);
+            const errors = [];
+            for (const name of names) {
+                // Partial update (PUT): a field that is neither submitted nor listed in data-t-fields keeps its stored value, so it is not checked
+                if (opts.partial && getPath(data, name) === undefined && !(opts.listed && opts.listed.has(name))) continue;
+                const declaring = forms.filter(f => f.fields.has(name));
+                // Fast path: when the first declaring form accepts the value, the loosest-wins result is "accepted"
+                // whatever the other forms say, so skip validating against all of them.
+                const probe = validateRecordErrors({ fields: [declaring[0].fields.get(name)] }, data);
+                if (!probe.length) continue;
+                const perForm = declaring.map(f => validateRecordErrors({ fields: [f.fields.get(name)] }, data));
+                const empty = submittedItems(getPath(data, name)).length === 0;
+                // An empty value is only an error when every form requires it (a form without the field never does)
+                if (empty && declaring.length < forms.length) continue;
+                if (perForm.every(e => e.length)) errors.push(...perForm[0]);
+            }
+            return errors;
+        };
+
+        // ---- Value typing (Issue #52) ----
+        // Form values arrive as strings. Typing them by the declaring controls keeps `_sort`, comparisons and `data-t-if`
+        // consistent with JSON seeds: number/range -> number, a single checkbox -> boolean, checkbox group / select[multiple]
+        // -> array of strings. A field is typed only when every form declaring it agrees on the kind.
+
+        const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+        // Integers beyond this lose precision as a JS number: refuse them instead of silently rounding
+        const tooLarge = (n) => Number.isInteger(n) && Math.abs(n) > Number.MAX_SAFE_INTEGER;
+
+        const kindOf = (f) => {
+            if (NUMERIC.has(f.type)) return 'number';
+            if (f.type === 'checkbox' || f.type === 'boolean') return f.group ? 'multi' : 'checkbox';
+            if (f.type === 'enum' && f.multiple) return 'multi';
+            if (f.type === 'unknown' || f.type === 'object') return null;
+            return 'text';
+        };
+
+        /**
+         * @param {Array<{fields: Map<string, object>}>} forms the write forms of one entity
+         * @returns {Map<string, {kind: ('number'|'checkbox'|'multi'|'text'|null), absentFalse: boolean, required: boolean,
+         *   values: string[], allowNumber: boolean}>} one entry per declared field (`id` excepted); kind is null when the forms
+         *   disagree. absentFalse: a checkbox that every form contains. required: a checkbox every form requires. values: the
+         *   declared `value` attributes of a checkbox. allowNumber: radio/select/hidden fields may carry JSON numbers (ids).
+         */
+        const buildTypePlan = (forms) => {
+            const plan = new Map();
+            if (!forms || !forms.length) return plan;
+            const names = new Set();
+            for (const f of forms) for (const n of f.fields.keys()) names.add(n);
+            for (const name of names) {
+                // Never plan (so never read or write) a path through a prototype-polluting segment
+                if (name === 'id' || name.split('.').some(p => PROTO_KEYS.has(p))) continue;
+                const declaring = forms.filter(f => f.fields.has(name));
+                const kinds = new Set(declaring.map(f => kindOf(f.fields.get(name))));
+                const kind = kinds.size === 1 ? Array.from(kinds)[0] : null;
+                const all = declaring.length === forms.length;
+                const defs = declaring.map(f => f.fields.get(name));
+                plan.set(name, {
+                    kind,
+                    absentFalse: kind === 'checkbox' && all,
+                    required: kind === 'checkbox' && all && defs.every(d => d.strictRequired),
+                    values: kind === 'checkbox' ? defs.map(d => d.checkValue).filter(v => v !== undefined) : [],
+                    allowNumber: kind === 'text' && defs.every(d => d.type === 'enum' || d.type === 'hidden')
+                });
+            }
+            return plan;
+        };
+
+        /**
+         * Type violations of an unflattened record: a declared dotted child whose parent is not an object, and values that
+         * cannot become the field's type. Run BEFORE the constraint validation (Number('0x10') would pass it).
+         * @param {boolean} [opts.json] the body was JSON (booleans/numbers can occur; a form only submits strings)
+         * @returns {string[]}
+         */
+        const typeErrorsStructured = (plan, data, opts = {}) => {
+            const errors = new Map();
+            const add = (e) => errors.set(e.field + '\0' + e.code + '\0' + ((e.params && e.params.why) || ''), e);
+            for (const [name, { kind, required, values, allowNumber }] of plan) {
+                if (name.indexOf('.') !== -1) {
+                    const segs = name.split('.');
+                    let cur = data;
+                    for (let i = 0; i < segs.length - 1; i++) {
+                        if (!hasOwn(cur, segs[i])) break;
+                        const v = cur[segs[i]];
+                        if (v === null || typeof v !== 'object' || (Array.isArray(v) && !isIndex(segs[i + 1]))) {
+                            add(verr(segs.slice(0, i + 1).join('.'), 'invalid', { why: 'object' }));
+                            break;
+                        }
+                        cur = v;
+                    }
+                }
+                const v = getPath(data, name);
+                if (v === undefined || v === null || !kind) continue;
+                if (kind === 'number') {
+                    const ok = typeof v === 'number' ? Number.isFinite(v)
+                        : typeof v === 'string' && (v.trim() === '' || (NUMBER_RE.test(v.trim()) && Number.isFinite(Number(v))));
+                    if (!ok) add(verr(name, 'number'));
+                    else if (tooLarge(typeof v === 'number' ? v : Number(v.trim()))) add(verr(name, 'invalid', { why: 'tooLarge' }));
+                } else if (kind === 'checkbox') {
+                    if (opts.json) {
+                        const low = typeof v === 'string' ? v.toLowerCase() : v;
+                        const known = typeof v === 'boolean' || low === '' || low === 'true' || low === 'false' || low === 'on' || (typeof v === 'string' && values.includes(v));
+                        if (!known) add(verr(name, 'invalid', { why: 'boolean' }));
+                        // false means "not checked": it does not satisfy a required checkbox
+                        else if (required && (low === false || low === 'false')) add(verr(name, 'required'));
+                    }
+                } else if (kind === 'multi') {
+                    if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) add(verr(name, 'invalid', { why: 'strings' }));
+                } else if (typeof v === 'boolean' || (typeof v === 'number' && !(allowNumber && Number.isFinite(v)))) {
+                    add(verr(name, 'invalid', { why: 'string' }));
+                }
+            }
+            return Array.from(errors.values());
+        };
+
+        const setPath = (obj, name, value) => {
+            const segs = name.split('.');
+            let cur = obj;
+            // A list takes numbers only
+            const fits = (part) => !Array.isArray(cur) || isIndex(part);
+            for (let i = 0; i < segs.length - 1; i++) {
+                if (!fits(segs[i])) return;
+                if (!hasOwn(cur, segs[i])) cur[segs[i]] = isIndex(segs[i + 1]) ? [] : {};
+                cur = cur[segs[i]];
+                if (cur === null || typeof cur !== 'object') return;
+            }
+            if (fits(segs[segs.length - 1])) cur[segs[segs.length - 1]] = value;
+        };
+        const deletePath = (obj, name) => {
+            const segs = name.split('.');
+            let cur = obj;
+            for (let i = 0; i < segs.length - 1; i++) {
+                if (!hasOwn(cur, segs[i]) || cur[segs[i]] === null || typeof cur[segs[i]] !== 'object') return;
+                cur = cur[segs[i]];
+            }
+            delete cur[segs[segs.length - 1]];
+        };
+
+        /**
+         * Convert the values of a record (one that passed typeErrors and the validation) to the planned types, in place.
+         * Number: numeric string -> number, empty -> omitted. Checkbox: a submitted form value is true (JSON: booleans kept,
+         * "false" -> false, "true"/"on"/the declared value -> true, "" counts as absent), absent -> false where absentFalse. Multi: a single value becomes [value].
+         */
+        const coerceRecord = (plan, data, opts = {}) => {
+            for (const [name, { kind, absentFalse: planAbsentFalse }] of plan) {
+                // opts.partial (PUT): never infer false from absence; the caller applies data-t-fields itself
+                const absentFalse = opts.partial ? false : planAbsentFalse;
+                if (!kind || kind === 'text') continue;
+                const v = getPath(data, name);
+                if (kind === 'number') {
+                    if (v === undefined) continue;
+                    if (v === null || (typeof v === 'string' && v.trim() === '')) deletePath(data, name);
+                    else if (typeof v === 'string') { const n = Number(v.trim()); setPath(data, name, n === 0 ? 0 : n); }
+                } else if (kind === 'checkbox') {
+                    if (v === undefined || v === null) { if (absentFalse) setPath(data, name, false); }
+                    else if (!opts.json) setPath(data, name, true);
+                    else if (v === '') { if (absentFalse) setPath(data, name, false); else deletePath(data, name); }
+                    else if (typeof v === 'string') setPath(data, name, v.toLowerCase() !== 'false');
+                } else if (kind === 'multi') {
+                    if (typeof v === 'string') { if (v === '') deletePath(data, name); else setPath(data, name, [v]); }
+                }
+            }
+            return data;
+        };
+
+        // Checks what was sent against the forms that write the data (the trust boundary: required, maxlength, min/max, pattern ...).
+        // Returns { errors } (structured) or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
+        // opts.json: see typeErrorsStructured. opts.listed (PUT, #123): only the submitted fields and these ones (data-t-fields) are
+        // validated, and false is never inferred from absence. Then it also returns `removed` (submitted-but-empty fields that the
+        // typing dropped) and `plan`.
+        const checkWrite = (forms, body, { json = false, listed = null } = {}) => {
+            const plan = buildTypePlan(forms);
+            const errors = typeErrorsStructured(plan, body, { json });
+            if (!errors.length) errors.push(...validateWriteFormsErrors(forms, body, listed ? { partial: true, listed: new Set(listed) } : {}));
+            if (errors.length) return { errors };
+            if (!listed) return { body: coerceRecord(plan, body, { json }) };
+            const present = Array.from(plan.keys()).filter(n => getPath(body, n) !== undefined);
+            const coerced = coerceRecord(plan, body, { json, partial: true });
+            return { body: coerced, removed: present.filter(n => getPath(coerced, n) === undefined), plan };
+        };
+
+        // The message of each field with an error, and all of them as one text, in the order of the form.
+        // ctx: { lang, labels, messages, order } of the form
+        const errorTexts = (list, ctx) => {
+            const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+            const errors = Object.create(null);
+            const rank = (e) => { const i = ctx.order.indexOf(e.field); return i < 0 ? Infinity : i; };
+            const ordered = list.map((e, i) => ({ e, i })).sort((a, b) => (rank(a.e) - rank(b.e)) || (a.i - b.i) || 0).map(x => x.e);
+            for (const e of ordered) {
+                if (e.field in errors) continue;
+                errors[e.field] = own(ctx.messages, e.field) ? ctx.messages[e.field]
+                    : validation(ctx.lang, e.code, own(ctx.labels, e.field) ? ctx.labels[e.field] : e.field, e.params);
+            }
+            return { errors: { ...errors }, summary: join(ctx.lang, Object.values(errors)) };
+        };
+
+        // The most a send may make lists grow, all of them together, and how deep its fields may be nested (a.b is 2 levels; a list or
+        // an object in a value counts too). Beyond SQLite's 1000 levels a record could not be sorted or filtered any more.
+        const MAX_LIST_GROWTH = 1000000;
+        const MAX_DEPTH = 100;
+
+        // Not recursive: the data may be nested as deep as the sender likes
+        function isTooDeep(data) {
+            const stack = Object.entries(data).map(([key, value]) => [value, key.split('.').length]);
+            while (stack.length) {
+                const [v, depth] = stack.pop();
+                if (depth > MAX_DEPTH) return true;
+                if (v !== null && typeof v === 'object') for (const child of Object.values(v)) stack.push([child, depth + 1]);
+            }
+            return false;
+        }
+
+        // Deep merge for partial updates: plain objects merge recursively, arrays and scalars are replaced. Returns a new object.
+        const deepMerge = (base, patch) => {
+            const out = { ...base };
+            for (const [k, v] of Object.entries(patch || {})) {
+                if (PROTO_KEYS.has(k)) continue;
+                out[k] = (isRecord(v) && isRecord(out[k])) ? deepMerge(out[k], v) : v;
+            }
+            return out;
+        };
+
+        // For one send: whether `part` may be written into the container (a list takes numbers only: a name would be lost when it is
+        // saved, and `length` would change the list). Throws numberTooLarge when all lists together would grow too much.
+        const listGuard = () => {
+            let growth = 0;
+            return (container, part) => {
+                if (!Array.isArray(container)) return true;
+                if (!isIndex(part)) return false;
+                growth += Math.max(0, Number(part) + 1 - container.length);
+                if (growth > MAX_LIST_GROWTH) throw Object.assign(new Error('numberTooLarge'), { code: 'numberTooLarge' });
+                return true;
+            };
+        };
+
+        // Helper to unflatten dot-notation keys from form-urlencoded body
+        // Keys with a __proto__/constructor/prototype segment are dropped (prototype pollution, #32)
+        // Throws an Error with the code numberTooLarge or tooDeep (keys of messages.refusal) before anything large is made
+        const unflatten = (data) => {
+            if (isTooDeep(data)) throw Object.assign(new Error('tooDeep'), { code: 'tooDeep' });
+            const result = {};
+            const fits = listGuard();
+            // The created / updated times are never taken from what is sent, at any depth (#122)
+            for (const [key, value] of Object.entries(stripRecordMeta(data))) {
+                // Engine-written fields (and any dotted / bracketed child of them) are never part of a record
+                if (RESERVED_FIELDS.includes(key.split(/[.\[]/)[0])) continue;
+                const parts = key.split('.');
+                if (parts.some(p => PROTO_KEYS.has(p))) continue;
+                let current = result;
+                for (let i = 0; i < parts.length; i++) {
+                    const part = parts[i];
+                    if (!fits(current, part)) break;
+                    if (i === parts.length - 1) {
+                        current[part] = value;
+                    } else {
+                        if (!hasOwn(current, part) || !current[part]) {
+                            const nextPart = parts[i + 1];
+                            current[part] = isIndex(nextPart) ? [] : {};
+                        }
+                        // A scalar parent (meta=str&meta.isbn=x) stays and the child is dropped: the schema check then
+                        // reports the non-object parent instead of this throwing a TypeError
+                        if (typeof current[part] !== 'object') break;
+                        current = current[part];
+                    }
+                }
+            }
+            return result;
+        };
+
+        // The pairs of a form ([name, value], in order) as the server reads them from the body (body-parser with qs), for local mode.
+        // A name that qs would read in a surprising way (a mixed with a[b], a[][x], a[b].c ...) throws an Error with the code badName.
+        const parsePairs = (pairs) => {
+            const maxIndex = Math.max(100, pairs.length); // from here on qs makes an object of a list
+            const bad = (name) => Object.assign(new Error('badName'), { code: 'badName', name });
+            const newNode = () => ({ kind: '', children: new Map(), values: [] });
+            const root = newNode();
+            const nodes = new Map([[root, '']]); // in order, with the name that made each
+            for (const [name, value] of pairs) {
+                if (!name) continue;
+                const m = name.includes('[') ? /^([^[\]]+)((?:\[[^[\]]*\])+)$/.exec(name) : [name, name, ''];
+                if (!m) throw bad(name);
+                const path = [m[1], ...Array.from(m[2].matchAll(/\[([^\]]*)\]/g), part => part[1])];
+                if (path.length > 33 || path.slice(1, -1).includes('')) throw bad(name);
+                if (path.some(key => PROTO_KEYS.has(key))) continue;
+                let node = root;
+                const become = (kind) => { if (node.kind && node.kind !== kind) throw bad(name); node.kind = kind; };
+                for (const [i, key] of path.entries()) {
+                    if (i && key === '') break;
+                    become('keys');
+                    if (!node.children.has(key)) { const child = newNode(); node.children.set(key, child); nodes.set(child, name); }
+                    node = node.children.get(key);
+                }
+                become(path.length > 1 && path[path.length - 1] === '' ? 'list' : 'value');
+                node.values.push(value);
+            }
+            const build = (node) => {
+                if (node.kind === 'list') return node.values;
+                if (node.kind === 'value') return node.values.length > 1 ? node.values : node.values[0];
+                const entries = Array.from(node.children);
+                const numbers = node === root ? [] : entries.filter(([key]) => isIndex(key));
+                if (!numbers.length) return Object.fromEntries(entries.map(([key, child]) => [key, build(child)]));
+                if (numbers.length < entries.length || numbers.some(([key]) => Number(key) >= maxIndex)) throw bad(nodes.get(node));
+                return numbers.sort((a, b) => a[0] - b[0]).map(([, child]) => build(child));
+            };
+            return build(root);
+        };
+        // The limits of the server for a form (bodyLimit, and the number of fields)
+        const isTooLarge = (pairs, isMultipart) => pairs.length > 1000 || (isMultipart
+            ? pairs.reduce((n, pair) => n + new TextEncoder().encode(pair.join('')).length, 0) : new URLSearchParams(pairs).toString().length) > 102400;
+
+        // A path with the query parameters `names` taken out and `added` put at the end of the query (a #fragment stays last)
+        const withQuery = (base, names, added) => {
+            const hashIdx = base.indexOf('#');
+            let url = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
+            for (const name of names) url = url.replace(new RegExp('([?&])' + name + '=[^&]*&?'), '$1').replace(/[?&]$/, '');
+            if (added) url += (url.includes('?') ? '&' : '?') + added;
+            return url + (hashIdx >= 0 ? base.slice(hashIdx) : '');
+        };
+        const errorQuery = (text) => 'error=' + encodeURIComponent(Array.from(String(text)).slice(0, 300).join(''));
+
+        // The names in the data-t-fields of an update (see addFieldLists)
+        const listedFields = (marker) => {
+            const listed = [];
+            for (const raw of typeof marker === 'string' ? marker.split(',') : []) {
+                const n = raw.trim();
+                if (FIELD_NAME_RE.test(n) && !isRecordMeta(n) && !n.split('.').some(p => PROTO_KEYS.has(p)) && !listed.includes(n)) listed.push(n);
+            }
+            return listed;
+        };
+
+        // The rest of an update, done to the merged record: the fields that were sent empty (removed), and the listed ones that were not
+        // sent (an unchecked checkbox is false, any other field goes away). checked: what checkWrite() returned
+        const applyListed = (merged, { body, removed = [], plan }, listed) => {
+            for (const n of removed) deletePath(merged, n);
+            for (const n of listed) {
+                if (getPath(body, n) !== undefined || removed.includes(n)) continue;
+                const p = plan && plan.get(n);
+                if (p && p.kind === 'checkbox') setPath(merged, n, false);
+                else deletePath(merged, n);
+            }
+        };
+
+        return {
+            FIELD_NAME_RE, RESERVED_FIELDS, REFUSALS, isReserved, isIndex, getPath, setPath, deletePath, lang, validation,
+            join, baseField, mergeField, fieldFromControl, staticOptions, controlLabel, readFields, validateRecordErrors,
+            validateWriteFormsErrors, buildTypePlan, typeErrorsStructured, coerceRecord, checkWrite, errorTexts, deepMerge,
+            listGuard, unflatten, parsePairs, isTooLarge, withQuery, errorQuery, listedFields, applyListed
+        };
+    })();
+
+    // --- The data file of a form saved in local mode (#56, docs/ja/local-mode.md "フォームの保存") ---
+    // Only the characters of the changed record are replaced: the other records, their order, the indentation and the line breaks stay
+    // as they were written, with the numbers that JavaScript cannot hold. What cannot be saved throws an Error with a code.
+    const localData = (() => {
+        const refusal = (code, more) => Object.assign(new Error(code), { code, ...more });
+        const idOf = (o) => hasOwn(o, 'id') && o.id !== null && o.id !== '' ? o.id : undefined;
+
+        // The text of a file that is not empty and has an encoding that the server reads too
+        const decode = (bytes) => {
+            if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) throw refusal('encoding');
+            let text;
+            try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { throw refusal('encoding'); }
+            if (!text.trim()) throw refusal('empty');
+            return text;
+        };
+
+        // { text, isList, records, spans }: spans are the [start, end) of each record in the text
+        const read = (text) => {
+            let data;
+            try { data = JSON.parse(text); } catch (e) { throw refusal('json'); }
+            const isList = Array.isArray(data), records = isList ? data : [data];
+            if (!records.every(isRecord)) throw refusal('shape');
+            const spans = [], top = isList ? 1 : 0;
+            for (let i = 0, depth = 0, start = 0; i < text.length; i++) {
+                const c = text[i];
+                if (c === '"') { while (text[++i] !== '"') if (text[i] === '\\') i++; }
+                else if (c === '{' || c === '[') { if (depth++ === top) start = i; }
+                else if (c === '}' || c === ']') { if (--depth === top) spans.push([start, i + 1]); }
+            }
+            if (spans.length !== records.length) throw refusal('writeFailed');
+            return { text, isList, records, spans };
+        };
+
+        // Whether a record would change by being written again: a number beyond JavaScript's, or a field that is there twice
+        const isLossy = (text, record) => {
+            // The digits without the zeros around them, and the exponent
+            const plain = (number) => {
+                const m = /^-?(\d+)(?:\.(\d+))?(?:e([-+]?\d+))?$/i.exec(number);
+                const digits = m && (m[1] + (m[2] || '')).replace(/^0+/, ''), kept = digits && digits.replace(/0+$/, '');
+                return m && (kept ? `${number[0] === '-' ? '-' : ''}${kept}e${Number(m[3] || 0) - (m[2] || '').length + digits.length - kept.length}` : '0');
+            };
+            let fields = 0;
+            for (const [token] of text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d[-+.\deE]*|:/g)) {
+                if (token === ':') fields++;
+                else if (token[0] !== '"' && plain(token) !== plain(String(Number(token)))) return true;
+            }
+            const count = (v) => v && typeof v === 'object' ? Object.values(v).reduce((n, child) => n + count(child), Array.isArray(v) ? 0 : Object.keys(v).length) : 0;
+            return count(record) !== fields;
+        };
+
+        const lineBreakOf = (text) => text.includes('\r\n') ? '\r\n' : '\n';
+        // A record written the way another one is: on one line, or with the same indentation
+        const textLike = (record, like, lineBreak) => {
+            if (like.includes('\n')) {
+                const outer = (/\n([ \t]*)\}$/.exec(like) || ['', ''])[1], inner = (/^\{\s*\n([ \t]*)/.exec(like) || ['', ''])[1];
+                const step = inner.length > outer.length && inner.startsWith(outer) ? inner.slice(outer.length) : '  ';
+                return JSON.stringify(record, null, step).replace(/\n/g, lineBreak + outer);
+            }
+            if (!/^\{\s*"[^"\\]*(?:\\.[^"\\]*)*"\s*:\s/.test(like)) return JSON.stringify(record);
+            const edge = /^\{\s/.test(like) ? ' ' : ''; // (a line break in the text below is never part of a value)
+            return JSON.stringify(record, null, 1).replace(/([{[])\n\s*/g, '$1' + edge).replace(/\n\s*(?=[}\]])/g, edge).replace(/\n\s*/g, ' ');
+        };
+
+        // The text with the record at `index` replaced, or with a new one at the end (index -1)
+        const withRecord = (doc, index, record) => {
+            const { text, spans } = doc, lineBreak = lineBreakOf(text);
+            const texts = spans.map(([start, end]) => text.slice(start, end));
+            let out;
+            if (index >= 0) {
+                texts[index] = textLike(record, texts[index], lineBreak);
+                out = text.slice(0, spans[index][0]) + texts[index] + text.slice(spans[index][1]);
+            } else if (spans.length) {
+                const last = spans[spans.length - 1], before = spans[spans.length - 2];
+                const gap = before ? text.slice(before[1], last[0]).replace(',', '') : text.slice(text.indexOf('[') + 1, last[0]);
+                texts.push(textLike(record, texts[texts.length - 1], lineBreak));
+                out = text.slice(0, last[1]) + ',' + gap + texts[texts.length - 1] + text.slice(last[1]);
+            } else {
+                texts.push(JSON.stringify(record, null, 2).replace(/\n/g, lineBreak + '  '));
+                out = text.slice(0, text.indexOf('[') + 1) + lineBreak + '  ' + texts[0] + lineBreak + text.slice(text.lastIndexOf(']'));
+            }
+            return checked(out, doc, texts, index >= 0 ? index : texts.length - 1, record);
+        };
+        const withoutRecords = (doc, gone) => {
+            const { text, spans } = doc;
+            const kept = spans.map((_, i) => i).filter(i => !gone.has(i));
+            if (!kept.length) return checked(text.slice(0, text.indexOf('[')) + '[]' + text.slice(text.lastIndexOf(']') + 1), doc, []);
+            // Up to the first record that stays, then each one with the comma before it
+            let out = text.slice(0, spans[0][0]) + text.slice(...spans[kept[0]]);
+            for (const i of kept.slice(1)) out += text.slice(spans[i - 1][1], spans[i][1]);
+            return checked(out + text.slice(spans[spans.length - 1][1]), doc, kept.map(i => text.slice(...spans[i])));
+        };
+        // The new text, read once more before it may be written: it has to hold these records and nothing else
+        const checked = (out, doc, texts, index, record) => {
+            const next = read(out);
+            const isRight = next.isList === doc.isList && next.spans.length === texts.length && next.spans.every(([start, end], i) => out.slice(start, end) === texts[i]);
+            if (!isRight || (record && JSON.stringify(next.records[index]) !== JSON.stringify(record))) throw refusal('writeFailed');
+            return out;
+        };
+
+        // What a send asks for, checked as far as that is possible without the file.
+        // kind: POST, PUT or DELETE; query: the conditions in the action; body: what parsePairs() gave; form: what readFields() gave;
+        // fileNames: Set of the names of its file controls
+        const prepare = ({ kind, query, body, form, fileNames, isNotify, timeZone }) => {
+            if (kind === 'DELETE') {
+                if (hasSearchKey(query)) throw refusal('deleteSearch');
+                const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
+                const conditions = expandDateFilters(Object.fromEntries(Object.entries(query).filter(([key]) => !reserved.includes(key))), timeZone);
+                if (!Object.keys(conditions).length) throw refusal('deleteNoFilter');
+                return { kind, conditions };
+            }
+            const record = forms.unflatten(body), bodyId = idOf(record), queryId = idOf(query);
+            if (bodyId !== undefined && typeof bodyId !== 'string') throw refusal('badId');
+            // A file field is never rewritten from the list: the stored one stays
+            const listed = kind === 'PUT' ? forms.listedFields(body['data-t-fields']).filter(n => n.split('.')[0] !== 'id' && !fileNames.has(n)) : null;
+            const result = forms.checkWrite([form], record, { listed });
+            if (result.errors) throw refusal('invalid', { errors: result.errors.map(e => fileNames.has(e.field) && e.code === 'required' ? { ...e, code: 'fileRequired' } : e) });
+            return { kind, bodyId, queryId, result, listed, isNotify };
+        };
+
+        // The new text of the file (text null: there is none yet) after a prepared send, or null when nothing changes
+        const change = (text, { kind, conditions, bodyId, queryId, result, listed, isNotify }, now) => {
+            const doc = text === null ? null : read(text);
+            const records = doc ? doc.records : [], isList = !doc || doc.isList;
+            const isAt = (id) => (r) => idOf(r) !== undefined && String(r.id) === id;
+            // The place of the record with an id, -1 without one
+            const find = (id) => {
+                if (records.filter(isAt(id)).length > 1) throw refusal('duplicateInFile');
+                return records.findIndex(isAt(id));
+            };
+            if (!isList && kind !== 'PUT') throw refusal('oneRecord');
+            if (kind === 'DELETE') {
+                if (hasOwn(conditions, 'id') && (isBlankIdFilter(conditions.id) || find(conditions.id) < 0)) return null;
+                const meets = Object.entries(conditions).map(([key, value]) => {
+                    const m = /^(.+):(ne|gt|gte|lt|lte)$/.exec(key);
+                    return (r) => matchCondition(r, m ? m[1] : key, m ? m[2] : undefined, String(value), false);
+                });
+                const gone = new Set(records.flatMap((r, i) => meets.every(meet => meet(r)) ? [i] : []));
+                return gone.size ? withoutRecords(doc, gone) : null;
+            }
+            const { id: sent, ...body } = result.body; // the id is never written from here
+            let id = bodyId, index = -1, existing = {};
+            if (kind === 'POST') {
+                if ([bodyId, queryId].some(x => x !== undefined && records.some(isAt(x)))) throw refusal('duplicateId');
+                while (id === undefined || records.some(isAt(id))) id = newId();
+                if (isNotify) body.received_at = now;
+            } else {
+                id = queryId !== undefined ? queryId : bodyId;
+                if (isList) index = id === undefined ? -1 : find(id);
+                // One-record data without an id is updated whatever id is sent, or none
+                else if (idOf(records[0]) !== undefined ? isAt(id)(records[0]) : Object.keys(records[0]).some(k => k !== 'id' && !RECORD_META.includes(k))) index = 0;
+                if (index < 0 && id === undefined) throw refusal('putNoId');
+                if (index < 0 && !isList) throw refusal('oneRecord');
+                if (index >= 0) existing = records[index];
+            }
+            let record = body;
+            if (kind === 'PUT') {
+                record = forms.deepMerge(JSON.parse(JSON.stringify(existing)), body);
+                forms.applyListed(record, result, listed);
+                // Who made the record is never changed by what is sent
+                if (hasOwn(existing, '_created_by')) record._created_by = existing._created_by;
+            }
+            if (index < 0) {
+                record = { id, ...stampCreate(record, now) };
+                return doc ? withRecord(doc, -1, record) : JSON.stringify([record], null, 2) + '\n';
+            }
+            if (sameContent(existing, record)) return null;
+            if (isLossy(doc.text.slice(...doc.spans[index]), existing)) throw refusal('lossy');
+            return withRecord(doc, index, stampUpdate(existing, record, now));
+        };
+
+        return { refusal, decode, prepare, change };
+    })();
+
     return {
         Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, dotNameAt, isMockData, isPublicPath, literalFolder, mayInclude, mayIncludeUrl, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
         toText, RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
         sourceFilters, matchCondition, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
-        relationNotices,
+        relationNotices, forms, newId, localData,
         // For Studio's check of the HTML (#130)
         scanPlaceholders, parsePipes, hasNestedPlaceholder, isArithmeticExpression, tokenizeArithmetic, normalizeIncludePath, pipeNames: [...Object.keys(pipes), ...HTML_PIPES],
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })
@@ -2413,13 +3237,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } catch (e) { window._sys = { query: {}, params: {} }; }
     }
 
+    // Where the opened page is: the host and the decoded path of its file, kept because the SPA may change the location. And the same
+    // path of the selected folder (null: not known), which tells whether the page belongs to it (#56).
+    const openedPath = (({ host = '', pathname = '' } = {}) => [host, ...pathname.split('/').filter(Boolean)
+        .map(s => { try { return decodeURIComponent(s).normalize('NFC'); } catch (e) { return s; } })].join('/'))(window.location);
+    let rootPath = null;
+    const isFileIn = async (handle, path) => { const h = await BracifyLib.resolvePathHandle(handle, path); return !!h && h.kind === 'file'; };
+    // A handle does not tell its path: it is where a folder of the same name stands on the way to the page and holds the page
+    async function findRootPath(handle) {
+        const segs = openedPath.split('/');
+        for (let i = 1; i < segs.length - 1; i++) {
+            if (segs[i] === String(handle.name).normalize('NFC') && await isFileIn(handle, segs.slice(i + 1).join('/'))) return segs.slice(0, i + 1).join('/');
+        }
+        return null;
+    }
+
     BracifyLib.requestRootAccess = async function () {
         try {
             const handle = await window.showDirectoryPicker({
-                mode: 'readwrite',
+                mode: 'read', // writing is asked for when a form is saved (#56)
                 id: 'bracify-project-root' // Browser will remember the last used directory for this ID
             });
+            rootPath = null; // never the path of the folder before with the new one
             BracifyLib.rootHandle = handle;
+            rootPath = await findRootPath(handle);
             return handle;
         } catch (e) {
             console.error('[Bracify] Access denied or failed:', e);
@@ -2459,8 +3300,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // Pages and parts are loaded only from this site's own origin (#127)
     const isSameOrigin = (url) => !!url && url.protocol === location.protocol && url.host === location.host;
 
+    let rendering = 0; // a form is not saved while the page is being made (#56)
+    async function initializeBracify(initOptions) {
+        rendering++;
+        try { return await renderPage(initOptions); } finally {
+            rendering--;
+            rememberPasswords();
+        }
+    }
+
     // Returns true when an error page was shown in place of the page, with its scripts already run (local mode, #127)
-    async function initializeBracify(initOptions = {}) {
+    async function renderPage(initOptions = {}) {
         // navigate() re-creates every script of the swapped-in body itself (hydrateScripts); the initial load only
         // re-creates the scripts the engine inserted (includes/slots), since the page's own ones already ran at parse.
         // opened (navigate() only): { path, isErrorPage, isStale } of the page shown.
@@ -2565,7 +3415,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
      * We use IndexedDB to store the directory handle so the user doesn't have to
      * re-select the folder on every reload.
      */
-    async function saveHandle(handle) {
+    async function saveHandle(handle, path) {
         if (typeof window === 'undefined' || !window.indexedDB) return;
         return new Promise((resolve) => {
             const request = window.indexedDB.open('BracifyDB', 2);
@@ -2579,17 +3429,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 const db = e.target.result;
                 const tx = db.transaction(['handles'], 'readwrite');
                 tx.objectStore('handles').put(handle, 'root');
+                // With the handle: a project with an older bracify.js changes only `root`
+                tx.objectStore('handles').put({ handle, path }, 'rootPath');
                 resolve();
             };
             request.onerror = () => resolve();
         });
     }
 
+    // { handle, known }: known is what was saved as rootPath
     async function loadHandle() {
-        if (typeof window === 'undefined' || !window.indexedDB) return null;
+        if (typeof window === 'undefined' || !window.indexedDB) return {};
         return new Promise((resolve) => {
             const request = window.indexedDB.open('BracifyDB', 2);
-            request.onerror = () => resolve(null);
+            request.onerror = () => resolve({});
             request.onupgradeneeded = (e) => {
                 const db = e.target.result;
                 if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles');
@@ -2599,10 +3452,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 try {
                     const tx = db.transaction(['handles'], 'readonly');
                     const req = tx.objectStore('handles').get('root');
-                    req.onsuccess = () => resolve(req.result);
-                    req.onerror = () => resolve(null);
+                    const path = tx.objectStore('handles').get('rootPath'); // (answered after the first one)
+                    path.onsuccess = () => resolve({ handle: req.result, known: path.result });
+                    path.onerror = () => resolve({ handle: req.result });
                 } catch (err) {
-                    resolve(null);
+                    resolve({});
                 }
             };
         });
@@ -2622,6 +3476,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                     const db = e.target.result;
                     const tx = db.transaction(['handles'], 'readwrite');
                     tx.objectStore('handles').delete('root');
+                    tx.objectStore('handles').delete('rootPath');
                     tx.oncomplete = () => resolve();
                     tx.onerror = () => resolve();
                     tx.onabort = () => resolve();
@@ -2640,7 +3495,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     BracifyLib.resetRootAccess = async function () {
         resetGeneration++;
         await deleteHandle();
-        BracifyLib.rootHandle = null;
+        BracifyLib.rootHandle = rootPath = null;
         const btn = document.getElementById('bracify-disconnect-btn');
         if (btn) btn.remove();
         const old = document.getElementById('bracify-init-overlay');
@@ -2665,7 +3520,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     async function verifyPermission(handle) {
         if (!handle) return false;
-        const opts = { mode: 'readwrite' };
+        const opts = { mode: 'read' };
         if ((await handle.queryPermission(opts)) === 'granted') return true;
         if ((await handle.requestPermission(opts)) === 'granted') return true;
         return false;
@@ -2753,7 +3608,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             btnChoose.onclick = async () => {
                 const handle = await BracifyLib.requestRootAccess();
                 if (handle) {
-                    await saveHandle(handle);
+                    await saveHandle(handle, rootPath);
                     overlay.remove();
                     initializeBracify();
                 } else {
@@ -2781,7 +3636,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
     }
 
-    BracifyLib.navigate = async function (path, push = true) {
+    // The moves of the visitor (a link, Back, a script), not the pages that a save shows (#56): a save must not replace a page opened since
+    let moves = 0;
+    let pendingMoves = 0;
+    let lastMove = null;
+    BracifyLib.navigate = (path, push = true) => {
+        moves++;
+        pendingMoves++;
+        const move = openPage(path, push).finally(() => { pendingMoves--; });
+        lastMove = move.catch(() => { });
+        return move;
+    };
+    // Waits for the page the visitor is moving to, which would take a notice away
+    async function moveEnd() {
+        for (let seen = null; seen !== lastMove;) { seen = lastMove; await seen; }
+    }
+
+    // given: { errors, __flash } of a refused save (local mode, #56), for the page that is shown again
+    async function openPage(path, push, given) {
         if (!BracifyLib.rootHandle) {
             const url = resolveUrl(path);
             const onFile = location.protocol === 'file:';
@@ -2803,7 +3675,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const isStale = () => token !== navGeneration;
 
         try {
-            await runNavigation(path, push, controller, isStale);
+            await runNavigation(path, push, controller, isStale, undefined, given);
         } catch (e) {
             // An aborted (superseded) navigation ends quietly
             if (isStale() || (e && e.name === 'AbortError')) return;
@@ -2811,7 +3683,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } finally {
             if (navController === controller) navController = null;
         }
-    };
+    }
 
     // Local mode with a connected folder (#127): the project's 404.html, or null
     const ERROR_PAGE = '404.html';
@@ -2852,7 +3724,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     // errorHtml (local mode, #127): the content of 404.html, shown in place of the page at `path`, which stays the opened one
-    async function runNavigation(path, push, controller, isStale, errorHtml) {
+    async function runNavigation(path, push, controller, isStale, errorHtml, given) {
         // 1. Fetch Page
         const cleanPath = path.split('?')[0].split('#')[0];
         let html = '';
@@ -2911,6 +3783,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         // 3. Sync Head
         syncHead(doc);
 
+        // The language of the page that is left must not stay: the messages of a save follow it (local mode, #56)
+        if (BracifyLib.rootHandle && location.protocol === 'file:') {
+            const lang = doc.documentElement.getAttribute('lang');
+            if (lang === null) document.documentElement.removeAttribute('lang'); else document.documentElement.setAttribute('lang', lang);
+        }
+
         // 4. Replace Body
         document.body.innerHTML = doc.body.innerHTML;
         // Copy body attributes
@@ -2945,7 +3823,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             // Replace the query object entirely to ensure all observers see it
             window._sys.query = newQuery;
             // The errors and restored values (#120) belong to the page the server just rendered, never to the previous one
-            const fresh = (ssrState && ssrState.sys) || {};
+            const fresh = given || (ssrState && ssrState.sys) || {};
             if (fresh.errors) window._sys.errors = fresh.errors; else delete window._sys.errors;
             if (fresh.__flash) window._sys.__flash = fresh.__flash; else delete window._sys.__flash;
             // The confirmation page's input (#121) is server-only too: it belongs to the page the server just rendered
@@ -3111,7 +3989,324 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         BracifyLib._renderedProjectPath = path;
     }
 
+    // --- Saving a form in local mode (#56, docs/ja/local-mode.md "フォームの保存"): a page opened as a file writes
+    // _sys/data/<entity>.json of the selected folder. On a server none of this runs. ---
+    const SAVE_TEXTS = {
+        ja: {
+            noSupport: 'このブラウザでは保存できません。Chrome か Edge で開くか、Bracify Studio のプレビューを使ってください。',
+            noFolder: '保存するには、プロジェクトのフォルダを選んでください。ページを読み込み直すと選べます。',
+            loading: 'ページの準備ができていません。少し待ってから、もう一度送ってください。',
+            wrongFolder: '開いているページと、選んだフォルダが合わないため、保存しませんでした。右下の「Disconnect Folder」を押して、プロジェクトのフォルダを選び直してください。',
+            denied: '書き込みが許可されなかったため、保存しませんでした。もう一度送って許可してください。確認が出ないときは、ページを読み込み直してください。',
+            password: 'パスワードの欄があるフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            file: 'ファイルは、ローカルモードでは保存できません。ファイルを選ばずに送るか、Studio のプレビューで確かめてください。',
+            confirm: '確認画面のあるフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            member: '会員だけのフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            badName: '「{name}」という項目名は、ローカルモードでは使えません。items.0.name のように点で書いてください。',
+            badEntity: '保存先（action）が正しくありません。/_sys/data/名前.json の形で書いてください。',
+            badQuery: '保存先（action）の ? の後ろが正しくありません。同じ名前は 1 回だけ、[ ] を付けずに書いてください。',
+            oneRecord: '1 件だけのデータは、ローカルモードでは更新だけができます。',
+            empty: '{e} が空のため、保存しませんでした。データが無いときは [] と書いてください。',
+            encoding: '{e} の文字コードが違うため、保存しませんでした。「UTF-8（BOM なし）」で保存し直してください。',
+            json: '{e} を JSON として読めないため、保存しませんでした。ファイルを直してください。',
+            shape: '{e} がレコードの一覧になっていないため、保存しませんでした。',
+            duplicateInFile: '{e} に同じ id のレコードが 2 つ以上あるため、保存しませんでした。',
+            lossy: 'このレコードには、書き戻すと変わってしまう値（とても大きな数や、同じ名前の項目）があるため、保存しませんでした。{e} を直してください。',
+            changed: '{e} をほかのプログラムが使っているため、保存しませんでした。閉じてから、もう一度送ってください。',
+            disk: '空き容量が足りないため、保存しませんでした。',
+            writeFailed: '{e} に書き込めないため、保存しませんでした。',
+            unverified: '保存できたか確かめられませんでした。送り直す前に、{e} の中身を確かめてください。',
+            savedMoved: '保存しました。新しい内容は、ページを読み込み直すと表示されます。',
+            savedNoPage: '保存しました。移動先のページ（{page}）が見つかりません。',
+            close: '閉じる'
+        },
+        en: {
+            noSupport: 'This browser cannot save. Open the page in Chrome or Edge, or use the Bracify Studio preview.',
+            noFolder: 'To save, select the project folder. Reload the page to choose it.',
+            loading: 'The page is not ready yet. Wait a moment and send again.',
+            wrongFolder: 'Nothing was saved, because this page does not belong to the selected folder. Press "Disconnect Folder" at the bottom right and select the project folder again.',
+            denied: 'Nothing was saved, because writing was not allowed. Send again and allow it. If you are not asked, reload the page.',
+            password: 'Local mode cannot save a form with a password field. Check it in the Studio preview.',
+            file: 'Local mode cannot save files. Send without a file, or check it in the Studio preview.',
+            confirm: 'Local mode cannot save a form with a confirmation page. Check it in the Studio preview.',
+            member: 'Local mode cannot save a form for members. Check it in the Studio preview.',
+            badName: 'Local mode cannot use the field name "{name}". Write it with dots, as in items.0.name.',
+            badEntity: "The form's action is not valid. Write it as /_sys/data/name.json.",
+            badQuery: "The part after ? in the form's action is not valid. Write each name once, without [ ].",
+            oneRecord: 'One-record data can only be updated in local mode.',
+            empty: 'Nothing was saved, because {e} is empty. Write [] when there is no data.',
+            encoding: 'Nothing was saved, because of the encoding of {e}. Save it as "UTF-8 (without BOM)".',
+            json: 'Nothing was saved, because {e} is not valid JSON. Fix the file.',
+            shape: 'Nothing was saved, because {e} is not a list of records.',
+            duplicateInFile: 'Nothing was saved, because two or more records in {e} have the same id.',
+            lossy: 'Nothing was saved, because this record has values that would change when written back (a very large number, or the same field twice). Fix {e}.',
+            changed: 'Nothing was saved, because another program is using {e}. Close it and send again.',
+            disk: 'Nothing was saved, because there is not enough free space.',
+            writeFailed: 'Nothing was saved, because {e} could not be written.',
+            unverified: 'It could not be confirmed whether the data was saved. Look at {e} before you send again.',
+            savedMoved: 'Saved. Reload the page to see the new content.',
+            savedNoPage: 'Saved. The next page ({page}) was not found.',
+            close: 'Close'
+        }
+    };
+    // What the browser says about a file that cannot be read or written
+    const WRITE_ERRORS = {
+        QuotaExceededError: 'disk', NotAllowedError: 'denied', NoModificationAllowedError: 'changed', InvalidStateError: 'changed', NotReadableError: 'changed'
+    };
+    const { forms, localData } = BracifyLib;
+    const { refusal } = localData;
+    const LOCAL_ORIGIN = 'http://bracify-internal.local'; // stands for the top of the project
+
+    let isRestoring = true; // the folder of the last visit is not connected yet
+    const savingForms = new WeakSet();
+    // The password controls of the shown pages: a script that shows what was typed changes their type
+    const passwordControls = new WeakSet();
+    function rememberPasswords() {
+        if (location.protocol === 'file:') document.querySelectorAll('input[type="password"]').forEach(el => passwordControls.add(el));
+    }
+
+    // (the properties of a <form> can be hidden by a control of the same name, such as name="action")
+    const formAttr = (form, name) => window.Element.prototype.getAttribute.call(form, name);
+    const formControls = (form) => Array.from(Object.getOwnPropertyDescriptor(window.HTMLFormElement.prototype, 'elements').get.call(form))
+        .filter(el => ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName));
+
+    const saveText = (key, values = {}) => SAVE_TEXTS[forms.lang(formAttr(document.documentElement, 'lang'))][key].replace(/\{(\w+)\}/g, (m, name) => name in values ? values[name] : m);
+    function hideSaveNotice() {
+        const old = document.getElementById('bracify-save-notice');
+        if (old) old.remove();
+    }
+    function showSaveNotice(text) {
+        hideSaveNotice();
+        const box = document.createElement('div');
+        box.id = 'bracify-save-notice';
+        box.setAttribute('role', 'alert');
+        box.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:999998;box-sizing:border-box;width:min(640px,calc(100% - 24px));' +
+            'display:flex;gap:12px;align-items:flex-start;padding:12px 16px;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;' +
+            'color:#1d1d1f;background:#fffbe6;border:1px solid #d48806;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.15);';
+        const message = document.createElement('span');
+        message.style.flex = '1';
+        message.textContent = text;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.setAttribute('aria-label', saveText('close'));
+        close.style.cssText = 'border:0;background:none;color:inherit;font-size:20px;line-height:1;cursor:pointer;';
+        close.onclick = hideSaveNotice;
+        box.append(message, close);
+        document.body.appendChild(box);
+    }
+
+    // Where a form sends its data: { action, url, isMultipart } when it is one that writes to /_sys/data/, else null
+    function writeTarget(form, submitter) {
+        const attr = (name) => submitter && submitter.hasAttribute('form' + name) ? submitter.getAttribute('form' + name) : formAttr(form, name);
+        if (String(attr('method')).toLowerCase() !== 'post') return null;
+        const action = attr('action') || '';
+        let url;
+        try { url = new URL(action, LOCAL_ORIGIN); } catch (e) { return null; }
+        if (url.origin !== LOCAL_ORIGIN || !url.pathname.startsWith('/_sys/data/')) return null;
+        return { action, url, isMultipart: String(attr('enctype')).trim().toLowerCase() === 'multipart/form-data' };
+    }
+
+    function onLocalSubmit(e) {
+        if (location.protocol !== 'file:' || e.defaultPrevented) return;
+        const form = e.target, target = writeTarget(form, e.submitter);
+        if (!target) return;
+        e.preventDefault();
+        e.stopImmediatePropagation(); // a GET form whose button sends by POST: not for the listener of GET forms too
+        if (savingForms.has(form)) return; // pressed twice
+        savingForms.add(form);
+        hideSaveNotice();
+        saveForm(form, e.submitter, target).catch(err => console.error('[Bracify] Save failed:', err)).finally(() => savingForms.delete(form));
+    }
+
+    // What the browser would send: [name, value] with its line breaks, files left out
+    function sentPairs(form, submitter) {
+        const button = document.createElement('button'), probe = document.createElement('form');
+        button.name = 'b';
+        probe.appendChild(button);
+        let takesSubmitter = false;
+        try { takesSubmitter = new FormData(probe, button).has('b'); } catch (e) { /* an older browser */ }
+        const data = takesSubmitter && submitter ? new FormData(form, submitter) : new FormData(form);
+        if (!takesSubmitter && submitter && submitter.name) data.append(submitter.name, submitter.value);
+        const text = (v) => v.replace(/\r\n|\r|\n/g, '\r\n');
+        return Array.from(data.entries()).filter(([, value]) => typeof value === 'string').map(([name, value]) => [text(name), text(value)]);
+    }
+
+    // Reads a send and refuses what local mode cannot save. Nothing in here waits: the page may change later.
+    // `sent` takes what the page needs when it is shown again: { entity, kind, body, fields }
+    function readSend(form, submitter, { action, url, isMultipart }, sent) {
+        if (!window.showDirectoryPicker) throw refusal('noSupport');
+        if (isRestoring) throw refusal('loading');
+        if (!BracifyLib.rootHandle) throw refusal('noFolder');
+        if (rendering) throw refusal('loading');
+        const entity = (/^\/_sys\/data\/([A-Za-z0-9-][A-Za-z0-9_-]*)\.json$/.exec(url.pathname) || [])[1];
+        if (!entity || (action.includes('{') && action.includes('}'))) throw refusal('badEntity');
+        const names = Array.from(url.searchParams.keys());
+        if (names.some((n, i) => n.includes('[') || names.indexOf(n) !== i)) throw refusal('badQuery');
+        const { _method, ...query } = Object.fromEntries(url.searchParams);
+        const kind = ['PUT', 'DELETE'].find(k => k === String(_method).toUpperCase()) || 'POST';
+        Object.assign(sent, { entity, kind });
+
+        const controls = formControls(form), named = controls.filter(el => el.getAttribute('name') && !el.matches(':disabled'));
+        if (named.some(el => el.type === 'password' || passwordControls.has(el))) throw refusal('password');
+        const fileControls = named.filter(el => el.type === 'file');
+        if (fileControls.some(el => el.files && el.files.length)) throw refusal('file');
+        const fileNames = new Set(fileControls.map(el => el.getAttribute('name')));
+        const pairs = sentPairs(form, submitter).filter(([name]) => !fileNames.has(name));
+        if (formAttr(form, 'data-t-confirm') !== null || pairs.some(([name]) => name === 'data-t-confirm') || query._confirm === '1') throw refusal('confirm');
+        if (['user', 'owner'].includes(String(formAttr(form, 'data-t-access')).trim().toLowerCase())) throw refusal('member');
+        sent.body = forms.parsePairs(pairs);
+        sent.fields = forms.readFields(form, controls);
+        if (forms.isTooLarge(pairs, isMultipart)) throw refusal('size');
+        if (fileNames.size && !isMultipart && kind !== 'DELETE') throw refusal('multipartRequired');
+        return localData.prepare({
+            kind, query, body: sent.body, form: sent.fields, fileNames, isNotify: formAttr(form, 'data-t-notify') !== null,
+            timeZone: window._sys && window._sys.__timeZone
+        });
+    }
+
+    async function saveForm(form, submitter, target) {
+        const root = BracifyLib.rootHandle, generation = navGeneration, sent = {};
+        const sentAt = pendingMoves ? -1 : moves; // (a move that had begun before the send counts too)
+        const hasMoved = () => moves !== sentAt;
+        try {
+            const send = readSend(form, submitter, target, sent);
+            // At once, before waiting for another save: the browser asks only right after the click
+            const mode = { mode: 'readwrite' };
+            let isAllowed = false;
+            try { isAllowed = (await root.queryPermission(mode)) === 'granted' || (await root.requestPermission(mode)) === 'granted'; } catch (e) { /* not asked */ }
+            if (!isAllowed) throw refusal('denied');
+            await inTurn(async () => {
+                if (!(await isPageIn(root))) throw refusal('wrongFolder');
+                await saveData(root, sent.entity + '.json', send);
+            });
+        } catch (e) { return showRefusal(e, form, root, () => generation !== navGeneration || hasMoved(), sent); }
+        await showSaved(form, root, hasMoved, sent.body['data-t-redirect']);
+    }
+
+    // One save after another, over all pages and tabs
+    let saveTurn = Promise.resolve();
+    function inTurn(work) {
+        const locked = async () => {
+            let isStarted = false;
+            if (window.navigator.locks) {
+                try { return await window.navigator.locks.request('bracify-local-data', () => { isStarted = true; return work(); }); }
+                catch (e) { if (isStarted) throw e; /* no lock to have: without one */ }
+            }
+            return work();
+        };
+        const turn = saveTurn.then(locked);
+        saveTurn = turn.catch(() => { });
+        return turn;
+    }
+
+    // Whether the opened page is a file of the selected folder: the folder is remembered for every page opened as a file, so it may be
+    // that of another project
+    const isPageIn = async (root) => BracifyLib.rootHandle === root && !!rootPath && openedPath.startsWith(rootPath + '/') && isFileIn(root, openedPath.slice(rootPath.length + 1));
+
+    const bytesOf = async (handle) => new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    const isSameBytes = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
+    // null for what is not there. Any other failure is not taken for that
+    const orNull = async (promise) => { try { return await promise; } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; } };
+
+    // Reads the file, changes it for a prepared send and writes it. Nothing is written when anything is not as expected.
+    async function saveData(root, name, send) {
+        const sys = await orNull(root.getDirectoryHandle('_sys'));
+        let dir = sys && await orNull(sys.getDirectoryHandle('data'));
+        let handle = dir && await orNull(dir.getFileHandle(name));
+        const before = handle ? await bytesOf(handle) : new Uint8Array(0);
+        const text = localData.change(handle ? localData.decode(before) : null, send, new Date().toISOString());
+        if (text === null) return;
+        if (handle) return writeText(handle, before, text);
+        // Made only in a project, not in a folder above it
+        if (!sys && !(await orNull(root.getFileHandle('bracify.js')))) throw refusal('wrongFolder');
+        dir = dir || await (sys || await root.getDirectoryHandle('_sys', { create: true })).getDirectoryHandle('data', { create: true });
+        if (await orNull(dir.getFileHandle(name))) throw refusal('changed');
+        handle = await dir.getFileHandle(name, { create: true });
+        try { await writeText(handle, before, text); } catch (e) {
+            try { if (!(await bytesOf(handle)).length) await dir.removeEntry(name); } catch (e2) { /* the empty file stays */ }
+            throw e;
+        }
+    }
+
+    // before: what the file held when it was read. The file changes only in close(), so a failure on the way leaves it as it was
+    async function writeText(handle, before, text) {
+        const writable = await handle.createWritable({ keepExistingData: false });
+        try {
+            await writable.write(text);
+            if (!isSameBytes(await bytesOf(handle), before)) throw refusal('changed');
+        } catch (e) {
+            try { await writable.abort(); } catch (e2) { /* already closed */ }
+            throw e;
+        }
+        let closeError = null, after = null;
+        try { await writable.close(); } catch (e) { closeError = e; }
+        try { after = await bytesOf(handle); } catch (e) { /* not known */ }
+        if (after && isSameBytes(after, new TextEncoder().encode(text))) return;
+        throw closeError && after && isSameBytes(after, before) ? closeError : refusal('unverified');
+    }
+
+    // A refused save. A mistake in the input shows the page again like the server does: with ?error=, _sys.errors and what was typed.
+    // Anything else only shows a notice, so the same page can be sent again. isLeft(): another page was opened since the send
+    async function showRefusal(e, form, root, isLeft, { entity, kind, body, fields }) {
+        const code = typeof e.code === 'string' ? e.code : WRITE_ERRORS[e.name] || 'writeFailed'; // (a DOMException has a number)
+        const lang = forms.lang(formAttr(document.documentElement, 'lang'));
+        const notice = (key) => showSaveNotice(saveText(key, { e: `_sys/data/${entity}.json`, name: e.name }));
+        if (code === 'writeFailed') console.error('[Bracify] Save failed:', e);
+        await moveEnd();
+        if (!e.errors && code !== 'oneRecord' && !(code in forms.REFUSALS.en)) return notice(code);
+        const { errors = null, summary } = e.errors ? forms.errorTexts(e.errors, { ...fields, lang, order: Array.from(fields.fields.keys()) })
+            : { summary: code === 'oneRecord' ? saveText(code) : forms.REFUSALS[lang][code] };
+        const isHere = await isPageIn(root), shownPath = await shownProjectPath();
+        if (isLeft() || !document.contains(form)) {
+            await moveEnd();
+            return showSaveNotice(summary);
+        }
+        if (!isHere) return notice('wrongFolder');
+        const values = kind === 'DELETE' ? {} : Object.fromEntries(Object.entries(BracifyLib.stripRecordMeta(body)).filter(([name]) => !name.startsWith('data-t-') && name !== '_method'));
+        try {
+            const path = forms.withQuery(shownPath, ['error'], forms.errorQuery(summary));
+            await openPage(path, false, { errors, __flash: { entity, kind, values } });
+        } catch (err) { console.error('[Bracify] Could not show the page again:', err); }
+        await moveEnd();
+        const plain = (text) => text.replace(/\s+/g, ' ');
+        const shown = plain(document.body.textContent);
+        const isShown = (text) => shown.includes(plain(Array.from(text).slice(0, 300).join('')).trim());
+        if (document.contains(form) || !(isShown(summary) || (errors && Object.values(errors).every(isShown)))) showSaveNotice(summary);
+    }
+
+    // The path in the project (and the query) of a data-t-redirect, read from the shown page like the server does. null: cannot be used
+    function redirectPath(value, shown) {
+        if (typeof value !== 'string' || !value || /[\x00-\x1f\x7f\\]/.test(value)) return null;
+        try {
+            const url = new URL(value, LOCAL_ORIGIN + '/' + shown.split('?')[0].split('/').map(encodeURIComponent).join('/'));
+            if (url.origin !== LOCAL_ORIGIN) return null;
+            const segs = (url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname).split('/').filter(Boolean).map(decodeURIComponent);
+            // A name with one of these would be read as something else (% ? # by navigate())
+            if (segs[0] === '_sys' || segs.some(s => s === '.' || s === '..' || /[\x00-\x1f\x7f/\\%?#]/.test(s))) return null;
+            return segs.join('/') + url.search + url.hash;
+        } catch (e) { return null; }
+    }
+
+    async function showSaved(form, root, hasMoved, redirect) {
+        const shown = forms.withQuery(await shownProjectPath() || '', ['error'], '');
+        const next = redirectPath(redirect, shown) || shown, page = next.split(/[?#]/)[0];
+        const isThere = await isFileIn(root, page);
+        // What was typed in the page the visitor went to must stay
+        if (hasMoved()) {
+            await moveEnd();
+            return showSaveNotice(saveText('savedMoved'));
+        }
+        try { await openPage(isThere ? next : shown, isThere && next !== shown); } catch (e) { console.error('[Bracify] Could not show the next page:', e); }
+        // Always a new page or a notice: a form that stays as it is would be sent again
+        if (hasMoved()) { // while the page was opened: the page of that move has the new content already
+            await moveEnd();
+            if (document.contains(form)) showSaveNotice(saveText('savedMoved'));
+        } else if (!isThere || document.contains(form)) showSaveNotice(saveText('savedNoPage', { page }));
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
+        document.addEventListener('submit', onLocalSubmit); // before the folder is restored: no send may open file:///_sys/data/...
         BracifyLib._renderedPath = location.pathname + location.search; // path+search currently rendered (hash excluded)
         let forceReset = false;
         if (location.protocol === 'file:') {
@@ -3130,12 +4325,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const gen = resetGeneration;
         if (location.protocol === 'file:' && !forceReset) {
             try {
-                const saved = await loadHandle();
+                const { handle: saved, known } = await loadHandle();
                 if (saved && await verifyPermission(saved) && gen === resetGeneration) {
                     BracifyLib.rootHandle = saved;
+                    if (known && known.path && await known.handle.isSameEntry(saved) && BracifyLib.rootHandle === saved) rootPath = known.path;
                 }
             } catch (e) { }
         }
+        isRestoring = false;
 
         if (gen !== resetGeneration) {
             // resetRootAccess() ran while restoring: it already showed the overlay

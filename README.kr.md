@@ -159,7 +159,7 @@ JSON 등의 데이터에 이름을 붙이고 `{이름.항목}`으로 텍스트�
 
 ### 로컬 모드(`file://`, 서버 불필요)
 
-Chrome / Edge에서 `index.html`을 더블클릭해 열고 프로젝트 폴더를 선택하면 동작합니다(읽기 전용, File System Access API 사용). 각 페이지에 이 한 줄이 필요합니다.
+Chrome / Edge에서 `index.html`을 더블클릭해 열고 프로젝트 폴더를 선택하면 동작합니다(File System Access API 사용). 일반 `<form>`으로 등록·수정·삭제한 데이터는 내 컴퓨터의 `_sys/data/*.json`에 저장됩니다([폼 저장, 영어](./docs/en/local-mode.md#saving-forms)). 각 페이지에 이 한 줄이 필요합니다.
 
 ```html
 <script src="bracify.js"></script>
@@ -173,7 +173,7 @@ Studio는 HTML에서 엔티티와 스키마를 자동으로 수집하여 레코�
 
 Bracify는 초기 단계의 프로젝트입니다. 다음 사항을 이해하고 사용해 주세요.
 
-- **로컬 모드는 읽기 전용**입니다. `file://`에서는 폼을 저장할 수 없습니다([#56](https://github.com/tri-comma/Bracify/issues/56)).
+- **로컬 모드의 폼 저장은 Chrome / Edge에서만 가능합니다**. 로그인, 비밀번호, 파일, 확인 화면, 알림은 사용할 수 없습니다([폼 저장, 영어](./docs/en/local-mode.md#saving-forms)).
 - **인증은 관리자 로그인과 회원뿐입니다.** 공개한 사이트(프로덕션 모드)에서는 관리자만 데이터를 쓸 수 있고, 누구나 보낼 수 있는 폼은 `data-t-access="public"`으로 엽니다([관리자 로그인, 영어](./docs/en/auth.md)). 방문자는 [회원(영어)](./docs/en/members.md)으로 등록하고 로그인할 수 있습니다. 외부 서비스 로그인, 2단계 인증, 레코드별 소유자는 아직 없습니다.
 - **파일 업로드는 서버 모드에서만 동작합니다**. 로컬 모드(`file://`)와 정적 빌드는 업로드한 파일을 다루지 않습니다([파일 업로드](./docs/en/files.md)).
 - **사이트는 SSH로 로그인할 수 있는 Linux 서버에 공개합니다.** Studio의 "Publish"로 자신의 서버(VPS 등)에 사이트를 공개하고 갱신할 수 있습니다([배포, 영어](./docs/en/deployment.md#publishing-from-studio)). 특정 호스팅 서비스를 위한 기능은 없습니다. 읽기 전용 사이트라면 정적 빌드를 정적 호스팅에 올릴 수도 있습니다.

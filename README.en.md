@@ -159,7 +159,7 @@ Plain `<a>` links to internal pages automatically navigate without a full page r
 
 ### Local mode (`file://`, no server)
 
-Open `index.html` in Chrome / Edge by double-clicking and choose the project folder (read-only; uses the File System Access API). Each page needs this one line.
+Open `index.html` in Chrome / Edge by double-clicking and choose the project folder (uses the File System Access API). Data you create, update or delete with an ordinary `<form>` is saved to `_sys/data/*.json` on your computer ([saving forms](./docs/en/local-mode.md#saving-forms)). Each page needs this one line.
 
 ```html
 <script src="bracify.js"></script>
@@ -173,7 +173,7 @@ Studio collects entities and schemas from your HTML, lets you list, create, edit
 
 Bracify is an early-stage project. Please use it with the following in mind.
 
-- **Local mode is read-only.** Forms cannot be saved on `file://` ([#56](https://github.com/tri-comma/Bracify/issues/56)).
+- **Local mode saves forms only in Chrome / Edge.** Logins, passwords, files, confirmation pages and notifications do not work there ([saving forms](./docs/en/local-mode.md#saving-forms)).
 - **Authentication is admin login and members.** On a published site (production mode), data writes are limited to the administrator, and forms anyone may send are opened with `data-t-access="public"` ([Admin login and write protection](./docs/en/auth.md)). Visitors can register and log in as [members](./docs/en/members.md). Login through external services, two-step verification and owners of records are not available yet.
 - **File uploads work in server mode only.** Local mode (`file://`) and static builds do not handle uploaded files ([File uploads](./docs/en/files.md)).
 - **Sites are published to a Linux server you can log in to over SSH.** "Publish" in Studio publishes and updates the site on your own server, such as a VPS ([deployment](./docs/en/deployment.md#publishing-from-studio)). There is no support for specific hosting services. A read-only site can also go on a static host as a static build.

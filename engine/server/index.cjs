@@ -9,6 +9,7 @@ const StudioData = require('./studio-data.cjs');
 const studioGuard = require('./studio-guard.cjs');
 const i18n = require('./studio-i18n/index.cjs');
 const Bracify = require('../lib/engine.cjs');
+const { forms } = Bracify; // the rules shared with local mode (#56)
 const ENGINE_FILE = path.join(__dirname, '../lib/engine.cjs');
 const UserError = require('./user-error.cjs');
 const settings = require('./settings.cjs');
@@ -108,7 +109,6 @@ function toBytes(value, fallback = 102400) {
 
 // Written by the server into public forms; never part of a record
 const PROTECTION_FIELDS = ['data-t-hp', 'data-t-ts'];
-const RESERVED_FIELDS = ['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', ...PROTECTION_FIELDS];
 
 // Number of values in a record, counting every nested key and array element (iterative, stops early past the limit)
 function countFields(value) {
@@ -122,22 +122,6 @@ function countFields(value) {
         }
     }
     return n;
-}
-
-// The most a send may make lists grow, all of them together, and how deep its fields may be nested (a.b is 2 levels; a list or
-// an object in a value counts too). Beyond SQLite's 1000 levels a record could not be sorted or filtered any more.
-const MAX_LIST_GROWTH = 1000000;
-const MAX_DEPTH = 100;
-
-// Not recursive: the data may be nested as deep as the sender likes
-function isTooDeep(data) {
-    const stack = Object.entries(data).map(([key, value]) => [value, key.split('.').length]);
-    while (stack.length) {
-        const [v, depth] = stack.pop();
-        if (depth > MAX_DEPTH) return true;
-        if (v !== null && typeof v === 'object') for (const child of Object.values(v)) stack.push([child, depth + 1]);
-    }
-    return false;
 }
 
 // Whether an update would replace a stored value with an empty one, in any field, or a list or a group of values with another one
@@ -571,44 +555,23 @@ class EngineServer {
             };
             // Validation errors ([{ field, code, params }]): one message per field, the summary joins them in field order
             const refuseValidation = async (list) => {
-                const ctx = await context();
-                const errors = Object.create(null);
-                const rank = (e) => { const i = ctx.order.indexOf(e.field); return i < 0 ? Infinity : i; };
-                const ordered = list.map((e, i) => ({ e, i })).sort((a, b) => (rank(a.e) - rank(b.e)) || (a.i - b.i) || 0).map(x => x.e);
-                for (const e of ordered) {
-                    if (e.field in errors) continue;
-                    errors[e.field] = Object.prototype.hasOwnProperty.call(ctx.messages, e.field)
-                        ? ctx.messages[e.field]
-                        : messages.validation(ctx.lang, e.code, Object.prototype.hasOwnProperty.call(ctx.labels, e.field) ? ctx.labels[e.field] : e.field, e.params);
-                }
-                return deny(400, messages.join(ctx.lang, Object.values(errors)), { ...errors });
+                const { errors, summary } = forms.errorTexts(list, await context());
+                return deny(400, summary, errors);
             };
             // An id is a string or a finite number (a boolean/array/object would be coerced by the DB and could hit another record)
             const badId = (...ids) => ids.some(x => x !== undefined && !(typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))));
-            // The form attributes of the entity's write forms are the trust boundary (required, maxlength, min/max, pattern ...).
-            // Returns { errors } (structured, see schema-scanner) or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
-            // partial (PUT, #123): only submitted fields and `listed` ones (data-t-fields) are validated; coercion never infers
-            // false from absence. Also returns `removed` (submitted-but-empty fields that coercion dropped) and `plan`.
+            // Checks and types a body with the entity's write forms (see checkWrite in engine.cjs). partial: { listed } of an update
             const validateWrite = async (body, partial = null, forceJson = false) => {
-                let forms;
-                try { forms = (await this.schemaOf(req)).get(entity); this.schemaWarned = false; }
+                let declared;
+                try { declared = (await this.schemaOf(req)).get(entity); this.schemaWarned = false; }
                 catch (e) {
                     // Fail open: a broken scan must not block every write. Warn once until a scan succeeds again.
                     if (!this.schemaWarned) { this.schemaWarned = true; this.logger(`[Engine] WARNING: form schema scan failed, Data API writes are NOT validated: ${e.message}`); }
                     return { body };
                 }
-                if (!forms) return { body };
-                const plan = schemaScanner.buildTypePlan(forms);
+                if (!declared) return { body };
                 // forceJson: values that were already converted (the pending input of a confirmation page, #121)
-                const typing = { json: forceJson || !!req.is('json') };
-                const errors = schemaScanner.typeErrorsStructured(plan, body, typing);
-                if (!errors.length) errors.push(...schemaScanner.validateWriteFormsErrors(forms, body, partial ? { partial: true, listed: new Set(partial.listed) } : {}));
-                if (errors.length) return { errors };
-                if (!partial) return { body: schemaScanner.coerceRecord(plan, body, typing) };
-                const present = Array.from(plan.keys()).filter(n => schemaScanner.getPath(body, n) !== undefined);
-                const coerced = schemaScanner.coerceRecord(plan, body, { ...typing, partial: true });
-                const removed = present.filter(n => schemaScanner.getPath(coerced, n) === undefined);
-                return { body: coerced, removed, plan };
+                return forms.checkWrite(declared, body, { json: forceJson || !!req.is('json'), listed: partial && partial.listed });
             };
             // The multipart read of this send (#107): its temp files, and the files stored so far (removed again unless saved)
             let up = null;
@@ -906,14 +869,7 @@ class EngineServer {
                         const updateId = single || ownId(filters) || sentId;
                         if (!updateId) return await refuse(400, 'putNoId');
                         // PUT is a partial update (#123): submitted fields and the ones listed in data-t-fields but not submitted are rewritten
-                        const marker = req.body['data-t-fields'];
-                        const listed = [];
-                        if (typeof marker === 'string') {
-                            for (const raw of marker.split(',')) {
-                                const n = raw.trim();
-                                if (n && /^[A-Za-z0-9_.-]+$/.test(n) && !Bracify.isRecordMeta(n) && !n.split('.').some(p => p === '__proto__' || p === 'constructor' || p === 'prototype') && !listed.includes(n)) listed.push(n);
-                            }
-                        }
+                        const listed = forms.listedFields(req.body['data-t-fields']);
                         for (let i = listed.length - 1; i >= 0; i--) if (isRecorded && (ownership.isOwnerField(listed[i]) || (isKnown && !isKnown(listed[i])))) listed.splice(i, 1);
                         const found = (await db.find(entity, { id: updateId }, ownerId ? { creator: ownerId } : undefined))[0];
                         // The same answer for a record of somebody else and for none: nobody learns which ids there are
@@ -951,16 +907,10 @@ class EngineServer {
                         if (publicWrite && updateId === '__default__' && Object.keys(existing).every(k => k === 'id' || Bracify.RECORD_META.includes(k))) return await refuse(400, 'badId');
                         if (single) delete checked.body.id;
                         for (const list of cleared.keys()) schemaScanner.setPath(checked.body, list, null);
-                        const merged = this.deepMerge(structuredClone(existing), checked.body); // a clone: `existing` is compared with the result
+                        const merged = forms.deepMerge(structuredClone(existing), checked.body); // a clone: `existing` is compared with the result
                         const choices = ssrData.choiceNamesOf(await this.schemaOf(req).catch(() => null), entity);
                         if (!secret.refillLists(existing, merged, choices)) return await refuse(400, 'passwordList');
-                        for (const n of checked.removed || []) schemaScanner.deletePath(merged, n);
-                        for (const n of listed) {
-                            if (schemaScanner.getPath(checked.body, n) !== undefined || (checked.removed || []).includes(n)) continue;
-                            const p = checked.plan && checked.plan.get(n);
-                            if (p && p.kind === 'checkbox') schemaScanner.setPath(merged, n, false);
-                            else schemaScanner.deletePath(merged, n);
-                        }
+                        forms.applyListed(merged, checked, listed);
                         const stored = await storeFiles(prepared.send, publicWrite ? 'admin' : 'public');
                         for (const s of stored) schemaScanner.setPath(merged, s.field, s.value);
                         // An update that changes nothing is not saved, so neither its time nor the state of the data file changes (#122)
@@ -1034,65 +984,13 @@ class EngineServer {
             }
         });
 
-        // Deep merge for partial updates: plain objects merge recursively, arrays and scalars are replaced. Returns a new object.
-        this.deepMerge = (base, patch) => {
-            const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-            const out = { ...base };
-            for (const [k, v] of Object.entries(patch || {})) {
-                if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-                out[k] = (isObj(v) && isObj(out[k])) ? this.deepMerge(out[k], v) : v;
-            }
-            return out;
-        };
-
         const fail = (code) => Object.assign(new UserError(messages.refusal(this.manageProjects ? i18n.current() : 'en', code)), { code });
-        // For one send: whether `part` may be written into the container (a list takes numbers only: a name would be lost when it is
-        // saved, and `length` would change the list). Throws numberTooLarge when all lists together would grow too much.
-        this.listGuard = () => {
-            let growth = 0;
-            return (container, part) => {
-                if (!Array.isArray(container)) return true;
-                if (!schemaScanner.isIndex(part)) return false;
-                growth += Math.max(0, Number(part) + 1 - container.length);
-                if (growth > MAX_LIST_GROWTH) throw fail('numberTooLarge');
-                return true;
-            };
+        // The shared rules throw an Error with a code (a key of messages.refusal): here it becomes a UserError with the text
+        const withText = (fn) => (...args) => {
+            try { return fn(...args); } catch (e) { throw forms.REFUSALS.en[e.code] ? fail(e.code) : e; }
         };
-
-        // Helper to unflatten dot-notation keys from form-urlencoded body
-        // Keys with a __proto__/constructor/prototype segment are dropped (prototype pollution, #32)
-        // Throws a UserError with the code numberTooLarge or tooDeep (keys of messages.refusal) before anything large is made
-        this.unflatten = (data) => {
-            if (isTooDeep(data)) throw fail('tooDeep');
-            const result = {};
-            const fits = this.listGuard();
-            const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-            // The created / updated times are never taken from what is sent, at any depth (#122)
-            for (const [key, value] of Object.entries(Bracify.stripRecordMeta(data))) {
-                // Engine-written fields (and any dotted / bracketed child of them) are never part of a record
-                if (RESERVED_FIELDS.includes(key.split(/[.\[]/)[0])) continue;
-                const parts = key.split('.');
-                if (parts.some(p => p === '__proto__' || p === 'constructor' || p === 'prototype')) continue;
-                let current = result;
-                for (let i = 0; i < parts.length; i++) {
-                    const part = parts[i];
-                    if (!fits(current, part)) break;
-                    if (i === parts.length - 1) {
-                        current[part] = value;
-                    } else {
-                        if (!has(current, part) || !current[part]) {
-                            const nextPart = parts[i + 1];
-                            current[part] = schemaScanner.isIndex(nextPart) ? [] : {};
-                        }
-                        // A scalar parent (meta=str&meta.isbn=x) stays and the child is dropped: the schema check then
-                        // reports the non-object parent instead of this throwing a TypeError
-                        if (typeof current[part] !== 'object') break;
-                        current = current[part];
-                    }
-                }
-            }
-            return result;
-        };
+        this.listGuard = () => withText(forms.listGuard());
+        this.unflatten = withText(forms.unflatten);
 
         // --- Project Server Control (SSR forms, Issue #14) ---
         // POST /_sys/server/start|stop  (urlencoded: id, data-t-redirect)
@@ -2249,13 +2147,7 @@ class EngineServer {
 
     // base with ?error=<message> (an existing error parameter is replaced; a #fragment stays at the end)
     withError(base, error) {
-        const hashIdx = base.indexOf('#');
-        let url = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
-        const hash = hashIdx >= 0 ? base.slice(hashIdx) : '';
-        url = url.replace(/([?&])error=[^&]*&?/, '$1').replace(/[?&]$/, '');
-        if (this.manageProjects) url = url.replace(/([?&])errorKey=[^&]*&?/, '$1').replace(/[?&]$/, '');
-        url += (url.includes('?') ? '&' : '?') + (this.manageProjects ? this.studioError(error) : 'error=' + encodeURIComponent(Array.from(String(error)).slice(0, 300).join('')));
-        return url + hash;
+        return this.manageProjects ? forms.withQuery(base, ['error', 'errorKey'], this.studioError(error)) : forms.withQuery(base, ['error'], forms.errorQuery(error));
     }
 
     // The desktop app's folder dialog (#147, #129): an async ({ title, buttonLabel }) => absolute path, or null when cancelled

@@ -314,7 +314,7 @@ A message board where anyone can read the posts, and only the person who wrote o
 ### Checking it, and what is not possible yet
 
 - **Preview (development mode)**: when you open it without logging in, the protection does not apply: all data with `data-t-read` is shown, and updates and deletes work (a warning is logged). `_mine` is then always `false`. Register two members, and check while logged in as each. Once logged in, it works as in production. Opening `post-edit.html` without logging in gives a 404, because `_mine=true` matches nothing.
-- **Static export and local mode**: there is no login, so `_mine` is `false` and `?_mine=true` matches nothing. Data with `data-t-read` is [empty in the export](./deployment.md#what-does-not-work-on-a-static-host). Local mode shows the files on your computer as they are.
+- **Static export and local mode**: there is no login, so `_mine` is `false` and `?_mine=true` matches nothing. Data with `data-t-read` is [empty in the export](./deployment.md#what-does-not-work-on-a-static-host). Local mode shows the files on your computer as they are, and [does not save](./local-mode.md#forms-that-local-mode-does-not-save) forms with `data-t-access="user"` or `"owner"`.
 - **Not possible yet**: changing the creator or adding one later, showing the creator's name automatically, records owned by two or more people or a group, showing a record only to people a member chooses, and showing photos sent by members to other people.
 
 ## Using who is logged in (`{_sys.user}`)

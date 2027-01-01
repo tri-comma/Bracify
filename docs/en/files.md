@@ -4,7 +4,7 @@
 
 Forms can save files such as images and documents through `<input type="file">`. Use it when a file belongs with the data: a product image, a profile photo, an application document.
 
-This is a server mode (SSR) feature. Local mode (`file://`) has no writes, so it has no uploads either ([#56](https://github.com/tri-comma/Bracify/issues/56)).
+This is a server mode (SSR) feature. In local mode (`file://`), a form sent with a file is refused and nothing is saved ([forms that local mode does not save](./local-mode.md#forms-that-local-mode-does-not-save)).
 
 ## Forms that send files
 
