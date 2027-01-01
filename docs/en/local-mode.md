@@ -9,7 +9,88 @@ The mode where you develop by directly opening `index.html` as a local file (`fi
 By utilizing the **File System Access API** provided by modern browsers (Chrome, Edge, etc.), the traditional build process becomes unnecessary.
 
 1. **Select Project Folder**: When opening a page via `file://`, a folder selection prompt appears during initialization. By selecting the project's root directory, the browser can directly fetch and operate on files.
-2. **Build-less Preview**: Since `_sys/data/*.json` and `_parts/*.html` are read directly by the browser, any edits and saves are instantly reflected upon browser reload (or transition). When you run it on the server (SSR), edits to `_sys/data/*.json` are shown in the same way. Data written by forms and the like, however, is saved only in the server's `data.db`, so local mode does not show it ([data files](./data-api.md#data-files-_sysdatajson)).
+2. **Build-less Preview**: Since `_sys/data/*.json` and `_parts/*.html` are read directly by the browser, any edits and saves are instantly reflected upon browser reload (or transition). When you run it on the server (SSR), edits to `_sys/data/*.json` are shown in the same way. Data written by forms and the like while the server is running, however, is saved only in `data.db`, so local mode does not show it ([data files](./data-api.md#data-files-_sysdatajson)).
+
+### Saving forms
+
+When a folder is selected, ordinary `<form>` tags create, update and delete data. Neither a server nor Studio is needed. The result stays in `_sys/data/<entity>.json` in the selected folder. You write the HTML as for the server ([forms and data saving](./attributes.md#forms-and-data-saving-postback)); nothing is special to local mode.
+
+```html
+<form method="POST" action="/_sys/data/books.json" data-t-redirect="/books.html">
+  <p data-t-if="_sys.query.error">{_sys.query.error}</p>
+  <label for="title">Title</label>
+  <input id="title" name="title" required>
+  <button type="submit">Add</button>
+</form>
+```
+
+- **Browsers**: Chrome and Edge on a computer. Firefox and Safari cannot save; a message suggests Chrome, Edge or the Studio preview.
+- **Permission to write**: opening a page does not ask for it. The browser asks whether the files may be changed when you save for the first time. If you do not allow it, nothing is saved and your input stays.
+- **What is the same**: field names (`meta.isbn`, `tags[]` and so on), automatic `id`s, [created and updated times](./data-api.md#created-and-updated-times), value types, input checks, [partial updates](./data-api.md#partial-update-put), delete conditions and `data-t-redirect` follow the server's rules.
+- **Several sends**: they are saved one after another. Pressing the same button twice saves once. With several tabs open, what was saved first is not lost.
+- **Number of records**: <!-- TODO: 件数 -->
+
+#### When it could not be saved
+
+Nothing is saved and the reason is shown. The text is Japanese when the page's `<html lang>` starts with `ja`, and English otherwise.
+
+- **Input errors** (required, length, an `id` that exists and so on): as on the server, they appear where you wrote `{_sys.query.error}` and `{_sys.errors.<field>}`, and your input is put back into the form ([showing input errors](./data-api.md#showing-input-errors-back-to-the-form-with-the-input-kept)). If the page has no such place, they appear at the top of the screen.
+- **Everything else** (permission not given, a file that cannot be read and so on): shown at the top of the screen. The page stays as it is, so you can fix the cause and send again from the same screen.
+
+| Reason | What to do |
+| :--- | :--- |
+| No folder is selected | Reload the page and select the folder |
+| The open page does not belong to the selected folder | Press "Disconnect Folder" at the bottom right and select the project's folder again |
+| After the `?` in `action`, the same name appears twice, or a name has `[ ]` as in `id[]` | Write each name once, without `[ ]` |
+| Writing was not allowed | Send again and allow it when asked. If you are not asked, reload the page |
+| The data file is empty or is not valid JSON | Fix the file. Write `[]` when there is no data |
+| The character encoding is wrong | Save the file again as "UTF-8 (without BOM)" |
+| The file is neither a list of records nor one record | Change it to the form `[ { ... }, { ... } ]` |
+| Two or more records have the same `id` | Change the `id` of one of them, or delete it |
+| A value would change when written back (a number of 16 digits or more, or the same field twice in one record) | Put the number in quotes, as in `"12345678901234567890"`, and keep only one of the repeated fields |
+| Another program is changing or using the file | Finish saving in that program, close it and send again |
+| There is not enough free space | Free some space and send again |
+| What you send is too large (more than 100 KB; the same limit as on the server) | Make the text shorter |
+
+Only when the message says that it could not be confirmed whether the data was saved, it may have been saved. Look at the data file before you send again.
+
+#### How the file changes
+
+- Only the record you create, update or delete changes. The other records, their order and the indentation stay as they are. Fields that are not in the form stay too.
+- A new record is added at the end of the file. If there is no file, it is made.
+- If you close the browser while saving, the file has either its earlier content or the fully saved one. If a file with a name like `books.json.crswap`, or an empty (0-byte) data file from the first record you added, is left behind, you can delete it.
+- Select the folder of the project that the open page belongs to. Another folder is refused, but one with the same name that also has a page with the same name cannot be told apart, and the data is saved there.
+- Data you enter as a test stays in the project's files. Before you publish the project or hand it to somebody, check that it holds no personal data.
+
+#### Forms that local mode does not save
+
+The following are refused, and nothing is saved, so that nothing is stored in a wrong form. Check them in the Studio preview.
+
+- A form with a `type="password"` field (the password would stay in the file, readable as it is). Only the fields of the form you send are looked at: a field that is `type="password"` in another form is saved as it is when you send it from a `text` or `hidden` field
+- A `type="file"` field in which a file was chosen (without one, the other fields are saved, and the information about a file saved earlier stays)
+- A form with `data-t-confirm`, and the form of its confirmation page
+- A form with `data-t-access="user"` or `"owner"` (members cannot log in, so who made the record cannot be stored)
+- A form with unusual `[ ]` in its field names (`items[][name]`, or `a` mixed with `a[b]`; write them with dots, as in `items.0.name`)
+
+#### Differences from the server
+
+- **Write protection**: there is none. Forms that only the administrator may save are saved too.
+- **Notifications and spam protection**: they do not work. A form with `data-t-notify` is saved with its `received_at`, but no mail is sent. `received_at` is added only when the form you send has `data-t-notify` (on the server, any form that adds to the same data gets it).
+- **Checks and types**: only the fields of the form you send decide. The server looks at every form that saves to the same data. When several forms have different fields, local mode may therefore refuse input that the server accepts, save an unchecked box as `false`, or save a number or a text as another type. The other way round, it may save input that the server would refuse, such as the value of a submit button with a name. Check in the Studio preview too before you publish.
+- **One-record data** ([site settings and the like](./data-api.md#one-record-data-site-settings-and-the-like)): it can only be updated. Creating, deleting, and updating with another `id` are refused.
+- **Files uploaded earlier**: deleting a record does not delete its files in `_sys/uploads`.
+- **JavaScript**: a form sent with `form.submit()` cannot be saved. Use a submit button.
+
+#### Opening it later in Studio or on the server
+
+What you save in local mode is treated as if you had edited the data file yourself ([data files](./data-api.md#data-files-_sysdatajson)).
+
+- **Usually it is taken over as it is**: the next time you open the project in the Studio preview or on the server, it has what you saved in local mode.
+- **When forms in the preview or on the server also saved to the same data**: it is not taken over automatically, and the server's data is used. Neither is lost. Open that data in Studio's data manager and choose "Use the file" or "Save to the file". The two cannot be merged, so what is only in the one you did not choose is lost.
+- **The other way round**: what forms in the preview or on the server saved is not visible in local mode. To see it, press "Save to the file" in Studio (not available for data with a password field).
+- **A published site**: once a site is published, changing the file on your computer and publishing again may not change its data ([publishing from Studio](./deployment.md#publishing-from-studio)).
+
+While trying things out, save either in local mode or in the preview, not both, and they will not disagree.
 
 ### External feeds
 
@@ -17,7 +98,7 @@ External feeds (RSS / Atom) written in `data-t-source` cannot be fetched in loca
 
 ### Login and members
 
-There is no login, so `{_sys.user}` is always empty, and the forms for registering, logging in and logging out of the [administrator](./auth.md) and [members](./members.md) do not work. Pages with `bracify-access` are shown without protection. Check them in the Studio preview.
+There is no login, so `{_sys.user}` is always empty, and the forms for registering, logging in and logging out of the [administrator](./auth.md) and [members](./members.md) do not work ([forms that are not saved](#forms-that-local-mode-does-not-save)). Pages with `bracify-access` are shown without protection. Check them in the Studio preview.
 
 ### Resetting Folder Access
 
@@ -31,7 +112,7 @@ None of this UI is included in SSR (server) output.
 
 ### Updates when you save
 
-In local mode, open pages do not update by themselves when you save a file, because browsers do not yet have a reliable way to notice that a file in the folder has changed. Reload the page, or open it in the [Studio preview](./studio.md#3-automatic-preview-updates).
+In local mode, open pages do not update by themselves when you save a file in an editor or the like, because browsers do not yet have a reliable way to notice that a file in the folder has changed. Reload the page, or open it in the [Studio preview](./studio.md#3-automatic-preview-updates).
 
 ### Page Transitions and SPA Routing
 
@@ -71,7 +152,7 @@ In local mode, a page in a subfolder such as `blog/x.html` has the following lim
 If the browser does not support the File System Access API or if folder selection is not performed, it operates in the following restricted "Read-only Mock Mode":
 
 - **Time zone**: the settings cannot be read, so dates and times use the time zone of the browser.
-- **No Updates**: Data saving via form submission is not performed.
+- **No Updates**: Sending a form saves nothing and shows a message ([saving forms](#saving-forms)).
 - **Partial Display**: Loading external files (`data-t-include`) may be restricted.
 
 ### Data Filtering and Control (Common Specs)
@@ -101,7 +182,7 @@ In local development mode (both True Zero Server and Mock Mode), the browser fil
 
 - **Today's date**: `{_sys.today}` and `{_sys.now}` come from the clock of the computer you are using ([the current date and time](./system-variables.md#the-current-date-and-time)).
 - **Time zone**: when a project folder is open, the [site's time zone](./settings.md#settings-the-user-decides) from the settings is used. Without that setting, or without a folder, it is the time zone of the browser.
-- **Created and updated times**: local mode cannot save, so it never adds `_created_at` or `_updated_at`. It shows them if they are in the data file ([created and updated times](./data-api.md#created-and-updated-times)).
+- **Created and updated times**: when you [save a form](#saving-forms), `_created_at` and `_updated_at` are added as on the server, from the clock of your computer. Records you write directly in the file do not get them ([created and updated times](./data-api.md#created-and-updated-times)).
 
 ### JavaScript Behavior in SPA Mode
 

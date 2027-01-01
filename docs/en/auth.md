@@ -10,7 +10,7 @@ This limits data writes and admin pages of a published site to the administrator
 - **To open something to members only**: with [members](./members.md) you can make member-only forms and pages, and forms with which people [change, delete and see only their own records](./members.md#change-delete-and-see-only-your-own-records).
 - **When no admin password is set**, every protected write is refused and nobody can log in as the administrator. A warning is logged when the server starts.
 - **Development mode (`--dev`, the Studio preview)** does not enforce the protection. A warning is logged for each write that production mode would refuse. Page protection (`bracify-access`) is not enforced either. Logging in and out work as in production, so you can check the login screen and `{_sys.user.role}` in the preview.
-- **Local mode (`file://`) and the static build** have no server, so there is no login and no protection (and no writes).
+- **Local mode (`file://`) and the static build** have no server, so there is no login and no protection. A static build cannot write. Local mode [saves forms to the files on your computer](./local-mode.md#saving-forms) without a login, those for the administrator included.
 
 > **Breaking change**: in earlier versions anyone could write in production mode. From this version, add `data-t-access="public"` to the forms that anyone may send. Other writes (editing and deleting from admin pages, for example) need an admin password to be set and a login.
 

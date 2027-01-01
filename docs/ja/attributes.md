@@ -543,11 +543,11 @@ Bracify のプレースホルダー `{ }` は、HTML 属性やテキストノー
 標準の `<form>` タグを使用して、データの作成・更新が可能です。Bracify は JavaScript による非同期送信（fetch）を使用せず、ブラウザ標準の**ポストバック（ページ遷移を伴う送信）**で動作します。
 
 - **自動処理**: `action` 属性に保存先（`/_sys/data/xxxxx.json` 等）を指定し、`method="POST"` で送信します（更新は `action="/_sys/data/xxxxx.json?_method=PUT"` と `<input type="hidden" name="id">` の組み合わせ。ブラウザの `<form>` は `PUT` を送れません）。更新は部分更新で、フォームに無い項目は保存済みの値が残ります（[部分更新](data-api.md#部分更新put)）。サイトの設定のような[1 件だけのデータ](data-api.md#1-件だけのデータサイトの設定など)の更新では、`id` の欄は要りません。
-- **`action` の解決**: フォームの `action` はブラウザがページの場所からの相対で解決します。フォルダ内のページ（例: `posts/edit.html`）では、ルートから `/_sys/data/<entity>.json` と書いてください。相対の `_sys/data/...` は `/<フォルダ>/_sys/data/...` に送信されて見つかりません。`data-t-source` と違い、フォーム送信はサーバーモード専用なので `file://` のために相対形式にする必要はありません。
+- **`action` の解決**: フォームの `action` はブラウザがページの場所からの相対で解決します。フォルダ内のページ（例: `posts/edit.html`）では、ルートから `/_sys/data/<entity>.json` と書いてください。相対の `_sys/data/...` は `/<フォルダ>/_sys/data/...` に送信されて見つかりません。`file://` で開くローカルモードでも、この書き方で保存できます（相対形式にする必要はありません）。
 - **ファイル**: `<input type="file">` でファイルを保存するときは、フォームに `enctype="multipart/form-data"` を付けます（[ファイルのアップロード](./files.md)）。
 - **リダイレクト (PRGパターン)**: サーバー側で保存が完了すると、自動的に `data-t-redirect` で指定したURL、または元のページへリダイレクトされます。これにより「フォームの再送」が防止され、安全な画面遷移が可能です。
 - **データバインド（初期値）**: `<form>` タグに `data-t-scope` を指定することで、既存データを入力欄の初期値としてセットできます（更新画面などで有用）。
 - **入力項目**: `<input>` や `<textarea>` の `name` 属性が、データの項目名（プロパティ）になります。
 - **サーバー側バリデーション**: フォームに書いた制約（`required` / `maxlength` / `minlength` / `min` / `max` / `pattern` / `type="email"` / `type="date"` / `select`・`radio` の選択肢）はサーバーでも検証されます（詳細は「[データ保存処理](data-api.md#データ保存処理-form-handler)」の「[サーバー側バリデーション](data-api.md#サーバー側バリデーション)」）。失敗時は保存されず、送信元のページへ `?error=メッセージ` を付けて戻り、入力内容が残ります。ページ側は `{_sys.query.error}`（まとめ）と `{_sys.errors.項目名}`（項目ごと）で表示できます（[入力エラーの表示](data-api.md#入力エラーの表示フォームに戻る入力内容を残す)）。
 - **書き込みできる人（本番モード）**: 本番モードでは、書き込みは管理者としてログインしていなければ拒否されます。お問い合わせフォームのように誰でも送れるフォームには `data-t-access="public"` を付けます（`<form method="POST" action="/_sys/data/contacts.json" data-t-access="public">`。[管理者ログインと書き込みの保護](auth.md#誰でも送れるフォームdata-t-accesspublic)）。会員だけが送れるフォームには `data-t-access="user"` を付けます（[会員だけのフォーム](members.md#会員だけのフォーム)）。会員が自分のレコードだけを直す・消すフォームには `data-t-access="owner"` を付けます（[`data-t-access`](#data-t-access)）。
-- **サーバーモード専用**: データの保存はサーバー（SSR）でのみ行われます。ローカル開発モード（`file://`）には書き込みの仕組みがなく、`POST` / `PUT` / `DELETE` のフォームは保存されません（[#56](https://github.com/tri-comma/Bracify/issues/56) で対応を検討中）。
+- **ローカルモード（`file://`）**: Chrome・Edge でフォルダを選んで開いていれば、同じフォームが、手元の `_sys/data/<entity>.json` に保存されます。パスワードやファイルなど、保存しないフォームもあります（[ローカルモードのフォームの保存](./local-mode.md#フォームの保存)）。静的サイトでは保存できません。

@@ -8,7 +8,7 @@ Features for receiving what visitors send through forms such as contact, booking
 - **Email notification and auto-reply** (optional): enter a mail account on the Studio settings screen, and every send is announced to you by email, with an optional auto-reply to the sender.
 - **Webhook** (advanced): what was sent is posted as JSON to a URL you choose.
 
-These are server mode (SSR) features. Local mode (`file://`) has no writes, so it has no notifications either ([#56](https://github.com/tri-comma/Bracify/issues/56)).
+These are server mode (SSR) features. Local mode (`file://`) saves the form to a file on your computer but sends no notifications ([saving forms](./local-mode.md#saving-forms)).
 
 ## Forms that notify (`data-t-notify`)
 

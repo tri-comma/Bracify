@@ -159,7 +159,7 @@ Los enlaces `<a>` normales a páginas internas navegan automáticamente sin reca
 
 ### Modo local (`file://`, sin servidor)
 
-Abre `index.html` en Chrome / Edge con doble clic y elige la carpeta del proyecto (solo lectura; usa la File System Access API). Cada página necesita esta línea.
+Abre `index.html` en Chrome / Edge con doble clic y elige la carpeta del proyecto (usa la File System Access API). Los datos que creas, actualizas o eliminas con un `<form>` normal se guardan en `_sys/data/*.json` en tu equipo ([guardar formularios, en inglés](./docs/en/local-mode.md#saving-forms)). Cada página necesita esta línea.
 
 ```html
 <script src="bracify.js"></script>
@@ -173,7 +173,7 @@ Studio recoge entidades y esquemas de tu HTML, permite listar, crear, editar y e
 
 Bracify es un proyecto en fase temprana. Úsalo teniendo en cuenta lo siguiente.
 
-- **El modo local es de solo lectura.** Los formularios no se pueden guardar en `file://` ([#56](https://github.com/tri-comma/Bracify/issues/56)).
+- **El modo local solo guarda formularios en Chrome / Edge.** Allí no funcionan el inicio de sesión, las contraseñas, los archivos, las páginas de confirmación ni las notificaciones ([guardar formularios, en inglés](./docs/en/local-mode.md#saving-forms)).
 - **La autenticación se limita al administrador y a los miembros.** En un sitio publicado (modo de producción), solo el administrador puede escribir datos, y los formularios que cualquiera puede enviar se abren con `data-t-access="public"` ([inicio de sesión del administrador, en inglés](./docs/en/auth.md)). Los visitantes pueden registrarse e iniciar sesión como [miembros (en inglés)](./docs/en/members.md). Todavía no hay inicio de sesión con servicios externos, verificación en dos pasos ni propietarios de registros.
 - **La subida de archivos solo funciona en el modo servidor.** El modo local (`file://`) y las compilaciones estáticas no manejan los archivos subidos ([subida de archivos](./docs/en/files.md)).
 - **Los sitios se publican en un servidor Linux al que puedas entrar por SSH.** "Publish" en Studio publica y actualiza el sitio en tu propio servidor, como un VPS ([despliegue, en inglés](./docs/en/deployment.md#publishing-from-studio)). No hay soporte para servicios de hosting concretos. Un sitio de solo lectura también puede ir en un hosting estático como compilación estática.

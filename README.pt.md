@@ -159,7 +159,7 @@ Links `<a>` comuns para páginas internas navegam automaticamente sem recarregar
 
 ### Modo local (`file://`, sem servidor)
 
-Abra o `index.html` no Chrome / Edge com um duplo clique e escolha a pasta do projeto (somente leitura; usa a File System Access API). Cada página precisa desta linha.
+Abra o `index.html` no Chrome / Edge com um duplo clique e escolha a pasta do projeto (usa a File System Access API). Os dados que você cria, atualiza ou exclui com um `<form>` comum são salvos em `_sys/data/*.json` no seu computador ([salvar formulários, em inglês](./docs/en/local-mode.md#saving-forms)). Cada página precisa desta linha.
 
 ```html
 <script src="bracify.js"></script>
@@ -173,7 +173,7 @@ O Studio coleta entidades e esquemas do seu HTML, permite listar, criar, editar 
 
 O Bracify é um projeto em estágio inicial. Use-o tendo em mente o seguinte.
 
-- **O modo local é somente leitura.** Formulários não podem ser salvos em `file://` ([#56](https://github.com/tri-comma/Bracify/issues/56)).
+- **O modo local só salva formulários no Chrome / Edge.** Login, senhas, arquivos, páginas de confirmação e notificações não funcionam nele ([salvar formulários, em inglês](./docs/en/local-mode.md#saving-forms)).
 - **A autenticação se limita ao administrador e aos membros.** Em um site publicado (modo de produção), só o administrador pode gravar dados, e os formulários que qualquer pessoa pode enviar são abertos com `data-t-access="public"` ([login do administrador, em inglês](./docs/en/auth.md)). Os visitantes podem se cadastrar e entrar como [membros (em inglês)](./docs/en/members.md). Ainda não há login por serviços externos, verificação em duas etapas nem donos de registros.
 - **O upload de arquivos funciona apenas no modo servidor.** O modo local (`file://`) e os builds estáticos não tratam os arquivos enviados ([upload de arquivos](./docs/en/files.md)).
 - **Os sites são publicados em um servidor Linux ao qual você acessa por SSH.** "Publish" no Studio publica e atualiza o site no seu próprio servidor, como um VPS ([implantação, em inglês](./docs/en/deployment.md#publishing-from-studio)). Não há suporte para serviços de hospedagem específicos. Um site somente leitura também pode ir para uma hospedagem estática como build estático.
