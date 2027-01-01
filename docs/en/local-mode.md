@@ -47,7 +47,7 @@ Nothing is saved and the reason is shown. The text is Japanese when the page's `
 | The data file is empty or is not valid JSON | Fix the file. Write `[]` when there is no data |
 | The character encoding is wrong | Save the file again as "UTF-8 (without BOM)" |
 | The file is neither a list of records nor one record | Change it to the form `[ { ... }, { ... } ]` |
-| Two or more records have the same `id` | Change the `id` of one of them, or delete it |
+| Another record has the same `id` as the one to update or delete | Change the `id` of one of them, or delete it |
 | A value would change when written back (a number of 16 digits or more, or the same field twice in one record) | Put the number in quotes, as in `"12345678901234567890"`, and keep only one of the repeated fields |
 | Another program is changing or using the file | Finish saving in that program, close it and send again |
 | There is not enough free space | Free some space and send again |
