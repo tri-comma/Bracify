@@ -244,6 +244,17 @@ class DbManager {
         return this.canTellCreator(adapter, entity) && adapter.removeOwn(entity, id, creator);
     }
 
+    // For the project's own code (#109): the record with exactly this id, or null
+    async read(entity, id) {
+        return (await this.getAdapterForEntity(entity)).read(entity, id);
+    }
+
+    // A write with a hook and its additions as one operation (see the SQLite driver): the built-in database only
+    async writeTogether(write, adds, now) {
+        if (![write.entity, ...adds.map(a => a.entity)].every(e => this.isBuiltIn(e))) throw new Error('Not in the built-in database');
+        return this.projectDB.writeTogether(write, adds, now);
+    }
+
     async exists(entity, id) {
         const adapter = await this.getAdapterForEntity(entity);
         return adapter.exists(entity, id);
@@ -367,6 +378,9 @@ const save = (entity, id, data) => current.save(entity, id, data);
 const supportsCreator = (entity) => current.supportsCreator(entity);
 const updateOwn = (entity, id, creator, change) => current.updateOwn(entity, id, creator, change);
 const removeOwn = (entity, id, creator) => current.removeOwn(entity, id, creator);
+const read = (entity, id) => current.read(entity, id);
+const writeTogether = (write, adds, now) => current.writeTogether(write, adds, now);
+const isBuiltIn = (entity) => current.isBuiltIn(entity);
 const exists = (entity, id) => current.exists(entity, id);
 const singleId = (entity) => current.singleId(entity);
 const seedState = (entity) => current.seedState(entity);
@@ -377,4 +391,4 @@ const put = (name, data) => current.put(name, data);
 const transaction = (fn) => current.transaction(fn);
 const quickCheck = () => current.quickCheck();
 
-module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, supportsCreator, updateOwn, removeOwn, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };
+module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, supportsCreator, updateOwn, removeOwn, read, writeTogether, isBuiltIn, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };

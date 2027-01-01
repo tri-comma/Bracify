@@ -166,9 +166,10 @@ if ! mv "$S/app.new" "$S/app"; then
 fi
 `;
 
-// CONTENT of run.sh: a restart loop. opts = { nodePath, engineDir, domain }
+// CONTENT of run.sh: a restart loop. opts = { nodePath, engineDir, domain, allowCode (the fingerprint of the code that may run, #109) }
 const runScript = (id, appPort, opts = {}) => {
-    const { nodePath = 'node', engineDir, domain } = opts;
+    const { nodePath = 'node', engineDir, domain, allowCode } = opts;
+    if (allowCode && !/^[0-9a-f]{64}$/.test(allowCode)) throw new Error('allowCode is not a fingerprint');
     const lines = [
         '#!/bin/sh',
         '# Written by Bracify Studio. Keeps the site running; Studio replaces this file on every publish.',
@@ -184,7 +185,7 @@ const runScript = (id, appPort, opts = {}) => {
         'echo $$ > "$SITE/run.pid"',
         'trap \'kill "$(cat "$SITE/node.pid" 2>/dev/null)" 2>/dev/null; exit 0\' TERM INT',
         'while true; do',
-        `  ${dq(nodePath)} ${dq(engineDir + '/start.cjs')} "$HOME/.bracify/sites/${id}/app" >> "$SITE/site.log" 2>&1 &`,
+        `  ${dq(nodePath)} ${dq(engineDir + '/start.cjs')} "$HOME/.bracify/sites/${id}/app"${allowCode ? ` --allow-code=${allowCode}` : ''} >> "$SITE/site.log" 2>&1 &`,
         '  echo $! > "$SITE/node.pid"',
         '  wait $!',
         '  sleep 2',

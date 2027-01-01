@@ -9,7 +9,8 @@ const schemaScanner = require('./schema-scanner.cjs');
 const ssrData = require('./ssr-data.cjs');
 const { accessLevel } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
-const { Feeds } = require('./feeds.cjs');
+const { Feeds, isFeedHref } = require('./feeds.cjs');
+const { scan, lookup } = require('./project-code.cjs');
 const { secretNames } = require('./secret-names.cjs');
 const ownership = require('./ownership.cjs');
 const { logText } = require('./log-text.cjs');
@@ -126,6 +127,12 @@ function mockDb(records) {
     return { find: async (entity, filters, options) => select(filters, options), count: async (entity, filters, options) => select(filters, options)._total };
 }
 
+// The name of the custom data source (#109) that an href reads, '' for other data
+function codeSourceOf(code, href) {
+    const entity = code.hasCode && !isFeedHref(href) && (ssrData.VALID_HREF.exec(href) || [])[4];
+    return entity && lookup(code, 'sources', entity) ? entity : '';
+}
+
 // What the forms of the project say about its data (scanProjectWriteSchema). Without it, it is not known which fields are
 // passwords, so nothing may be written out.
 async function readForms(inputDir, resolveInclude, warn) {
@@ -173,7 +180,7 @@ async function openProjectData(projectDir, dataDir) {
  *   files: [relative paths written, bracify.js included],
  *   skipped: [admin-only pages], skippedRendered: [those of them found only once the data was applied],
  *   skippedNoData: [pages whose data-t-required source has no data (#127)],
- *   errors: [{ page, message, code? }] (pages that could not be built; with the error code: files that could not be
+ *   errors: [{ page, message, code?, reason? }] (pages that could not be built; reason 'code': it uses a custom data source; with the error code: files that could not be
  *     read or written),
  *   notWritten: [{ file, reason }] (refused by the writer), links: [symlinks in the project, left out],
  *   leftOut: [names that start with ".", left out (see listFiles)]
@@ -255,18 +262,21 @@ async function build(options) {
         const isMock = (name) => !!name && Object.prototype.hasOwnProperty.call(mockData, name);
         const feedWarned = new Set();
         const notice = Bracify.relationNotices(warn);
+        const code = scan(inputDir); // the project's own data sources run on a server only (#109)
         const renderPage = async (html, composed, relative) => {
             const skip = queryDependentSources(composed);
             const resolved = {};
             const topName = relative.toLowerCase();
             const isErrorPage = errorPage.ERROR_PAGES.includes(topName);
             const noData = topName === '500.html';
+            const coded = new Set();
             const sources = [], failedEntities = new Set(), limitedEntities = new Set();
             const fetcher = async (href, name) => {
                 if (noData) return [];
                 let value;
                 const entity = isMock(name) && (ssrData.VALID_HREF.exec(href) || [])[4];
                 if (entity && !entity.startsWith('_') && Array.isArray(mockData[name])) value = await ssrData.fetchSource(href, { db: mockDb(mockData[name]), hiddenFields: hiddenOfMock(name), timeZone });
+                else if (!isMock(name) && codeSourceOf(code, href)) { coded.add(codeSourceOf(code, href)); return []; }
                 else if (isMock(name)) value = Bracify.filterLocalData(withoutHidden(structuredClone(pageMock[name]), entity), href, false, { timeZone });
                 else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds, failedEntities, limitedEntities });
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
@@ -288,7 +298,7 @@ async function build(options) {
                 const byUrl = skip.size > 0 || sources.some(s => QUERY_DEPENDENT.test(s.rawHref));
                 return judged.result === 'missing' && byUrl ? { result: 'ok' } : judged;
             };
-            return { rendered, judge };
+            return { rendered, judge, coded };
         };
 
         fs.mkdirSync(outputDir, { recursive: true });
@@ -329,6 +339,7 @@ async function build(options) {
                         warnSkipped(accessLevel(page.rendered));
                         continue;
                     }
+                    if (page.coded.size) throw Object.assign(new Error(`it uses a custom data source, which only runs on a server: ${Array.from(page.coded).join(', ')}`), { reason: 'code' });
                     const { result: verdict, name } = await page.judge();
                     if (verdict === 'failed') throw new Error(`"${name}" could not be read (data-t-required)`);
                     if (verdict === 'missing') {
@@ -340,7 +351,7 @@ async function build(options) {
                 } catch (e) {
                     // The page could not be made (a missing or unreadable part...): no code, unlike a file that could not
                     // be read or written
-                    result.errors.push({ page: relative, message: e.message });
+                    result.errors.push({ page: relative, message: e.message, ...(e.reason ? { reason: e.reason } : {}) });
                     warn(`Error processing ${relative}: ${e.message}`);
                     continue;
                 }
@@ -372,7 +383,7 @@ async function build(options) {
 
 /**
  * What does not work on a static host, page by page (docs/ja/deployment.md "静的では動かないもの"):
- * [{ page, kind: 'form' | 'query' | 'today' | 'read' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
+ * [{ page, kind: 'form' | 'query' | 'today' | 'read' | 'admin' | 'code' }] in page order. Pages that cannot be read are left out. Without the data, an
  * protected page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
  * (skippedRendered).
  */
@@ -386,6 +397,11 @@ async function warnings(projectDir) {
         const href = /\sdata-t-source\s*=/i.test(tag) && /\shref\s*=\s*(["'])(.*?)\1/i.exec(tag), entity = href && schemaScanner.entityFromHref(href[2]);
         return !!entity && ownership.accessOf(schema, entity, { usesMembers }).reach !== 'all';
     });
+    const code = scan(root), mock = readMockData(root);
+    const usesCode = (html) => code.hasCode && (html.match(/<link\b[^>]*>/gi) || []).some(tag => {
+        const name = /\sdata-t-source\s*=\s*(["'])(.*?)\1/i.exec(tag), href = /\shref\s*=\s*(["'])(.*?)\1/i.exec(tag);
+        return !!name && !!href && !Object.hasOwn(mock, name[2]) && !!codeSourceOf(code, href[2]);
+    });
     const out = [];
     for (const file of listFiles(root).files) {
         if (!isPage(file)) continue;
@@ -393,6 +409,7 @@ async function warnings(projectDir) {
         let composed;
         try { composed = await compose(fs.readFileSync(file, 'utf-8'), resolveInclude); } catch (e) { continue; }
         if (!isRootLogin(page) && accessLevel(composed)) { out.push({ page, kind: 'admin' }); continue; }
+        if (usesCode(composed) && page.toLowerCase() !== '500.html') { out.push({ page, kind: 'code' }); continue; }
         if (hasDataForm(composed)) out.push({ page, kind: 'form' });
         if (queryDependentSources(composed).size) out.push({ page, kind: 'query' });
         if (usesToday(composed)) out.push({ page, kind: 'today' });

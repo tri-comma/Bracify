@@ -9,6 +9,7 @@
     <link data-t-source="browse" href="_sys/studio/browse.json?project={?project}&entity={?entity}&q={?q}&sort={?sort}&order={?order}&page={?page}">
     <link data-t-source="sync" href="_sys/studio/sync.json?project={?project}&entity={?entity}">
     <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
+    <link data-t-source="codenote" href="_sys/studio/code.json?project={?project}&entity={?entity}&for=note">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -27,6 +28,7 @@
         <p data-t-if="_sys.query.inbox !_sys.query.error" style="color: #22c55e;">{t.entity.inboxCreated}</p>
 
         <div class="stack" data-t-include="_parts/data-file.html"></div>
+        <p data-t-if="codenote.text" class="message-warning">{codenote.text}</p>
 
         <div class="card" data-t-if="sync.conflict !sync.isSame !datafile.isDamaged" style="margin-bottom: 2rem; border-color: #f59e0b;">
             <span class="section-label">{t.datafile.title}</span>

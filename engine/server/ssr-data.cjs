@@ -143,6 +143,35 @@ function takeOwnerConditions(filters, repeated) {
     return { isBlocked, isMine };
 }
 
+// A data source that the project's own code gives (#109, docs/ja/hooks.md): the code gets the conditions without those that start with "_",
+// which are applied to the list it returns, as for an external feed. data-t-read and the creator cannot be told for its records, so
+// a source with a data-t-read is for the administrator.
+async function fetchCodeSource(read, name, search, { maxLimit, hiddenFields, failedEntities, limitedEntities, logger }) {
+    const list = (items, total = items.length) => Object.defineProperty(items, '_total', { value: total, writable: true, configurable: true });
+    const written = writtenConditions(search);
+    try {
+        if (limitedEntities) limitedEntities.add(name); // the data of the same name says nothing about this one (judgeRequired)
+        const access = hiddenFields && (await hiddenFields(name)).access;
+        if (access && access.reach !== 'all') return list([]);
+        const query = Object.fromEntries(Array.from(new URLSearchParams(search)).filter(([key]) => !key.startsWith('_') && !written.unresolved(key)));
+        const value = await read(query);
+        logger(`[Bracify] SSR Fetch: ${name} (data source) -> ${Array.isArray(value) ? value.length : 1} items`);
+        if (!Array.isArray(value)) return value;
+        const cap = typeof maxLimit === 'function' ? maxLimit() : maxLimit;
+        const parts = search.replace(/^\?/, '').split('&').filter(part => NOT_CONDITIONS.has(Array.from(new URLSearchParams('&' + part).keys())[0])).map(part => {
+            const [key, asked] = Array.from(new URLSearchParams('&' + part))[0];
+            if (key !== '_limit' || !cap || !asked || /[{}]/.test(part)) return part;
+            const n = parseInt(asked, 10);
+            return n >= 0 && n <= cap ? part : `_limit=${cap}`;
+        });
+        const result = parts.length ? Bracify.filterLocalData(value, '?' + parts.join('&'), false) : value;
+        return Array.isArray(result) && typeof result._total !== 'number' ? list(result) : result;
+    } catch (e) {
+        if (failedEntities) failedEntities.add(name);
+        return list([]);
+    }
+}
+
 // Answers one data-t-source href from the project's data, as SSR does: filters, _sort / _order / _limit / _offset /
 // _fields (in the DB layer), the _limit cap, _total, hidden fields and the single record of _limit=1.
 //   db: { find(entity, filters, options), count(entity, filters, options) }
@@ -153,10 +182,12 @@ function takeOwnerConditions(filters, repeated) {
 //   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
 //   failedEntities: a Set that takes the entities whose routed database could not be opened, or whose forms could not be read
 //     (for judgeRequired, #127)
+//   codeSource: (name) => null, or the data source that the project's own code gives that name (#109): async (query) => its value.
+//     It goes before the data of the same name, also when it cannot run
 //   limitedEntities: a Set that takes the entities of which the visitor gets only some records, or none (data-t-read, #113)
 // Returns null for an href that is not a project data source, and an empty list when it is not known which fields are passwords
 // (as when the database cannot be read).
-async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, limitedEntities = null, attempts = null, logger: log = () => {} }) {
+async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, limitedEntities = null, attempts = null, codeSource = null, logger: log = () => {} }) {
     const logger = (line) => log(logText(line)); // names and hrefs may come from the visitor
     if (isFeedHref(href)) {
         if (!feeds) return null;
@@ -172,6 +203,8 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         const urlStr = href.startsWith('http') ? href : `http://localhost/${href.replace(/^\//, '')}`;
         const url = new URL(urlStr);
         const entity = url.pathname.split('/').pop().replace('.json', '');
+        const readCode = codeSource && codeSource(entity);
+        if (readCode) return await fetchCodeSource(readCode, entity, url.search, { maxLimit, hiddenFields, failedEntities, limitedEntities, logger });
         let filters = Bracify.sourceFilters(url.search, timeZone);
         const cap = typeof maxLimit === 'function' ? maxLimit() : maxLimit;
 

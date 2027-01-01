@@ -171,7 +171,9 @@ function reportOf(result, leftovers) {
     const byReason = (reason) => result.notWritten.filter(n => n.reason === reason).map(n => n.file);
     if (result.skippedRendered.length) say('admin', result.skippedRendered);
     if (result.skippedNoData.length) say('noData', result.skippedNoData);
-    const unbuilt = result.errors.filter(e => !e.code).map(e => e.page);
+    const coded = result.errors.filter(e => e.reason === 'code').map(e => e.page);
+    if (coded.length) say('code', coded);
+    const unbuilt = result.errors.filter(e => !e.code && !e.reason).map(e => e.page);
     if (unbuilt.length) say('unbuilt', unbuilt);
     const unwritten = result.errors.filter(e => e.code).map(e => t('export.fileProblem', { file: e.page, problem: t(`export.short.${FS_KEYS[e.code] || 'other'}`) }));
     if (unwritten.length) say('unwritten', unwritten);

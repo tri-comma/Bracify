@@ -1329,10 +1329,11 @@ const factory = function () {
 
     // --- data-t-required (#127) ---
     // A render records every data source it reads: { name, rawHref, href, required, state }, with the state
-    // 'found' | 'empty' (no record matches; _limit / _offset do not count) | 'failed' (could not be read) | 'feed' (never judged)
+    // 'found' | 'empty' (no record matches; _limit / _offset do not count) | 'failed' (could not be read) | 'feed' (never judged: a feed,
+    // or code in local mode)
     function recordSource(sources, link, rawHref, href, value) {
         let state = 'found';
-        if (href && isFeedUrl(href)) state = 'feed';
+        if ((href && isFeedUrl(href)) || codeValues.has(value)) state = 'feed';
         else if (value === null || value === undefined) state = 'failed';
         else if (Array.isArray(value) && (typeof value._total === 'number' ? value._total : value.length) === 0) state = 'empty';
         const source = { name: link.getAttribute('data-t-source'), rawHref, href, required: false, state };
@@ -1371,6 +1372,26 @@ const factory = function () {
         } catch (e) { return empty(); }
     }
 
+    // Code in _sys/hooks and _sys/sources (#109) runs on a server only. In local mode nothing of its data is read or saved as if it was
+    // not there. '' (none) | 'code' | 'unreadable': the folder cannot be used, so it is not known which names have code.
+    // The same rule as lookup() in engine/server/project-code.cjs: also names that do not fit (orders.js, Orders.cjs) count.
+    async function codeOf(root, folder, entity) {
+        const namesIn = async (dir) => { const names = []; for await (const name of dir.keys()) if (!name.startsWith('.')) names.push(name); return names; };
+        let sys;
+        try { sys = await root.getDirectoryHandle('_sys'); } catch (e) { return ''; } // (then its data cannot be read or saved either)
+        if (typeof sys.keys !== 'function') return '';
+        try {
+            for (const written of (await namesIn(sys)).filter(n => n.toLowerCase() === folder)) {
+                const names = await namesIn(await sys.getDirectoryHandle(written));
+                if (names.length && written !== folder) return 'unreadable';
+                if (names.some(n => n.split('.')[0].toLowerCase() === entity.toLowerCase())) return 'code';
+            }
+            return '';
+        } catch (e) { return 'unreadable'; }
+    }
+    const codeNames = new Set(); // the data sources of the page that are code, for the note on it
+    const codeValues = new WeakSet(); // what was given for them: an empty list, which data-t-required does not judge
+
     async function browserLocalFetcher(href, name) {
         if (isFeedUrl(href)) return feedFetcher(String(href).trim(), name);
         // Security & Format Validation (CSR)
@@ -1392,6 +1413,16 @@ const factory = function () {
         const cleanPath = href.split('?')[0].replace(/^\//, '');
         // In browser, check window.__BRACIFY_DATA__
         let globalData = (typeof window !== 'undefined' ? window.__BRACIFY_DATA__ : null) || {};
+
+        if (rootHandle) {
+            const source = cleanPath.split('/').pop().replace(/\.json$/, '');
+            if (await codeOf(rootHandle, 'sources', source)) {
+                const none = withTotal([], 0);
+                codeNames.add(source);
+                codeValues.add(none);
+                return none;
+            }
+        }
 
         // 1. Try File System Access API (Developer Mode) - prioritized for Live Edit
         if (rootHandle) {
@@ -3215,7 +3246,7 @@ const factory = function () {
     })();
 
     return {
-        Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, dotNameAt, isMockData, isPublicPath, literalFolder, mayInclude, mayIncludeUrl, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
+        codeOf, _codeNames: codeNames, Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, dotNameAt, isMockData, isPublicPath, literalFolder, mayInclude, mayIncludeUrl, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
         toText, RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
         sourceFilters, matchCondition, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
@@ -3322,6 +3353,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const isStale = opened ? opened.isStale : () => generation !== navGeneration;
         await ensureSysTime();
         const headSources = [];
+        BracifyLib._codeNames.clear();
         const data = await BracifyLib.preloadSources(sources, headSources);
         if (sources && await showMissingPage(sources, opened, isStale)) return true;
         const options = {
@@ -3376,6 +3408,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
 
         ensureDisconnectButton();
+        showCodeNote();
         return false;
     }
 
@@ -3502,6 +3535,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (old) old.remove();
         showInitOverlay();
     };
+
+    // At the end of a page of local mode that reads a data source which is code (#109)
+    function showCodeNote() {
+        const old = document.getElementById('bracify-code-note');
+        if (old) old.remove();
+        const names = Array.from(BracifyLib._codeNames);
+        if (!names.length) return;
+        const note = document.createElement('p');
+        note.id = 'bracify-code-note';
+        note.setAttribute('role', 'note');
+        note.style.cssText = 'margin:16px;padding:12px 16px;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1d1d1f;background:#fffbe6;border:1px solid #d48806;border-radius:8px;overflow-wrap:anywhere;';
+        note.textContent = saveText('sourceNote', { names: names.join(', ') });
+        document.body.appendChild(note);
+    }
 
     // Small "Disconnect Folder" button (local file:// mode with a connected folder only)
     function ensureDisconnectButton() {
@@ -4002,6 +4049,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             file: 'ファイルは、ローカルモードでは保存できません。ファイルを選ばずに送るか、Studio のプレビューで確かめてください。',
             confirm: '確認画面のあるフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
             member: '会員だけのフォームは、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            hook: 'このデータには、保存するときにサーバーで動くプログラムがあるため、ローカルモードでは保存できません。Studio のプレビューで確かめてください。',
+            hooksUnread: '_sys/hooks のフォルダを使えないため、保存しませんでした。名前（小文字の hooks）と、読み取りの権限を確かめてください。',
+            source: 'このデータはサーバーのプログラムが作るものなので、保存できません。',
+            sourceNote: 'サーバーでだけ動くプログラムのデータを、空の一覧として表示しています: {names}。Studio のプレビューで確かめてください（この案内はローカルモードでだけ出ます）。',
             badName: '「{name}」という項目名は、ローカルモードでは使えません。items.0.name のように点で書いてください。',
             badEntity: '保存先（action）が正しくありません。/_sys/data/名前.json の形で書いてください。',
             badQuery: '保存先（action）の ? の後ろが正しくありません。同じ名前は 1 回だけ、[ ] を付けずに書いてください。',
@@ -4030,6 +4081,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             file: 'Local mode cannot save files. Send without a file, or check it in the Studio preview.',
             confirm: 'Local mode cannot save a form with a confirmation page. Check it in the Studio preview.',
             member: 'Local mode cannot save a form for members. Check it in the Studio preview.',
+            hook: 'This data has code that runs on the server when it is saved, so local mode cannot save it. Check it in the Studio preview.',
+            hooksUnread: 'Nothing was saved, because the folder _sys/hooks cannot be used. Check its name (hooks, in lower case) and that it can be read.',
+            source: 'This data is made by code on the server, so nothing can be saved to it.',
+            sourceNote: 'Data that comes from code on the server is shown as an empty list: {names}. Check it in the Studio preview (this note is only shown in local mode).',
             badName: 'Local mode cannot use the field name "{name}". Write it with dots, as in items.0.name.',
             badEntity: "The form's action is not valid. Write it as /_sys/data/name.json.",
             badQuery: "The part after ? in the form's action is not valid. Write each name once, without [ ].",
@@ -4178,6 +4233,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             if (!isAllowed) throw refusal('denied');
             await inTurn(async () => {
                 if (!(await isPageIn(root))) throw refusal('wrongFolder');
+                const hook = await BracifyLib.codeOf(root, 'hooks', sent.entity);
+                if (hook) throw refusal(hook === 'code' ? 'hook' : 'hooksUnread');
+                if (await BracifyLib.codeOf(root, 'sources', sent.entity)) throw refusal('source');
                 await saveData(root, sent.entity + '.json', send);
             });
         } catch (e) { return showRefusal(e, form, root, () => generation !== navGeneration || hasMoved(), sent); }

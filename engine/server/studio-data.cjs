@@ -21,6 +21,7 @@ const { hideCreator, keepCreator } = require('./ownership.cjs');
 const { logUrl } = require('./log-text.cjs');
 const { StudioBackups, failureText, dataFileText, isDamage } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
+const StudioCode = require('./studio-code.cjs');
 const { createMembers } = require('./members.cjs');
 const memberRoutes = require('./member-routes.cjs');
 const { looksLikePassword, short, listed } = require('./transfer-plan.cjs');
@@ -34,7 +35,7 @@ const paramsOf = (search) => Object.fromEntries(search.split('&').filter(part =>
 // Enabled only on the system server (manageProjects). Operates on a *target project's* DB through
 // a separate DB manager instance (db.openProject) so Studio's own DB is never touched.
 
-const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|check|sync|feed|browse|import|backups|restore|datafile|members)\.json(?:\?(.*))?$/;
+const STUDIO_HREF = /^\/?_sys\/studio\/(studio|projects|project|entities|records|schema|settings|publish|protection|export|check|sync|feed|browse|import|backups|restore|datafile|members|code)\.json(?:\?(.*))?$/;
 const PAGE = 50; // records on a page of the Data screen
 const WORDS_MAX = 200; // characters of a search: longer ones would not fit into the address of the page
 const EXTRA_MAX = 200; // fields shown on the Data screen that no form can have
@@ -178,6 +179,7 @@ class StudioData {
         this.check = new StudioCheck(this); // the check of the HTML (#130)
         this.backups = new StudioBackups(this); // backups of the data (#131)
         this.transfer = new StudioTransfer(this); // its export and import (#131)
+        this.code = new StudioCode(this); // the code of a project and what is allowed (#109)
     }
 
     // The fingerprint of what a screen shows (#131), for the form of that screen
@@ -466,13 +468,15 @@ class StudioData {
             if (kind === 'feed') return await this.describeFeed(q.project, q.url);
             if (kind === 'protection') return await this.describeProtection(q.project);
             if (kind === 'members') return await this.describeMembers(q.project, paramsOf(m[2] || ''));
+            if (kind === 'code') return q.for === 'note' ? await this.code.note(q.project, q.entity || '') : await this.code.describe(q.project);
             if (kind === 'datafile') return await this.describeDataFile(q.project);
             if (kind === 'backups') return await this.backups.list(q.project);
             if (kind === 'restore') return await this.backups.describe(q.project, q.backup);
             if (kind === 'import') return await this.transfer.forScreen(q.project, q.entity, q.import);
             return await this.withProjectDb(q.project, async (dbm, projectPath) => {
                 if (kind === 'entities') {
-                    const list = (await this.loadSchemas(dbm, projectPath)).map(e => ({
+                    const isSourceOnly = this.code.isSourceOnly(projectPath);
+                    const list = (await this.loadSchemas(dbm, projectPath)).filter(e => e.isUnreadable || !isSourceOnly(e)).map(e => ({
                         ...e,
                         isFeed: false,
                         fieldCount: e.fields.length,
@@ -713,6 +717,7 @@ class StudioData {
         this.exporter.register(app);
         this.backups.register(app);
         this.transfer.register(app);
+        this.code.register(app);
         app.post('/_sys/studio/records', handler('create'));
         app.post('/_sys/studio/records/update', handler('update'));
         app.post('/_sys/studio/records/delete', handler('delete'));

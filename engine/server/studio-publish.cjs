@@ -121,7 +121,8 @@ class StudioPublish {
                 }, this.deadlineMs);
             });
             try {
-                const work = Promise.resolve().then(() => this.prepareTimeZone(projectPath, log)).then(() => impl({ target, auth, projectPath, projectId, log, signal: controller.signal }));
+                const work = Promise.resolve().then(() => this.prepareTimeZone(projectPath, log)).then(() => this.studioData.code.forPublish(projectId, projectPath))
+                    .then((code) => impl({ target, auth, projectPath, projectId, log, signal: controller.signal, ...(code ? { code } : {}) }));
                 work.catch(() => { }); // a late failure after the deadline is ignored
                 const result = await Promise.race([work, deadline]);
                 job.url = String((result && result.url) || '');
@@ -180,6 +181,8 @@ class StudioPublish {
                 const projectPath = path.resolve(rec.path);
                 const running = this.jobs.get(id);
                 if (running && running.status === 'running') return res.redirect(303, pageUrl(id, `&job=${running.id}`));
+
+                await this.studioData.code.forPublish(rec.id, projectPath); // and again when it begins: it may wait for another one
 
                 const body = req.body || {};
                 const publisher = require('./publish/publisher.cjs');

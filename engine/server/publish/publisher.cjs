@@ -148,7 +148,7 @@ const firstLines = (text, n = 6) => String(text || '').split('\n').map(l => l.tr
 // The lines that scripts.cjs wrote on the server, in the display language of Studio
 const scriptLines = (text) => firstLines(text).map(l => translateKnown('remote.', l));
 
-async function publish({ target, auth = {}, projectPath, projectId, log = () => { }, transport, keyStore, enginePath, signal } = {}) {
+async function publish({ target, auth = {}, projectPath, projectId, code = null, log = () => { }, transport, keyStore, enginePath, signal } = {}) {
     if (projectId === undefined) throw new UserError(t('publish.input.projectId'));
     const to = { ...validateInput({ ...target, projectId }), fingerprint: (target && target.fingerprint) || '', appPort: (target && target.appPort) || '' };
     transport = transport || require('./ssh.cjs');
@@ -326,6 +326,15 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
             await conn.mkdirp(remote.slice(0, remote.lastIndexOf('/')));
             await conn.put(path.join(projectPath, ...rel.split('/')), remote);
         }
+        // The code that was allowed (#109), as it was read for that: the files may have changed since
+        if (code) {
+            say(t('publish.log.code', { n: code.files.length }));
+            for (const f of [...code.files, ...code.unused.map(p => ({ path: p, content: '' }))]) {
+                const remote = `${SR}/app.new/_sys/${f.path}`;
+                await conn.mkdirp(remote.slice(0, remote.lastIndexOf('/')));
+                await conn.writeFile(remote, f.content, 0o600);
+            }
+        }
 
         // ---- data: only the very first time
         await conn.mkdirp(`${SR}/data`);
@@ -355,7 +364,7 @@ async function publish({ target, auth = {}, projectPath, projectId, log = () => 
         // ---- swap, run, restart
         say(t('publish.log.switching'));
         await sh(scripts.swapApp(projectId), 'switch', { timeout: MIN });
-        await conn.writeFile(`${SR}/run.sh.new`, scripts.runScript(projectId, appPort, { nodePath, engineDir: E, domain: to.domain }), 0o600);
+        await conn.writeFile(`${SR}/run.sh.new`, scripts.runScript(projectId, appPort, { nodePath, engineDir: E, domain: to.domain, allowCode: code && code.hash }), 0o600);
         say(t('publish.log.starting'));
         await sh(scripts.startOrRestart(projectId), 'start', { timeout: 2 * MIN });
 
