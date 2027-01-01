@@ -121,6 +121,33 @@ test('DB Modularization: Config Loading and Routing', async (t) => {
         delete process.env.TEST_DB_PATH;
     });
 
+    await t.test('should use the bundled drivers only: no file is loaded for an engine that is not one of them', async (st) => {
+        const engines = ['mysql', 'base', '__proto__', 'constructor', './sqlite', ['sqlite'], null];
+        const pDB = new ProjectDBAdapter({ sqlite3, projectPath: projectRoot });
+        await pDB.init();
+        await pDB.saveConfig('db', engines.map((engine, i) => ({ target_entity: `other_${i}`, engine, option: {} })));
+        await pDB.close();
+        await db.init(projectRoot);
+
+        const Module = require('module');
+        const load = Module._load;
+        const loaded = [];
+        const errors = st.mock.method(console, 'error', () => { });
+        Module._load = function (request, ...rest) { loaded.push(request); return load.call(this, request, ...rest); };
+        try {
+            for (let i = 0; i < engines.length; i++) {
+                await db.save(`other_${i}`, '1', { val: i });
+                assert.strictEqual((await db.find(`other_${i}`))[0].val, i, 'the built-in database answers instead');
+                assert.strictEqual(db.routeFailed(`other_${i}`), true);
+            }
+        } finally {
+            Module._load = load;
+        }
+        assert.deepStrictEqual(loaded, []);
+        assert.ok(errors.mock.calls.some(c => String(c.arguments[0]).includes('Failed to load driver for mysql')));
+        await db.close();
+    });
+
     // Cleanup
     if (fs.existsSync(projectRoot)) fs.rmSync(projectRoot, { recursive: true, force: true });
 });

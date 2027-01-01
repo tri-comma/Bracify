@@ -4,6 +4,9 @@ const SQLiteAdapter = require('./drivers/sqlite.cjs');
 const { searchOf, hasSearchKey } = require('../../lib/engine.cjs');
 const { isValidEntityName } = require('../schema-scanner.cjs');
 
+// The drivers that come with Bracify: the only values of a route's `engine` that are used
+const DRIVERS = new Map([['sqlite', SQLiteAdapter]]);
+
 let sqlite3Driver = null;
 
 const setDriver = (driver) => {
@@ -120,12 +123,8 @@ class DbManager {
         const key = JSON.stringify(route);
         if (!this.adapters[key]) {
             try {
-                let DriverClass;
-                if (route.engine === 'sqlite') {
-                    DriverClass = SQLiteAdapter;
-                } else {
-                    DriverClass = require(`./drivers/${route.engine}.cjs`);
-                }
+                const DriverClass = DRIVERS.get(route.engine);
+                if (!DriverClass) throw new Error('not one of the drivers that come with Bracify');
 
                 const adapterOpts = {
                     sqlite3: sqlite3Driver,

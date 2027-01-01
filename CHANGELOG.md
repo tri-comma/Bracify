@@ -385,6 +385,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Stopping a preview could take a long time while a browser was still connected to it (#132).
 - Security: the files of the data folder are never public, wherever that folder is. They are left out of what the server
   serves, of publishing and of the static export.
+- The database settings use only the drivers that come with Bracify (`sqlite` for now). With any other `engine`, the built-in
+  database is used, as before.
 
 ### 日本語
 
@@ -736,6 +738,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。
 - セキュリティ: データのフォルダのファイルは、フォルダの置き場所にかかわらず公開しません。サーバーの配信にも、公開にも、静的な書き出しにも
   入りません。
+- データベースの設定では、Bracify に同梱のドライバー（今は `sqlite`）だけを使います。ほかの `engine` を書いたときは、今までどおり
+  組み込みのデータベースを使います。
 
 ## [0.2.0] - 2026-10-30
 
