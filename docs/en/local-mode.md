@@ -28,6 +28,7 @@ When a folder is selected, ordinary `<form>` tags create, update and delete data
 - **Permission to write**: opening a page does not ask for it. The browser asks whether the files may be changed when you save for the first time. If you do not allow it, nothing is saved and your input stays.
 - **What is the same**: field names (`meta.isbn`, `tags[]` and so on), automatic `id`s, [created and updated times](./data-api.md#created-and-updated-times), value types, input checks, [partial updates](./data-api.md#partial-update-put), delete conditions and `data-t-redirect` follow the server's rules.
 - **Several sends**: they are saved one after another. Pressing the same button twice saves once. With several tabs open, what was saved first is not lost.
+- **Going to another page during a save**: the save goes on, and the page you went to and what you typed there stay. The result appears at the top of the screen. Reload the page to see the new content.
 - **Number of records**: up to about 5,000 records in one file, a save feels immediate (about 0.2 seconds with records of about 500 bytes). It grows with the number of records: about 0.6 seconds for 20,000. The time depends on the computer.
 
 #### When it could not be saved
