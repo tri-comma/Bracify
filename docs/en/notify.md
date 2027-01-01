@@ -30,7 +30,7 @@ Add `data-t-notify` to the forms whose sends you want to be told about.
 - Email notifications and the webhook are sent only when a create to that entity is saved. Sends refused by an input error or the spam protection, updates (`PUT`) and deletes send nothing. With a [confirmation page](./data-api.md#confirmation-page), they are sent once, when the confirmation page saves.
 - Notifications are sent after saving. A failed notification leaves the save as it is, and the failure is logged on the server (`[Notify]`).
 - `data-t-notify` works per entity: when any form writing to an entity has it, every create to that entity notifies.
-- For an entity with `data-t-notify`, the values of `type="password"` fields are never handed to pages as data, not even to pages only the administrator can see (the inbox does not show them either; [password fields](./data-api.md#password-fields)). `type="file"` fields ([file uploads](./files.md)) are handed to pages, and can be used in conditions and sorting, only while the administrator is logged in (always in development mode), and the inbox shows them as a link with the file name.
+- For an entity with `data-t-notify`, the values of `type="password"` fields are never handed to pages as data, not even to pages only the administrator can see (the inbox does not show them either; [password fields](./data-api.md#password-fields)). `type="file"` fields ([file uploads](./files.md)) are handed to pages, and can be used in conditions and sorting, only while the administrator is logged in (always in development mode; for data with [`data-t-read="owner"`](./members.md#rules-for-what-can-be-seen-data-t-read), the member who created a record also gets those of their own records, but cannot use them in conditions and sorting), and the inbox shows them as a link with the file name.
 
 ## Inbox
 
@@ -98,5 +98,5 @@ At most 100 notifications to you (test mails included) and at most 50 auto-repli
 This is a feature under "Features for engineers" in the [concept](./concept.md). It has no Studio screen.
 
 - Put an `http://` or `https://` URL in `webhookUrl` in `_sys/settings.json`, or in the environment variable `BRACIFY_WEBHOOK_URL` (which wins), and every create to a `data-t-notify` entity is `POST`ed to it.
-- The body is JSON: `{ "text": "<the same sentence as the notification subject>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` (`Content-Type: application/json`). Thanks to `text` it works as is with a Slack incoming webhook; receivers such as Zapier can use `record`. `record` also has `_created_at` and `_updated_at`.
+- The body is JSON: `{ "text": "<the same sentence as the notification subject>", "entity": "contacts", "record": { ... }, "receivedAt": "..." }` (`Content-Type: application/json`). Thanks to `text` it works as is with a Slack incoming webhook; receivers such as Zapier can use `record`. `record` also has `_created_at` and `_updated_at`. It does not have the [creator](./data-api.md#the-creator-_created_by-and-_mine).
 - No response within 5 seconds, or a non-2xx response, is logged as a failure. Nothing is resent.

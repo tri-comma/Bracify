@@ -31,6 +31,7 @@ const isProtected = async (files) => {
     return found[0] === 1;
 };
 const PUBLIC = ' data-t-access="public"';
+const READ = '<link data-t-source="c" href="/_sys/data/contacts.json" data-t-read="owner">';
 
 const PASSWORD_FORM = (attrs) => page(form(attrs, '<input type="email" name="email"><input type="password" name="pass">'));
 const NOTIFY = `${PUBLIC} data-t-notify`;
@@ -58,6 +59,11 @@ describe('Studio', () => {
         assert.strictEqual(await isProtected({ 'a.html': page(form(PUBLIC, '<input type="email" name="email"><input type="hidden" name="id">', '?_method=PUT')) }), false, 'an update form');
         assert.strictEqual(await isProtected({ 'a.html': page(form('', '') + form(PUBLIC).replace('contacts.json', 'orders.json')) }), false, 'a form of another entity');
         assert.strictEqual(await isProtected({ '_sys/data/contacts.json': [{ id: '1', email: 'a@example.com' }] }), false, 'no form at all');
+    });
+
+    test('the line is added for data with a data-t-read', async () => {
+        assert.strictEqual(await isProtected({ 'a.html': page(form(''), READ) }), true);
+        assert.strictEqual(await isProtected({ 'a.html': page(form(' data-t-access="user"', '')), 'b.html': page(form(' data-t-read="?"', '')) }), true);
     });
 
     test('the line is added when the forms cannot be read', async () => {

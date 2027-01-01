@@ -17,6 +17,7 @@ const Bracify = require('../lib/engine.cjs');
 const { readInclude } = require('./public-path.cjs');
 const { fieldNamesOf } = require('./ssr-data.cjs');
 const { secretNames, searchView } = require('./secret-names.cjs');
+const { hideCreator, keepCreator } = require('./ownership.cjs');
 const { logUrl } = require('./log-text.cjs');
 const { StudioBackups, failureText, dataFileText, isDamage } = require('./studio-backups.cjs');
 const StudioTransfer = require('./studio-transfer.cjs');
@@ -69,13 +70,15 @@ const mergeShown = (stored, sent, fields, fits, base = '') => {
     }
     return out;
 };
+// The records as the screens show them: without the creator that the server recorded (#113)
+const shownRecords = (records) => { for (const r of records) hideCreator(r); return records; };
 // Every form of the project, those in its parts too. Throws when a page cannot be read.
 const readForms = (projectPath) => scanner.scanProjectWriteSchema(projectPath, (p) => readInclude(projectPath, p, null, () => { }), { warn: () => { } });
 // Whether the list and edit pages made for an entity are only for the administrator: they show what visitors sent, or that is not known
 const needsAdmin = async (projectPath, entity) => {
     try {
         const schema = await readForms(projectPath);
-        return schema.hasUnreadFolder || scanner.takesVisitorData(schema.allForms.get(entity));
+        return schema.hasUnreadFolder || schema.hasUnreadPart || schema.readAccess.has(entity) || scanner.takesVisitorData(schema.allForms.get(entity));
     } catch (e) { return true; }
 };
 // Why an entity is never written to its data file: 'password' (it has a password field, by the same judgement as the pages),
@@ -275,14 +278,14 @@ class StudioData {
         } catch (e) { /* ignore */ }
         const records = {}, unreadable = new Set();
         for (const name of names) {
-            try { records[name] = await dbm.find(name, {}); } catch (e) { records[name] = []; if (isDamage(e)) unreadable.add(name); }
+            try { records[name] = shownRecords(await dbm.find(name, {})); } catch (e) { records[name] = []; if (isDamage(e)) unreadable.add(name); }
         }
         return scanner.scan(projectPath, { records }).map(e => ({ ...e, isUnreadable: unreadable.has(e.entity) }));
     }
 
     // Reads the records of this entity only (rows: those that were read already)
     async schemaFor(dbm, projectPath, entity, rows) {
-        if (!rows) { try { rows = await dbm.find(entity, {}); } catch (e) { if (isDamage(e)) throw e; rows = []; } }
+        if (!rows) { try { rows = shownRecords(await dbm.find(entity, {})); } catch (e) { if (isDamage(e)) throw e; rows = []; } }
         return scanner.scan(projectPath, rows.length ? { records: { [entity]: rows } } : {}).find(s => s.entity === entity) || null;
     }
 
@@ -295,7 +298,7 @@ class StudioData {
         const q = paramsOf(search);
         const { entity } = q, typed = (q.q || '').trim();
         const isLong = typed.length > WORDS_MAX, words = isLong ? '' : typed;
-        const all = await dbm.find(entity, {});
+        const all = shownRecords(await dbm.find(entity, {}));
         const schema = await this.schemaFor(dbm, projectPath, entity, all);
         const fields = (schema ? schema.fields : []).filter(f => f.name !== 'id');
         const out = { q: typed.slice(0, WORDS_MAX).replace(/[\ud800-\udbff]$/, ''), notice: isLong ? t('browse.tooLong', { max: WORDS_MAX }) : '', hasSearch: words !== '', rows: [], columns: [] };
@@ -308,7 +311,7 @@ class StudioData {
         const filters = {}, options = {};
         if (words) {
             const view = names && searchView([...names, ...passwords]);
-            if (view) { filters._q = words; options.view = r => extra.hide(view(r)); }
+            if (view) { filters._q = words; options.view = r => extra.hide(view(hideCreator(r))); }
             else out.notice = t(names ? 'browse.anyPassword' : 'browse.formsUnread');
         }
         const secret = secretNames([...(names || []).filter(n => !fields.some(f => f.name === n && f.type === 'file')), ...passwords]);
@@ -319,7 +322,7 @@ class StudioData {
         const total = await dbm.count(entity, filters, options);
         const pages = Math.max(1, Math.ceil(total / PAGE));
         const page = Math.min(pages, Math.max(1, /^\d{1,9}$/.test(q.page || '') ? Number(q.page) : 1));
-        const records = total ? await dbm.find(entity, { ...filters, _limit: String(PAGE), _offset: String((page - 1) * PAGE) }, options) : [];
+        const records = total ? shownRecords(await dbm.find(entity, { ...filters, _limit: String(PAGE), _offset: String((page - 1) * PAGE) }, options)) : [];
         const address = (change) => {
             const now = { q: words, sort, order: sort ? order : '', page: page > 1 ? String(page) : '', ...change };
             return `/data/entity.html?${new URLSearchParams([['project', projectId], ['entity', entity], ...Object.entries(now).filter(([, v]) => v)])}`;
@@ -515,7 +518,7 @@ class StudioData {
                 const filters = Bracify.sourceFilters(m[2] || '', timeZone);
                 delete filters.project;
                 delete filters.entity;
-                const records = await dbm.find(q.entity, filters);
+                const records = shownRecords(await dbm.find(q.entity, filters));
                 const rows = this.rowsFor(records, fields, q.project, projectPath);
                 // _total: matches before _limit/_offset (same meta property as the Data API sources)
                 const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
@@ -617,6 +620,7 @@ class StudioData {
                         delete next.id;
                         // A submitted empty number / multi value clears the field
                         for (const n of present) if (scanner.getPath(data, n) === undefined) scanner.deletePath(next, n);
+                        keepCreator(existing, next);
                         // Nothing changed: neither the data nor the file is written
                         if (Bracify.sameContent(existing, next)) return null;
                         return dbm.studioSave(q.entity, q.id, Bracify.stampUpdate(existing, next, now), fileOptions);

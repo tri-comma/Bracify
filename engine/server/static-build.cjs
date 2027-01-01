@@ -11,6 +11,7 @@ const { accessLevel } = require('./access-meta.cjs');
 const errorPage = require('./error-page.cjs');
 const { Feeds } = require('./feeds.cjs');
 const { secretNames } = require('./secret-names.cjs');
+const ownership = require('./ownership.cjs');
 const { logText } = require('./log-text.cjs');
 const { isPublicPath, isMockData, dotUnit, isHostingFile, isDataFile, dataFolders, readInclude } = require('./public-path.cjs');
 const UserError = require('./user-error.cjs');
@@ -210,13 +211,29 @@ async function build(options) {
     };
 
     const writeSchema = await readForms(inputDir, resolveInclude, warn);
-    const hiddenFields = async (entity) => ssrData.hiddenFieldsOf(writeSchema, entity);
+    // Nobody is logged in on a static host (#113): data with data-t-read has no records, and `_mine` is false
+    const usesMembers = !!settings.effective(inputDir).members;
+    const readWarned = new Set();
+    const hiddenOf = (entity) => {
+        const hidden = ssrData.hiddenFieldsOf(writeSchema, entity, { usesMembers });
+        if (hidden.access && hidden.access.reach !== 'all' && !readWarned.has(entity)) {
+            readWarned.add(entity);
+            warn(`[Access] WARNING: the data of "${entity}" is not exported, because only ${hidden.access.level === 'owner' ? 'the member who made a record and the administrator' : 'the administrator'} can see it (${writeSchema.readAccess.has(entity) ? `data-t-read="${hidden.access.level}"` : 'a folder or a part that cannot be read may have a data-t-read for it'})`);
+        }
+        return hidden;
+    };
+    const hiddenFields = async (entity) => hiddenOf(entity);
     // A name of mock-data.json that is not the entity of its data-t-source: what is hidden for one of the two is hidden
     const hiddenOfMock = (name) => async (entity) => ssrData.joinHidden([await hiddenFields(name), await hiddenFields(entity)]);
     // A page can show the data of mock-data.json without a data-t-source: each name counts as an entity
     const withoutHidden = (value, entity) => {
-        const names = secretNames(ssrData.hiddenFieldsOf(writeSchema, entity).hide);
-        for (const record of [].concat(value)) names.strip(record);
+        const { hide, access } = hiddenOf(entity);
+        if (access && access.reach !== 'all') return [];
+        const names = secretNames(hide), isRecorded = !!access && access.isRecorded;
+        for (const record of [].concat(value)) {
+            ownership.hideCreator(names.strip(record), isRecorded);
+            if (isRecorded && record !== null && typeof record === 'object') record[ownership.MINE] = false;
+        }
         return value;
     };
     const pageMock = structuredClone(mockData);
@@ -244,14 +261,14 @@ async function build(options) {
             const topName = relative.toLowerCase();
             const isErrorPage = errorPage.ERROR_PAGES.includes(topName);
             const noData = topName === '500.html';
-            const sources = [], failedEntities = new Set();
+            const sources = [], failedEntities = new Set(), limitedEntities = new Set();
             const fetcher = async (href, name) => {
                 if (noData) return [];
                 let value;
                 const entity = isMock(name) && (ssrData.VALID_HREF.exec(href) || [])[4];
                 if (entity && !entity.startsWith('_') && Array.isArray(mockData[name])) value = await ssrData.fetchSource(href, { db: mockDb(mockData[name]), hiddenFields: hiddenOfMock(name), timeZone });
                 else if (isMock(name)) value = Bracify.filterLocalData(withoutHidden(structuredClone(pageMock[name]), entity), href, false, { timeZone });
-                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds, failedEntities });
+                else value = await ssrData.fetchSource(href, { db: dbm, maxLimit, hiddenFields, timeZone, feeds, failedEntities, limitedEntities });
                 if (name && value !== null && value !== undefined && !skip.has(name)) resolved[name] = value;
                 return value;
             };
@@ -267,7 +284,7 @@ async function build(options) {
             // page that reads one is written out, unless something could not be read.
             const judge = async () => {
                 if (isErrorPage) return { result: 'ok' };
-                const judged = await ssrData.judgeRequired(sources, { db: dbm, failedEntities, isMock, warned: feedWarned, logger: warn });
+                const judged = await ssrData.judgeRequired(sources, { db: dbm, failedEntities, limitedEntities, isMock, warned: feedWarned, logger: warn });
                 const byUrl = skip.size > 0 || sources.some(s => QUERY_DEPENDENT.test(s.rawHref));
                 return judged.result === 'missing' && byUrl ? { result: 'ok' } : judged;
             };
@@ -355,13 +372,20 @@ async function build(options) {
 
 /**
  * What does not work on a static host, page by page (docs/ja/deployment.md "静的では動かないもの"):
- * [{ page, kind: 'form' | 'query' | 'today' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
+ * [{ page, kind: 'form' | 'query' | 'today' | 'read' | 'admin' }] in page order. Pages that cannot be read are left out. Without the data, an
  * protected page reached only through a dynamic include (data-t-include="{...}") is not known here: build() reports it
  * (skippedRendered).
  */
 async function warnings(projectDir) {
     const root = path.resolve(projectDir);
     const resolveInclude = includeResolver(root, () => { });
+    const schema = await schemaScanner.scanProjectWriteSchema(root, resolveInclude, { warn: () => { } }).catch(() => null); // unreadable: the export says so
+    const usesMembers = !!settings.effective(root).members;
+    // Whether the page loads data that nobody may see on a static host (#113)
+    const hasLimitedData = (html) => schema && (html.match(/<link\b[^>]*>/gi) || []).some(tag => {
+        const href = /\sdata-t-source\s*=/i.test(tag) && /\shref\s*=\s*(["'])(.*?)\1/i.exec(tag), entity = href && schemaScanner.entityFromHref(href[2]);
+        return !!entity && ownership.accessOf(schema, entity, { usesMembers }).reach !== 'all';
+    });
     const out = [];
     for (const file of listFiles(root).files) {
         if (!isPage(file)) continue;
@@ -372,6 +396,7 @@ async function warnings(projectDir) {
         if (hasDataForm(composed)) out.push({ page, kind: 'form' });
         if (queryDependentSources(composed).size) out.push({ page, kind: 'query' });
         if (usesToday(composed)) out.push({ page, kind: 'today' });
+        if (hasLimitedData(composed)) out.push({ page, kind: 'read' });
     }
     return out;
 }

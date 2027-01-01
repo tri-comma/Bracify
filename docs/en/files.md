@@ -87,6 +87,8 @@ Files are served at their `url` (`/_sys/files/<ID>`).
 
 - **Files saved by the administrator** (product images and the like): anyone can see them.
 - **Files sent through a form anyone can send (`data-t-access="public"`) or a member-only form (`data-t-access="user"`)** (application documents and the like): only the logged-in administrator can see them; everyone else, including the sender and members, gets 404. This keeps visitors' personal documents from becoming public.
+- **Files of [data that records its creators](./members.md#change-delete-and-see-only-your-own-records)**: a member can see the files now in the records they created. For other people's files, the two rules above apply.
+- **Files of data with `data-t-read`**: only the administrator and, with `data-t-read="owner"`, the member who created the record can see them; everyone else gets 404. The same goes for files the administrator saved, and files saved before `data-t-read` was written. When the forms cannot be read, and for data without a `data-t-read` found [when there is a folder Bracify has no permission to read](./members.md#rules-for-what-can-be-seen-data-t-read), only the administrator can see them.
 - In development mode (the Studio preview) they can be seen without logging in, as with [write protection](./auth.md#default-behaviour) (a warning is logged).
 
 For safety, files are served like this:

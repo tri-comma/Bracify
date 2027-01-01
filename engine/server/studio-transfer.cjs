@@ -80,7 +80,7 @@ class StudioTransfer {
             const columns = [{ name: 'id', path: ['id'] }, ...info.columns, ...Bracify.RECORD_META.map(n => ({ name: n, path: [n] }))];
             return { name, type: 'text/csv; charset=utf-8', parts: function* () {
                 yield '\ufeff' + format.csvLine(columns.map(c => format.guard(c.name)));
-                for (const r of records) yield format.csvLine(columns.map(c => cellText(info.shownValue(c.path, valueAt(r, c.path)), c)));
+                for (const r of records.map(info.withoutCreator)) yield format.csvLine(columns.map(c => cellText(info.shownValue(c.path, valueAt(r, c.path)), c)));
             } };
         });
     }

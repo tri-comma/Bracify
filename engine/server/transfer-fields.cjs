@@ -5,6 +5,7 @@ const uploads = require('./uploads.cjs');
 const { RECORD_META } = require('../lib/engine.cjs');
 const { fieldNamesOf, choiceNamesOf } = require('./ssr-data.cjs');
 const { secretNames } = require('./secret-names.cjs');
+const ownership = require('./ownership.cjs');
 const { segmentsOf, isAlways, isObj, isEveryField, statesOf, walk, MAX_KEY } = require('./name-patterns.cjs');
 const { UNSAFE_NAMES, guard, guardNumber } = require('./transfer-format.cjs');
 
@@ -47,9 +48,12 @@ function looseNames(names) {
     return { has: (name) => step(start, name, true).hit, takeOut };
 }
 
+// Who made a record is never in a file and never on the screen (#113).
 // schema: scanProjectWriteSchema() of the project. scanned: the fields that scan() found for the entity. records: all of its records.
 function describeEntity({ schema, entity, scanned = [], records }) {
     const names = fieldNamesOf(schema, entity);
+    const isRecorded = ownership.isRecorded(schema, entity);
+    const withoutCreator = (record) => ownership.hideCreator({ ...record }, isRecorded);
     const extra = (type) => scanned.filter(f => f.type === type).map(f => f.name);
     const passwords = Array.from(new Set([...names.passwords, ...extra('password')]));
     const files = Array.from(new Set([...names.files, ...extra('file')])).filter(n => !passwords.includes(n));
@@ -78,7 +82,7 @@ function describeEntity({ schema, entity, scanned = [], records }) {
     for (const f of forms) {
         for (const name of f.fields.keys()) {
             const segs = name.split('.');
-            if (name === 'id' || !isPart(segs[0])) continue;
+            if (name === 'id' || !isPart(segs[0]) || (isRecorded && ownership.isOwnerField(name))) continue;
             const end = segs.findIndex(s => !isPart(s)); // tags.0.x: the list is one column
             let node = root;
             for (const seg of end < 0 ? segs : segs.slice(0, end)) node = childOf(node, seg);
@@ -100,7 +104,7 @@ function describeEntity({ schema, entity, scanned = [], records }) {
         }
         if (!shown || node.children.size > MAX_GROUP) node.group = false;
     };
-    for (const record of records) {
+    for (const record of records.map(withoutCreator)) {
         for (const key of Object.keys(record)) if (key !== 'id' && !RECORD_META.includes(key)) visit(childOf(root, key), record[key]);
     }
     const tops = Array.from(root.children.keys());
@@ -122,7 +126,7 @@ function describeEntity({ schema, entity, scanned = [], records }) {
         passwordNames.strip(copy);
         return valueAt(copy, path);
     };
-    const describe = (name, path, node) => ({ name, path, isFile: !!(node && node.isFile), ...typeOf(name, node ? node.kinds : new Set(records.map(r => valueAt(r, path)).filter(v => !isBlank(v)).map(v => typeof v))) });
+    const describe = (name, path, node) => ({ name, path, isFile: !!(node && node.isFile), ...typeOf(name, node ? node.kinds : new Set(records.map(r => valueAt(withoutCreator(r), path)).filter(v => !isBlank(v)).map(v => typeof v))) });
 
     const columns = [], targets = [];
     const add = (node, top) => {
@@ -145,9 +149,10 @@ function describeEntity({ schema, entity, scanned = [], records }) {
         forms, plan, labels, passwords, files, columns, targets, tops, columnOf, shownValue,
         passwordNames: looseNames(passwords), fileNames: looseNames(files),
         kept: secretNames([...passwords, ...files]), choices: choiceNamesOf(schema, entity),
-        withoutPasswords: (record) => (holds ? passwordNames.strip(structuredClone(record)) : record),
+        isRecorded, withoutCreator,
+        withoutPasswords: (record) => withoutCreator(holds ? passwordNames.strip(structuredClone(record)) : record),
         // What the conversion and the checks depend on, for the fingerprint of a shown plan
-        key: JSON.stringify([forms.map(f => [Array.from(f.fields), f.labels]), passwords, files])
+        key: JSON.stringify([forms.map(f => [Array.from(f.fields), f.labels]), passwords, files, isRecorded])
     };
 }
 

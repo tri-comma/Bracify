@@ -205,19 +205,44 @@ class DbManager {
         return rest;
     }
 
+    // Records of one member (options.creator, #113) from a driver that cannot tell them: none, never all of them
+    canTellCreator(adapter, entity) {
+        if (adapter.supportsCreator) return true;
+        console.warn(`[DB-Manager] The database of "${entity}" cannot tell who made a record, so only the administrator gets this data and can change it`);
+        return false;
+    }
+
+    // Whether the records of an entity can have a creator
+    async supportsCreator(entity) {
+        return this.canTellCreator(await this.getAdapterForEntity(entity), entity);
+    }
+
     async find(entity, filters, options) {
         const adapter = await this.getAdapterForEntity(entity);
+        if (options && options.creator !== undefined && !this.canTellCreator(adapter, entity)) return [];
         return adapter.find(entity, this.checkSearch(adapter, entity, filters), options);
     }
 
     async count(entity, filters, options) {
         const adapter = await this.getAdapterForEntity(entity);
+        if (options && options.creator !== undefined && !this.canTellCreator(adapter, entity)) return 0;
         return adapter.count(entity, this.checkSearch(adapter, entity, filters), options);
     }
 
     async save(entity, id, data) {
         const adapter = await this.getAdapterForEntity(entity);
         return adapter.save(entity, id, data);
+    }
+
+    // Changes / deletes one record of the member `creator` (see the SQLite driver); false when there is none
+    async updateOwn(entity, id, creator, change) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return this.canTellCreator(adapter, entity) && adapter.updateOwn(entity, id, creator, change);
+    }
+
+    async removeOwn(entity, id, creator) {
+        const adapter = await this.getAdapterForEntity(entity);
+        return this.canTellCreator(adapter, entity) && adapter.removeOwn(entity, id, creator);
     }
 
     async exists(entity, id) {
@@ -340,6 +365,9 @@ const dataVersion = () => current.dataVersion();
 const find = (entity, filters, options) => current.find(entity, filters, options);
 const count = (entity, filters, options) => current.count(entity, filters, options);
 const save = (entity, id, data) => current.save(entity, id, data);
+const supportsCreator = (entity) => current.supportsCreator(entity);
+const updateOwn = (entity, id, creator, change) => current.updateOwn(entity, id, creator, change);
+const removeOwn = (entity, id, creator) => current.removeOwn(entity, id, creator);
 const exists = (entity, id) => current.exists(entity, id);
 const singleId = (entity) => current.singleId(entity);
 const seedState = (entity) => current.seedState(entity);
@@ -350,4 +378,4 @@ const put = (name, data) => current.put(name, data);
 const transaction = (fn) => current.transaction(fn);
 const quickCheck = () => current.quickCheck();
 
-module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };
+module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, supportsCreator, updateOwn, removeOwn, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };

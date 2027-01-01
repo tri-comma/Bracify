@@ -29,6 +29,7 @@ All records of the entity are exported, even while you are searching or sorting.
 ### What is not exported
 
 - **Password fields**: fields that are `type="password"` in a form are in neither the CSV nor the JSON file ([password fields](./data-api.md#password-fields)). A field that has a password input in no form cannot be recognized, so check before you export. When the pages of the project cannot be read, so that it is not known which fields are passwords, nothing is exported and the reason is shown.
+- **The creator**: the creator of data where people [change, delete and see only their own records](./members.md#change-delete-and-see-only-your-own-records) is in neither the CSV nor the JSON file, and an import cannot set it (also after the declaration is removed). The creator of a record with the same `id` stays, both when updating and with "Replace all records", and added records get none (only the administrator can edit them). Backups include it, and restoring brings it back.
 - **The content of uploaded files**: a file field has only the file name (in JSON, the stored information too). The files are in the `_sys/uploads` folder of the project.
 
 ### The CSV file

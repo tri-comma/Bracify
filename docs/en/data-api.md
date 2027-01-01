@@ -10,7 +10,7 @@ Bracify does not provide data externally (API). All resources under `/_sys` are 
 POST /_sys/data/{entity}.json
 ```
 
-In production mode, writes are refused unless you are logged in as the administrator (forms go back with `?error=`, anything else gets a 401). Forms that anyone may send are opened with `data-t-access="public"`, and forms only members may send with [`data-t-access="user"`](./members.md#member-only-forms) ([Admin login and write protection](./auth.md)). Development mode (the Studio preview) does not refuse them, and logs a warning instead. Opened writes automatically get [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) (a rate limit, a honeypot, a minimum time before sending and a record cap).
+In production mode, writes are refused unless you are logged in as the administrator (forms go back with `?error=`, anything else gets a 401). Forms that anyone may send are opened with `data-t-access="public"`, forms only members may send with [`data-t-access="user"`](./members.md#member-only-forms), and forms with which members update and delete only their own records with [`data-t-access="owner"`](./members.md#change-delete-and-see-only-your-own-records) ([Admin login and write protection](./auth.md)). Development mode (the Studio preview) does not refuse them, and logs a warning instead. Opened writes automatically get [spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection) (a rate limit, a honeypot, a minimum time before sending and a record cap).
 
 This endpoint cannot be accessed directly via `GET` from a browser (403 Forbidden). It is only available as a form `action`.
 
@@ -20,7 +20,7 @@ Data operations are performed via HTTP requests, but the response is always a "r
 | Method | Action | Description |
 | :--- | :--- | :--- |
 | `POST` | Create | Creates new data. An `id` that already exists is refused, not overwritten (overwriting is `PUT` only). |
-| `PUT` | Update | Rewrites **only the submitted fields** of the record identified by `id` (a partial update: fields that are not submitted are kept; a record is created if the `id` does not exist; [one-record data](#one-record-data-site-settings-and-the-like) is rewritten whatever the `id`). |
+| `PUT` | Update | Rewrites **only the submitted fields** of the record identified by `id` (a partial update: fields that are not submitted are kept; a record is created if the `id` does not exist, except that a form with `data-t-access="owner"` is refused instead; [one-record data](#one-record-data-site-settings-and-the-like) is rewritten whatever the `id`). |
 | `DELETE`| Delete | Deletes specified data. |
 
 Standard `<form>` elements can only send `GET` / `POST`, so a `POST` with `_method=PUT` or `_method=DELETE` in the query string is handled as that method (e.g. `<form method="POST" action="/_sys/data/article.json?id=1&_method=DELETE">`).
@@ -61,6 +61,25 @@ When a record is saved, Bracify adds two fields to it automatically. You do not 
 - **The page source**: every field a `data-t-source` loads is in the page source even if you do not show it, and so are these two. To leave them out, list only the fields you use, such as `_fields=title,body`. To show the time on a page that uses `_fields`, add it to the list, as in `_fields=title,_created_at`.
 - **`created_at` and `updated_at`**: names without the leading `_` are still ordinary fields you can use freely. They are not filled in automatically.
 
+### The creator (`_created_by`) and `_mine`
+
+These fields exist only for data that has `data-t-access="owner"` in an update or delete form, or `data-t-read` in a form or on a `<link data-t-source>` (data that records its creators). How to use them is in [Members](./members.md#change-delete-and-see-only-your-own-records). For other data, both are ordinary fields (except a creator the server recorded).
+
+| Field | Content |
+| :--- | :--- |
+| `_created_by` | The member who created the record. The server saves it, and never hands it to pages |
+| `_mine` | `true` when the creator is the member logged in, `false` otherwise. It is not saved; it is decided when the data is handed to a page |
+
+- **How it is saved**: `{ "member": "<the member's ID>", "_created_at": "<the same value as the record's _created_at>" }`. A nested `_created_at` is always removed from what is sent, so a value counts as a creator recorded by the server only when both times are there and are the same (a record without the time has no creator). A value that a field of this name had before the declaration does not become a creator.
+- **Values that are sent are not used**: `_created_by` (also `_created_by.member` and `_created_by[member]`) and `_mine` are dropped wherever they come from: a form, the URL, JSON, a confirmation page or an import. Updating a record without a creator does not add one.
+- **A recorded creator stays as it is in every update**: also when the administrator makes it, when all of `_created_by` or only `_created_by.member` is sent, and when `data-t-fields` lists the name. It stays after the declaration is removed, and when the forms cannot be read. An import drops `_created_at` inside `_created_by` even for data without a declaration. This keeps the creator from being rewritten while the declaration is gone.
+- **`_created_by` is not handed to any page**, not even to administrator-only pages. `{posts._created_by}` is empty, it matches nothing as a condition, `_sort` ignores it, `_q` does not search it, and it does not appear when listed in `_fields`. A value the server recorded stays hidden after the declaration is removed.
+- **The `_mine` condition**: only `?_mine=true` can be used. Other values and operators match nothing. `_sort` ignores it and `_q` does not search it. With `_fields`, it is included only when listed.
+- **The database does the filtering**: `_total`, `_limit`, `_offset` and `data-t-required` count only the records the person may see.
+- **Fields that are saved**: from anyone but the administrator, a create saves only the fields in the opened create forms (`public` or `user`), and an update only those in the `owner` update forms. With two or more such forms, a field in any of them counts. Nested fields such as `meta.title` are looked at by the name of each input (`meta[title]` is the same field, and `tags[]` is `tags`). The names in `data-t-fields` are limited to the same fields. See also [inputs that do not count, and rows of a list](./members.md#rules-for-updating-and-deleting).
+- **Order of the checks**: login, spam protection, the form of the `id`, the creator, then the input. When the creator is someone else, the answer is "not found", not an input error. The write itself carries the creator as a condition too.
+- **One-record data**: [one-record data](#one-record-data-site-settings-and-the-like) has no creator, so an `owner` form cannot change it. With `data-t-read`, only the administrator sees it.
+
 ### Partial update (`PUT`)
 
 `PUT` requires the target `id` (`?id=` in the query or an `id` field in the form), except for [one-record data](#one-record-data-site-settings-and-the-like). `PUT` is a **partial update**: it rewrites only the submitted fields and keeps the stored value of every field that is not submitted. An edit form only needs the fields you want to change.
@@ -95,7 +114,7 @@ On `POST` / `PUT` the body (including nested `a.b` names) is checked before savi
 - **Several forms writing to one entity**: the loosest declaration wins so forms never reject each other's legitimate submissions. A field is `required` only if every write form contains it and marks it required; any other constraint rejects a value only if it is violated in every form that declares the field (no constraint in one form means no constraint).
 - **Not enforced**: `disabled` controls, constraints on `type="hidden"`, `required` on controls inside a `data-t-if` or repeated by `data-t-list` (they may not be rendered; a `radio` group generated by `data-t-list` keeps its `required`), and `required` on a group of same-name checkboxes (a single checkbox's `required` is enforced). A field takes one value: arrays and objects are rejected except for `<select multiple>` and same-name checkbox groups. `type="email" multiple` is validated per comma-separated address.
 - **On failure**: nothing is saved. A form submission (a request that wants HTML) is answered with a 303 to the page it was sent from (the `Referer`, or `data-t-redirect` without one) with `?error=`, and the input and per-field errors come back with it ([showing input errors](#showing-input-errors-back-to-the-form-with-the-input-kept)); JSON clients get `400` and `{ "error": "...", "errors": { ... } }`. Show the message on the page with `{_sys.query.error}`.
-- **Duplicate `id`**: a `POST` carrying an `id` that already exists (in the body or as `?id=`) is refused the same way (`409` for JSON). An `id` that is not a string or a number is rejected with 400 on both `POST` and `PUT`. To update an existing record use `PUT` (in a form: `action="...?_method=PUT"` plus `<input type="hidden" name="id">`).
+- **Duplicate `id`**: a `POST` carrying an `id` that already exists (in the body or as `?id=`) is refused the same way (`409` for JSON). An `id` that is not a string or a number is rejected with 400 on both `POST` and `PUT`. For [data that records its creators](#the-creator-_created_by-and-_mine), an `id` that anyone but the administrator sends with `POST` is not used, and one is given automatically. To update an existing record use `PUT` (in a form: `action="...?_method=PUT"` plus `<input type="hidden" name="id">`).
 - `DELETE` is not validated. Edits to the HTML take effect without a restart.
 
 ```html
@@ -164,7 +183,9 @@ The summary message joins the messages as they are in Japanese, and with a space
 |---|---|---|
 | A write by someone not logged in as the administrator (production mode) | 保存するには管理者としてログインしてください。 | Log in as the administrator to save this. |
 | The same, with no admin password set | 保存できるのは管理者だけですが、管理者パスワードが設定されていません。 | Saving is limited to the administrator, and no admin password is set. |
-| A [member-only form](./members.md#member-only-forms) sent without logging in (production mode) | 送るには、会員としてログインしてください。 | Please log in as a member to send this. |
+| A [member-only form](./members.md#member-only-forms), or a [form that edits or deletes your own records](./members.md#change-delete-and-see-only-your-own-records), sent without logging in (production mode; `401` for JSON) | 送るには、会員としてログインしてください。 | Please log in as a member to send this. |
+| An update or delete with `data-t-access="owner"` of another person's record, one without a creator, or an `id` that does not exist (`404` for JSON in every case) | 対象が見つからないか、自分が登録したものではありません。 | It was not found, or you did not create it. |
+| A delete with `data-t-access="owner"` that has a condition other than `id`, or more than one `id` (`400` for JSON) | 削除するデータの ID だけを指定してください。 | Specify only the id of the record to delete. |
 | `POST` with an `id` that already exists | 同じ ID のデータがすでにあります。 | A record with this id already exists. |
 | An `id` that is neither a string nor a number; or a send from a form anyone can send to the `id` `__default__` when it holds no data | ID の値が正しくありません。 | The id is not valid. |
 | `PUT` without an `id` (except for one-record data) | 更新するデータの ID がありません。 | The id of the record to update is missing. |
@@ -268,6 +289,7 @@ The data written in `_sys/data/<entity>.json` (an array of records, or a single 
 - **When the file is broken**: a file that cannot be read as JSON is not imported; the data in `data.db` is used as it is and a warning is logged.
 - **Created and updated times** ([created and updated times](#created-and-updated-times)):
   - When you edit in Studio, `_created_at` and `_updated_at` are written to the file too. If the file is in Git, the time lines of the records you edited show up in the diff. If the file is somewhere public, the times of your edits can be seen too.
+  - For [data that records its creators](#the-creator-_created_by-and-_mine), the creator (`_created_by`) is written too, and comes back with "Use the file". It holds the member's ID, not the name or email address.
   - A record you add in the file gets no times, so it comes last in a newest-first list. If you need them, create the record in Studio, or write `"_created_at": "2026-01-05T00:00:00.000Z"` in this form in the file (other forms may not sort correctly).
   - Editing a record in the file does not change `_updated_at`. On a site that shows "last updated", edit in Studio, or change the time as well.
 - **Scope**: only entities stored in the project's built-in SQLite (`_sys/data.db`). Entities routed to an [external database](./database.md) never import the file.

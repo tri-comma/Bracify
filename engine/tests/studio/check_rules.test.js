@@ -225,6 +225,7 @@ test('an update form without an id is right for data with one record in data.db'
 const CONTACT = { 'contact.html': page('<form method="post" data-t-access="public" action="/_sys/data/contacts.json"><input name="name"><input type="email" name="mail"></form>', { head: '' }) };
 const INBOX = '<link data-t-source="contacts" href="_sys/data/contacts.json">';
 const MEMBER_FORM = { 'contact.html': '<form method="POST" action="_sys/data/contacts.json" data-t-access="user"><input type="email" name="mail"></form>' };
+const MEMBERS = { '_sys/settings.json': { version: 1, members: 'open' } }; // the site takes members
 const access = (content) => ({ head: `<meta name="bracify-access" content="${content}">` });
 finds('who may open and send (#112)', [
     ['W access-value index.html:3', 'x', access('members')],
@@ -236,10 +237,40 @@ finds('who may open and send (#112)', [
 ]);
 passes('who may open and send (#112)', [
     ...['admin', 'User', 'user, admin', '{level}'].map(v => ['x', access(v)]),
-    ...['public', ' User '].map(v => [`<form method="POST" action="_sys/data/artcles.json" data-t-access="${v}"><input name="v"></form>`]),
+    ...['public', ' User '].map(v => [`<form method="POST" action="_sys/data/artcles.json" data-t-access="${v}"><input name="v"></form>`, {}, MEMBERS]),
     ['<p data-t-if="_sys.user.role=user">{_sys.user.name} {_sys.user.id} {_sys.user.email}</p>'],
-    ...require('../helpers/members.cjs').docsHtml().filter(h => !h.includes('...')).map(h => (h.includes('<head>') ? ['x', { head: h.replace(/<\/?head>/g, '') }] : [h.replace('/_sys/data/reservations.json', '_sys/data/artcles.json').replace(/(action|href|data-t-redirect)="\/(?!_sys)[^"]*"/g, '$1="/"')]))
+    ...require('../helpers/members.cjs').docsHtml().filter(h => !h.includes('...')).map(h => (h.includes('<head>') ? ['x', { head: h.replace(/<\/?head>/g, '') }, MEMBERS] : [h.replace('/_sys/data/reservations.json', '_sys/data/artcles.json').replace(/(action|href|data-t-redirect)="\/(?!_sys)[^"]*"/g, '$1="/"'), {}, MEMBERS]))
 ]);
+const PUT_FORM = (attrs, action = '_sys/data/artcles.json?_method=PUT') => `<form method="POST" action="${action}" ${attrs}><input type="hidden" name="id"><input name="v"></form>`;
+const READ = (value) => ({ head: `<link data-t-source="artcles" href="_sys/data/artcles.json" data-t-read="${value}">` });
+finds('the records of a member (#113)', [
+    ['W access-value index.html:5', '<form method="POST" action="_sys/data/artcles.json" data-t-access="owner"><input name="v"></form>', {}, MEMBERS],
+    ['W members-closed index.html:5', PUT_FORM('data-t-access="owner"')],
+    ['W members-closed index.html:5', '<form method="POST" action="_sys/data/artcles.json" data-t-access="user"><input name="v"></form>'],
+    ['W members-closed index.html:3', 'x', READ('owner')],
+    ['W public-closed index.html:5', PUT_FORM('data-t-access="public"'), READ('admin')],
+    ['W public-closed index.html:5', PUT_FORM('data-t-access="public"', '_sys/data/artcles.json?_method=DELETE') + PUT_FORM('data-t-access="owner"'), {}, MEMBERS],
+    ['W read-value index.html:3', 'x', READ('members')],
+    ['W read-value index.html:3', 'x', READ('')],
+    ['W read-place index.html:5', '<div data-t-read="owner">x</div>', {}, MEMBERS],
+    ['W read-place index.html:3', 'x', { head: '<link data-t-source="x" href="_sys/data/{?e}.json" data-t-read="admin">' }]
+]);
+passes('the records of a member (#113)', [
+    [PUT_FORM('data-t-access="owner"') + PUT_FORM('data-t-access=" Owner "', '_sys/data/artcles.json?_method=DELETE'), {}, MEMBERS],
+    ['<form method="POST" action="_sys/data/artcles.json" data-t-access="user" data-t-read="owner"><input name="v"></form>', READ(' OWNER '), MEMBERS],
+    ['x', READ('Admin')],
+    ['x', { head: INBOX }, { 'contact.html': MEMBER_FORM['contact.html'].replace('>', ' data-t-read="owner">'), ...MEMBERS }]
+]);
+test('data-t-read: two values, and a folder that cannot be read (#113)', async (t) => {
+    const two = await run({ ...MEMBERS, 'a.html': page('x', READ('owner')), 'b.html': page('x', READ('admin')) });
+    assert.deepStrictEqual(two.found, ['W read-conflict a.html:3', 'W read-conflict b.html:3']);
+    const readdir = fs.readdirSync;
+    t.mock.method(fs, 'readdirSync', function (dir, ...rest) { if (path.basename(String(dir)) === 'closed') throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return readdir.call(this, dir, ...rest); });
+    const files = { ...DATA, 'index.html': page('{articles.title}'), 'closed/x.html': page('x') };
+    assert.deepStrictEqual((await run(files)).found, []);
+    assert.deepStrictEqual((await run({ ...files, ...MEMBERS })).found, ['W read-unread index.html:3']);
+    assert.deepStrictEqual((await run({ ...files, 'r.html': page('x', { head: '<link data-t-source="c" href="_sys/data/other.json" data-t-read="admin">' }) })).found, ['W read-unread index.html:3']);
+});
 finds('what members sent, on a page that is not for the administrator only', [
     ['W private-list index.html:3', 'x', { head: INBOX }, MEMBER_FORM],
     ['W private-list index.html:4', 'x', { head: `<meta name="bracify-access" content="user">\n${INBOX}` }, MEMBER_FORM]

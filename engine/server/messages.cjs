@@ -47,6 +47,8 @@ const REFUSALS = {
         putNoId: '更新するデータの ID がありません。',
         deleteNoFilter: '削除するデータの条件がありません。',
         deleteSearch: '検索の条件（_q）では削除できません。',
+        notOwn: '対象が見つからないか、自分が登録したものではありません。', // #113
+        ownerDelete: '削除するデータの ID だけを指定してください。',
         rate: '送信が多すぎます。しばらくしてから送ってください。',
         tooFast: 'もう一度送ってください。',
         token: 'ページを読み込み直してから送ってください。',
@@ -83,6 +85,8 @@ const REFUSALS = {
         putNoId: 'The id of the record to update is missing.',
         deleteNoFilter: 'The record to delete is not specified.',
         deleteSearch: 'Records cannot be deleted by a search (_q).',
+        notOwn: 'It was not found, or you did not create it.',
+        ownerDelete: 'Specify only the id of the record to delete.',
         rate: 'Too many submissions. Please wait a while and try again.',
         tooFast: 'Please send the form again.',
         token: 'Please reload the page and send the form again.',

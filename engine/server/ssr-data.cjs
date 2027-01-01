@@ -8,6 +8,7 @@ const Bracify = require('../lib/engine.cjs');
 const { isFeedHref } = require('./feeds.cjs');
 const { secretNames, searchView } = require('./secret-names.cjs');
 const { plainName, isEveryField } = require('./name-patterns.cjs');
+const ownership = require('./ownership.cjs');
 const { logText } = require('./log-text.cjs');
 
 // On a record: the password fields that were taken out of it (secretNames). A symbol, so the copies made for a list keep it and
@@ -42,16 +43,21 @@ function choiceNamesOf(schema, entity) {
 // logged-in or dev view). `passwords`: the password fields in `hide`.
 // `secret` (#125): the password / file fields of every form of the entity, which a keyword search never looks at; null when
 // the forms are not known.
-function hiddenFieldsOf(schema, entity, { showFiles = false, protectedPage = false } = {}) {
+// Only for data with a creator or a data-t-read (#113): `access`, which records the visitor gets, see accessOf in ownership.cjs; without a viewer, as anyone who is not logged in.
+// `given`: the fields in `hide` that the page gets all the same, but not for conditions: the files of a member's own records.
+function hiddenFieldsOf(schema, entity, { showFiles = false, protectedPage = false, viewer = null, usesMembers = true } = {}) {
     const names = fieldNamesOf(schema, entity);
     if (!names) return { hide: [], files: [], secret: null, passwords: [] };
+    const access = ownership.accessOf(schema, entity, { viewer, usesMembers });
     const notifies = (schema.get(entity) || []).some(f => f.notify);
     const passwords = notifies || !protectedPage ? names.passwords : [];
+    const given = notifies && !showFiles && access.reach === 'own' ? names.files : [];
     return {
         hide: [...passwords, ...(notifies && !showFiles ? names.files : [])],
-        files: notifies && showFiles ? names.files : [],
+        files: notifies && showFiles ? names.files : given,
         secret: names.all,
-        passwords
+        passwords,
+        ...(access.isRecorded || access.level ? { given, access } : {})
     };
 }
 
@@ -116,7 +122,25 @@ async function publicDeleteFilters(entity, filters, { db, hidden, attempts }) {
 // What hiddenFieldsOf returned for several entities as one: what is hidden for any of them is hidden
 function joinHidden(list) {
     const all = (key) => Array.from(new Set(list.flatMap(h => h[key])));
-    return { hide: all('hide'), files: all('files'), secret: list.some(h => h.secret === null) ? null : all('secret'), passwords: all('passwords') };
+    const accesses = list.map(h => h.access).filter(Boolean);
+    return {
+        hide: all('hide'), files: all('files'), secret: list.some(h => h.secret === null) ? null : all('secret'), passwords: all('passwords'),
+        ...(accesses.length && { access: { ...accesses[0], isRecorded: accesses.some(a => a.isRecorded), reach: ['none', 'own'].find(reach => accesses.some(a => a.reach === reach)) || 'all' } })
+    };
+}
+
+// The conditions of a data source on the creator (#113), taken out of `filters` (changed in place): { isBlocked, isMine }.
+// Only `_mine=true` can be used; any other one, and every one on `_created_by`, finds nothing.
+function takeOwnerConditions(filters, repeated) {
+    let isBlocked = false, isMine = false;
+    if (filters._sort !== undefined && ownership.isOwnerField(filters._sort)) { delete filters._sort; delete filters._order; }
+    for (const key of Object.keys(filters)) {
+        if (NOT_CONDITIONS.has(key) || !ownership.isOwnerField(key.replace(/:(ne|gt|gte|lt|lte)$/, ''))) continue;
+        if (key === ownership.MINE && filters[key] === 'true' && !repeated(key)) isMine = true;
+        else isBlocked = true;
+        delete filters[key];
+    }
+    return { isBlocked, isMine };
 }
 
 // Answers one data-t-source href from the project's data, as SSR does: filters, _sort / _order / _limit / _offset /
@@ -129,9 +153,10 @@ function joinHidden(list) {
 //   feeds: a Feeds (engine/server/feeds.cjs) answering external feed hrefs (#150); without it they give null
 //   failedEntities: a Set that takes the entities whose routed database could not be opened, or whose forms could not be read
 //     (for judgeRequired, #127)
+//   limitedEntities: a Set that takes the entities of which the visitor gets only some records, or none (data-t-read, #113)
 // Returns null for an href that is not a project data source, and an empty list when it is not known which fields are passwords
 // (as when the database cannot be read).
-async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, attempts = null, logger: log = () => {} }) {
+async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, feeds = null, failedEntities = null, limitedEntities = null, attempts = null, logger: log = () => {} }) {
     const logger = (line) => log(logText(line)); // names and hrefs may come from the visitor
     if (isFeedHref(href)) {
         if (!feeds) return null;
@@ -167,43 +192,67 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
         }
         const names = secretNames(hidden.hide);
         const conditions = Object.keys(filters).filter(k => !NOT_CONDITIONS.has(k));
-        // A search finds nothing when every field is secret (#125)
-        const view = searchView(hidden.secret);
+        const written = writtenConditions(url.search);
+        // Which records the visitor gets (#113), and whether the page gets _mine
+        const access = hidden.access || { isRecorded: false, reach: 'all', memberId: '' };
+        const mine = access.isRecorded ? takeOwnerConditions(filters, written.repeated) : { isBlocked: false, isMine: false };
+        if (access.reach !== 'all' && limitedEntities) limitedEntities.add(entity);
+        const creator = access.reach === 'own' || mine.isMine ? access.memberId : undefined;
+        const asked = access.isRecorded && filters._fields && !hasBraces(filters._fields) ? filters._fields.split(',').map(f => f.trim()) : null;
+        const showsMine = access.isRecorded && (!asked || asked.includes(ownership.MINE));
+
+        // A search finds nothing when every field is secret (#125), and never looks at the creator
+        const plain = searchView(hidden.secret);
+        const view = plain && ((record) => ownership.hideCreator(plain(record), access.isRecorded));
         let blocked = !view && Bracify.searchOf(filters) !== null, read = !blocked;
         if (blocked) logger(`[Bracify] ${entity}: a search (_q) finds nothing, because its password and file fields are every field`);
+
+        if (mine.isBlocked || access.reach === 'none' || creator === '') { blocked = true; read = false; }
+        const options = creator === undefined ? { view } : { view, creator };
 
         // A field the page does not get is no way to sort, and a condition on one finds nothing: the visitor could work out its value
         // from the order or the number of records. The exception (a login the author made): when the other conditions leave
         // exactly one record, the exact value of a password field may be asked for.
         if (filters._sort !== undefined && names.touches(filters._sort)) { delete filters._sort; delete filters._order; }
-        const split = splitConditions(filters, hidden, writtenConditions(url.search));
+        const split = splitConditions(filters, hidden, written);
         if (!split) { blocked = true; read = false; }
         else if (split.checks.length && !blocked) {
             const { _limit, _offset, _sort, _order, _fields, ...others } = split.rest;
             // Without _q_in, a search looks only at the _fields
             const projected = _fields !== undefined && Bracify.searchOf(filters) !== null;
-            const found = await db.find(entity, { ...others, ...(projected ? { _fields } : {}), _limit: '2' }, { view });
-            const record = projected && found.length === 1 ? (await db.find(entity, { id: String(found[0].id) }))[0] : found[0];
+            const found = await db.find(entity, { ...others, ...(projected ? { _fields } : {}), _limit: '2' }, options);
+            const record = projected && found.length === 1 ? (await db.find(entity, { id: String(found[0].id) }, options))[0] : found[0];
             if (found.length === 1 && record && passwordsMatch(record, split.checks, attempts, href)) {
                 // Only the record that was checked, also when the data changes meanwhile
                 filters = { ...split.rest, ...(record.id === undefined ? {} : { id: String(record.id) }) };
             } else blocked = true;
         }
-        const results = blocked ? [] : await db.find(entity, filters, { view });
+        // Whose a record is can be told only from fields that `_fields` may leave out
+        const whole = asked && showsMine && access.memberId ? { ...filters, _fields: [...asked, ownership.CREATOR, '_created_at'].join(',') } : filters;
+        const results = blocked ? [] : await db.find(entity, whole, options);
         // Asked right after the read: the database may be back later, but this answer did not come from it. When nothing was
         // read, the database may simply not be open yet.
         if (failedEntities && read && db.routeFailed && db.routeFailed(entity)) failedEntities.add(entity);
+        if (Array.isArray(results)) {
+            for (const r of results) {
+                const isMine = ownership.isCreator(r, access.memberId);
+                ownership.hideCreator(r, access.isRecorded);
+                if (showsMine) r[ownership.MINE] = isMine;
+                if (whole !== filters && !asked.includes('_created_at')) delete r._created_at;
+            }
+        }
         // A field the page does not get is taken out here (it would travel in the page state, even when the page does not show it)
         if ((hidden.hide.length || hidden.files.length) && Array.isArray(results)) {
+            const given = hidden.given || [], out = given.length ? secretNames(hidden.hide.filter(n => !given.includes(n))) : names;
             const files = secretNames(hidden.files), withheld = secretNames(hidden.passwords || []);
             // A file field's value is handed over only as the file this server stored (never any other value)
-            for (const r of results) files.strip(names.strip(r), { keep: (v) => !!uploads.idOfValue(v) });
+            for (const r of results) files.strip(out.strip(r), { keep: (v) => !!uploads.idOfValue(v) });
             if (hidden.passwords && hidden.passwords.length) for (const r of results) r[WITHHELD] = withheld;
         }
         // _total: matches before _limit/_offset (a meta property like _length, not a record field)
         if (Array.isArray(results)) {
             const paged = ['_limit', '_offset'].some(k => filters[k] !== undefined && filters[k] !== '');
-            const total = blocked ? 0 : typeof results._total === 'number' ? results._total : paged ? await db.count(entity, filters, { view }) : results.length;
+            const total = blocked ? 0 : typeof results._total === 'number' ? results._total : paged ? await db.count(entity, filters, options) : results.length;
             Object.defineProperty(results, '_total', { value: total, writable: true, configurable: true });
         }
         // The names of the conditions only: a value may be a password
@@ -227,8 +276,9 @@ async function fetchSource(href, { db, maxLimit = 0, hiddenFields, timeZone, fee
 // entity without any record.
 //   sources: what the render recorded; failedEntities: what fetchSource recorded in the same render
 //   isMock: (name) => whether the source got a value of mock-data.json (the build), which says nothing about the database
+//   limitedEntities: what fetchSource recorded in the same render. A visitor who may not see all of the data is not told about its file
 //   warned: a Set of the feeds already warned about
-async function judgeRequired(sources, { db, failedEntities, isMock = () => false, warned = new Set(), logger = () => {} }) {
+async function judgeRequired(sources, { db, failedEntities, limitedEntities = new Set(), isMock = () => false, warned = new Set(), logger = () => {} }) {
     for (const s of sources) {
         if (s.state !== 'feed' || !s.required || warned.has(s.rawHref)) continue;
         warned.add(s.rawHref);
@@ -239,7 +289,7 @@ async function judgeRequired(sources, { db, failedEntities, isMock = () => false
     for (const s of sources) {
         const match = VALID_HREF.exec(s.href);
         if (!match || isMock(s.name)) continue;
-        const failed = failedEntities.has(match[4]) || (s.state === 'empty' && await hasBrokenFile(db, match[4]));
+        const failed = failedEntities.has(match[4]) || (s.state === 'empty' && !limitedEntities.has(match[4]) && await hasBrokenFile(db, match[4]));
         if (failed) return { result: 'failed', name: s.name };
     }
     return judged;

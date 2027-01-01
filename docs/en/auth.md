@@ -7,7 +7,7 @@ This limits data writes and admin pages of a published site to the administrator
 ## Default behaviour
 
 - **In production mode, only the administrator can write.** In production mode ([Starting server mode](./deployment.md#starting-server-mode); a site published from Studio also runs in production mode), Data API writes (`POST` / `PUT` / `DELETE`) are refused unless you are logged in as the administrator. Forms that anyone may send, such as a contact form, are opened with [`data-t-access="public"`](#forms-anyone-can-send-data-t-accesspublic).
-- **To open something to members only**: with [members](./members.md) you can make member-only forms and pages.
+- **To open something to members only**: with [members](./members.md) you can make member-only forms and pages, and forms with which people [change, delete and see only their own records](./members.md#change-delete-and-see-only-your-own-records).
 - **When no admin password is set**, every protected write is refused and nobody can log in as the administrator. A warning is logged when the server starts.
 - **Development mode (`--dev`, the Studio preview)** does not enforce the protection. A warning is logged for each write that production mode would refuse. Page protection (`bracify-access`) is not enforced either. Logging in and out work as in production, so you can check the login screen and `{_sys.user.role}` in the preview.
 - **Local mode (`file://`) and the static build** have no server, so there is no login and no protection (and no writes).
@@ -71,12 +71,12 @@ The login screen and the logout button are ordinary forms.
   - For example, opening only a create form keeps updates and deletes admin-only.
 - Forms are read the same way as the forms used for [server-side validation](./data-api.md#server-side-validation), including `data-t-include` parts and layouts.
 - Opened writes are still validated against the constraints derived from the forms.
-- `data-t-access="user"` opens creating (`POST`) to members only ([member-only forms](./members.md#member-only-forms)). Values other than `public` and `user` open nothing, and the server's log and "[Check](./studio.md#check)" in Studio tell you.
+- `data-t-access="user"` opens creating (`POST`) to members only ([member-only forms](./members.md#member-only-forms)). `data-t-access="owner"` opens updates and deletes only to the member who created the record ([change, delete and see only your own records](./members.md#change-delete-and-see-only-your-own-records)). For data with `owner` or `data-t-read`, updates and deletes with `public` are not opened. Values other than `public`, `user` and `owner` open nothing, and the server's log and "[Check](./studio.md#check)" in Studio tell you.
 - Opened writes get [spam protection](#protecting-forms-anyone-can-send-spam-protection) automatically.
 
 ## Protecting forms anyone can send (spam protection)
 
-Writes opened with `data-t-access="public"` and `data-t-access="user"` (sends by someone not logged in as the administrator), and [member registration](./members.md#safety-mechanisms), get the protections below automatically. Nothing needs to be declared, and no external service is used. They do not apply to writes by a logged-in administrator. They work the same in development mode (the Studio preview), so you can see them in action there.
+Writes opened with `public`, `user` or `owner` in `data-t-access` (sends by someone not logged in as the administrator), and [member registration](./members.md#safety-mechanisms), get the protections below automatically. Nothing needs to be declared, and no external service is used. They do not apply to writes by a logged-in administrator. They work the same in development mode (the Studio preview), so you can see them in action there.
 
 | Protection | What it does | Response when it refuses |
 |---|---|---|
@@ -109,7 +109,7 @@ The server records the number of refused sends (per reason) and the entities abo
 
 - The page is shown only to a logged-in administrator. Anyone else is redirected to `/login.html?next=<the page>`. It also works when written in a layout or a part (`data-t-include`).
 - When the project has no `login.html`, Bracify shows a simple login screen of its own (the member form for member-only pages, the administrator's form otherwise).
-- Data API `GET` was already closed to outside requests (403). Data is therefore protected for reading by protecting the pages that show it.
+- Data API `GET` was already closed to outside requests (403). Data is therefore protected for reading by protecting the pages that show it. You can also limit who sees a kind of data to the member who created each record, or to the administrator ([`data-t-read`](./members.md#rules-for-what-can-be-seen-data-t-read)).
 - With `content="user"`, the administrator and members can see the page ([member-only pages](./members.md#member-only-pages)). With two `<meta>`, or values listed as in `user, admin`, the stronger one (`admin`) applies. Values with neither `admin` nor `user` do not protect (the server's log and "[Check](./studio.md#check)" in Studio tell you).
 - Only HTML pages are protected. Images, CSS and other files are not.
 - The values of [password fields](./data-api.md#password-fields) are handed only to pages with `content="admin"` (not to member-only pages; in development mode too).
