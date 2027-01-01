@@ -13,7 +13,7 @@ Node.js 20 以上、`npm ci` 済み、`require('playwright')` で Chromium が�
 
 **差し替えるもの**: フォルダを選ぶ画面と、書き込みの許可の画面は、ブラウザの部品なので自動では押せない。自動テスト（jsdom）も下の `ls.cjs`（Chromium）も、`showDirectoryPicker` が返すフォルダだけを、一時フォルダにつないだ代わりのものにする。ページ、`bracify.js`、送信、タブ間の順番待ち（Web Locks）は本物を使う。代わりのものは「閉じるまで元のファイルは変わらない」「許可は利用者の操作のあとにだけ求められる」動きもまねる。
 
-**そのため未確認の点**: 本物のフォルダへの書き込み、本物の許可の画面、フォルダの記憶と復元、Windows・macOS でのファイルの使用中、Edge・Firefox・Safari。3 節 H を人が手で行うまで、「確認済み」と書かない。
+**そのため未確認の点**: 本物のフォルダへの書き込み、本物の許可の画面、フォルダの記憶と復元、Windows・macOS でのファイルの使用中、Edge・Firefox・Safari。また、書く直前の読み直しから確定までのごく短い間に、ほかのプログラムがファイルを変えた場合は防げず、その変更は失われる（C-04 で見るのは、読み直しの前に変わった場合だけ）。3 節 H を人が手で行うまで、「確認済み」と書かない。
 
 ```bash
 export R=/path/to/Bracify                                # 確かめる版
@@ -162,7 +162,7 @@ B-01〜B-04 は、`$R/examples/bracify-books` を `$W/books` へ複製し、`sta
 | C-01 | `items.json` を、空（0 バイト）、`{"a"`、`[1]`、BOM 付きの `[]` にして、それぞれ `add` を送る | 順に「が空のため」「JSON として読めない」「レコードの一覧になっていない」「文字コードが違う」と出る。ファイルはそのまま、入力が残る |
 | C-02 | C-01 のあと `items.json` を `[]` に直し、ページを読み込み直さずに `add` をもう一度送る | 保存され、案内が消える |
 | C-03 | `s.hook = async (at) => at === 段階 ? 名前 : null` で、`open`・`NoModificationAllowedError`、`write`・`QuotaExceededError`、`close`・`QuotaExceededError`、`read`・`NotReadableError` にして `add` を送る | 空き容量（`QuotaExceededError`）か、ほかのプログラムが使っていること（ほかの 2 つ）を伝える。ファイルはそのまま、入力が残る |
-| C-04 | `write` のときに、`hook` の中で `items.json` を `[{"id":"ext"}]` に書き換える | 保存を断り、`[{"id":"ext"}]` が残る |
+| C-04 | `write` のときに、`hook` の中で `items.json` を `[{"id":"ext"}]` に書き換える | 「ほかのプログラムが使っている」と出て保存を断り、`[{"id":"ext"}]` が残る。入力も残る |
 | C-05 | `write` で 1 秒待たせ、その間に `p.close()` でタブを閉じる | ファイルはそのまま |
 | C-06 | `add` のボタンをダブルクリックする | 増えるのは 1 件 |
 | C-07 | `write` で 0.5 秒待たせ、2 つのタブ（`s.open()` を 2 回）から同時に `add` を送る | 2 件とも入る（順番は問わない）。元の 3 件も残る |
@@ -170,6 +170,7 @@ B-01〜B-04 は、`$R/examples/bracify-books` を `$W/books` へ複製し、`sta
 | C-09 | `$W/other` にも `files()` で同じファイルを作り、`start({ folder: W + '/other' })` で `add` を送る | 「選んだフォルダが合わない」。両方のファイルがそのまま。（名前もページも同じ別のフォルダは見分けられない、と docs にあるので対象にしない） |
 | C-10 | `refuse.html` の `up`・`sub`・`twice` を送る | `up`・`sub` は「保存先（action）が正しくありません」、`twice` は「? の後ろが正しくありません」。`notes.json` と `_sys/settings.json` はそのまま。ファイルもフォルダも増えない |
 | C-11 | `items.json` に `id` が `"2"` の行をもう 1 つ足し、`edit` を送る。戻してから `dup.html` の `dup2`（大きな数がある id 1 の更新）を送る | 順に「同じ id のレコードが 2 つ以上」「書き戻すと変わってしまう値」。どちらもファイルはそのまま |
+| C-12 | 書いた後の確かめ: `s.hook = async (at) => { if (at === 'read' && s.writes === 1) fs.writeFileSync(D + '/_sys/data/items.json', '['); }`（`D` は `process.env.D`）にして `add` を送る | 「保存できたか確かめられませんでした」と、ファイルの中身を確かめる案内が出る。保存できたとは見せず、入力が残る |
 
 ### D. 許可・断るフォーム・言語・移動（画）
 
@@ -181,7 +182,7 @@ B-01〜B-04 は、`$R/examples/bracify-books` を `$W/books` へ複製し、`sta
 | D-04 | `dup.html` の `dup` と、`req`（題名を空にする）を送る | `dup` は「同じ ID のデータがすでにあります。」がフォームの中に出る。`req` は題名の下に必須のエラーが出る。どちらもファイルはそのまま、ほかの欄の入力が残る |
 | D-05 | `site.html` の `put`・`post`・`rm` を送る | `put` は見出しも変わり、ファイルは `{ … }` の形のまま `tel` も残る（`id` は付かない）。`post`・`rm` は「更新だけができます」で、ファイルはそのまま |
 | D-06 | `start({ picker: false })` で `index.html` を開き、`add` を送る | 「このブラウザでは保存できません」と、Chrome・Edge・Studio の案内。ページは `index.html` のまま（`file:///_sys/data/…` へ移らない）、入力が残る |
-| D-07 | フォルダを選ばずに（`#bracify-btn-skip` を押して）`add` を送る | 「プロジェクトのフォルダを選んでください」。ページとファイルはそのまま |
+| D-07 | `s.open` を使わず、`s.ctx.newPage()` で `file://$D/index.html` を開き、`#bracify-btn-skip` を押してから `add` を送る | 「プロジェクトのフォルダを選んでください」。ページとファイルはそのまま |
 | D-08 | `en.html` で D-02 の 1 回目と D-06 を行う | 案内が英語 |
 | D-09 | `write` で 1 秒待たせて `add` を送り、すぐ `other.html` へのリンクを押し、`#o` に文字を入れて待つ | 保存される。`other.html` のまま `#o` の文字も残り、「保存しました。新しい内容は、ページを読み込み直すと表示されます。」と出る |
 | D-10 | `refuse.html` の `ext`（外部サイトへ送るフォーム）を送る | `s.requests` に `POST http://localhost:4600/_sys/data/items.json` がある（ふつうの送信のまま）。手元の `items.json` はそのまま |
@@ -205,10 +206,13 @@ rm -rf $W/base/node_modules/@bracify && mkdir $W/base/node_modules/@bracify && l
 ### F. あとで Studio やサーバーで開いたとき（画）
 
 ```bash
-rm -rf $D $W/studio; node $W/ls.cjs files
-node $W/ls.cjs site $R > $W/site.log 2>&1 &      # 開発モードのサイト 4600。ready が出てから次へ
-node $W/ls.cjs studio $R > $W/studio.log 2>&1 &  # Studio 4700。同じく ready を待つ
+[ -f "${W:?}/site.pid" ] && kill $(cat $W/site.pid $W/studio.pid) && sleep 1   # 2 回目からは、先に前のものを止める
+rm -rf "${D:?}" "${W:?}/studio"; node $W/ls.cjs files
+node $W/ls.cjs site $R > $W/site.log 2>&1 & echo $! > $W/site.pid        # 開発モードのサイト 4600。ready が出てから次へ
+node $W/ls.cjs studio $R > $W/studio.log 2>&1 & echo $! > $W/studio.pid  # Studio 4700。同じく ready を待つ
 ```
+
+E-02 のあとは、サーバーのデータがもうファイルと食い違っているので、F-01 の前にこの準備を必ずやり直す。
 
 「サーバーで送る」は `$B/index.html`、「手元で送る」は `s.open()` の `index.html` の `add`。Studio は `$S/data/entity.html?project=p&entity=items`（言語は `$S/language.html`）。最初に `$B/index.html` を一度開き、F-01 から順に続ける。
 
@@ -220,7 +224,7 @@ node $W/ls.cjs studio $R > $W/studio.log 2>&1 &  # Studio 4700。同じく ready
 | F-04 | 「ファイルに保存」を押し、手元の `index.html` を開き直す | 手元でも「サーバー」が出る。「手元2」は無くなる（docs の説明のとおり） |
 | F-05 | サーバーで「サーバー3」、手元で「手元3」を送り、Studio で「ファイルの内容を使う」を押して、`$B/index.html` を開く | 「手元3」が出て「サーバー3」は無くなる |
 
-終わったら `kill $(jobs -p); rm -rf $W`。
+終わったら `kill $(cat "${W:?}"/*.pid); rm -rf "${W:?}"`（E-03 の `python3` も止める）。
 
 ### G. docs（目・自）
 
@@ -265,7 +269,7 @@ node $W/ls.cjs studio $R > $W/studio.log 2>&1 &  # Studio 4700。同じく ready
 | 要件 | 項目 |
 |---|---|
 | フォルダを選ぶだけで、登録・更新・削除ができ、ファイルに残る | A-01, B-01〜B-07, H-01〜H-04 |
-| 読めないファイル、途中の失敗、外からの変更で、元の中身を失わない | A-06, A-07, C-01〜C-05, H-07〜H-09 |
+| 読めないファイル、途中の失敗、外からの変更で、元の中身を失わない | A-06, A-07, C-01〜C-05, C-12, H-07〜H-09 |
 | 二重押し・連続・複数タブで失わない | A-08, C-06〜C-08, H-06 |
 | ほかのレコード、送っていない項目、並び順を変えない | A-04, B-01, B-02, B-05, C-11 |
 | 選んだフォルダの `_sys/data/<名前>.json` だけに書く | A-09, A-10, C-09, C-10, H-10 |
