@@ -3258,6 +3258,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 mode: 'read', // writing is asked for when a form is saved (#56)
                 id: 'bracify-project-root' // Browser will remember the last used directory for this ID
             });
+            rootPath = null; // never the path of the folder before with the new one
             BracifyLib.rootHandle = handle;
             rootPath = await findRootPath(handle);
             return handle;
@@ -3635,7 +3636,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
     }
 
-    BracifyLib.navigate = (path, push = true) => openPage(path, push);
+    // The moves of the visitor (a link, Back, a script), not the pages that a save shows (#56): a save must not replace a page opened since
+    let moves = 0;
+    let pendingMoves = 0;
+    let lastMove = null;
+    BracifyLib.navigate = (path, push = true) => {
+        moves++;
+        pendingMoves++;
+        const move = openPage(path, push).finally(() => { pendingMoves--; });
+        lastMove = move.catch(() => { });
+        return move;
+    };
+    // Waits for the page the visitor is moving to, which would take a notice away
+    async function moveEnd() {
+        for (let seen = null; seen !== lastMove;) { seen = lastMove; await seen; }
+    }
 
     // given: { errors, __flash } of a refused save (local mode, #56), for the page that is shown again
     async function openPage(path, push, given) {
@@ -4001,6 +4016,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             disk: '空き容量が足りないため、保存しませんでした。',
             writeFailed: '{e} に書き込めないため、保存しませんでした。',
             unverified: '保存できたか確かめられませんでした。送り直す前に、{e} の中身を確かめてください。',
+            savedMoved: '保存しました。新しい内容は、ページを読み込み直すと表示されます。',
             savedNoPage: '保存しました。移動先のページ（{page}）が見つかりません。',
             close: '閉じる'
         },
@@ -4028,6 +4044,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             disk: 'Nothing was saved, because there is not enough free space.',
             writeFailed: 'Nothing was saved, because {e} could not be written.',
             unverified: 'It could not be confirmed whether the data was saved. Look at {e} before you send again.',
+            savedMoved: 'Saved. Reload the page to see the new content.',
             savedNoPage: 'Saved. The next page ({page}) was not found.',
             close: 'Close'
         }
@@ -4095,6 +4112,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const form = e.target, target = writeTarget(form, e.submitter);
         if (!target) return;
         e.preventDefault();
+        e.stopImmediatePropagation(); // a GET form whose button sends by POST: not for the listener of GET forms too
         if (savingForms.has(form)) return; // pressed twice
         savingForms.add(form);
         hideSaveNotice();
@@ -4149,6 +4167,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     async function saveForm(form, submitter, target) {
         const root = BracifyLib.rootHandle, generation = navGeneration, sent = {};
+        const sentAt = pendingMoves ? -1 : moves; // (a move that had begun before the send counts too)
+        const hasMoved = () => moves !== sentAt;
         try {
             const send = readSend(form, submitter, target, sent);
             // At once, before waiting for another save: the browser asks only right after the click
@@ -4160,8 +4180,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 if (!(await isPageIn(root))) throw refusal('wrongFolder');
                 await saveData(root, sent.entity + '.json', send);
             });
-        } catch (e) { return showRefusal(e, form, root, generation, sent); }
-        await showSaved(form, root, sent.body['data-t-redirect']);
+        } catch (e) { return showRefusal(e, form, root, () => generation !== navGeneration || hasMoved(), sent); }
+        await showSaved(form, root, hasMoved, sent.body['data-t-redirect']);
     }
 
     // One save after another, over all pages and tabs
@@ -4227,22 +4247,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     // A refused save. A mistake in the input shows the page again like the server does: with ?error=, _sys.errors and what was typed.
-    // Anything else only shows a notice, so the same page can be sent again.
-    async function showRefusal(e, form, root, generation, { entity, kind, body, fields }) {
+    // Anything else only shows a notice, so the same page can be sent again. isLeft(): another page was opened since the send
+    async function showRefusal(e, form, root, isLeft, { entity, kind, body, fields }) {
         const code = typeof e.code === 'string' ? e.code : WRITE_ERRORS[e.name] || 'writeFailed'; // (a DOMException has a number)
         const lang = forms.lang(formAttr(document.documentElement, 'lang'));
         const notice = (key) => showSaveNotice(saveText(key, { e: `_sys/data/${entity}.json`, name: e.name }));
         if (code === 'writeFailed') console.error('[Bracify] Save failed:', e);
+        await moveEnd();
         if (!e.errors && code !== 'oneRecord' && !(code in forms.REFUSALS.en)) return notice(code);
         const { errors = null, summary } = e.errors ? forms.errorTexts(e.errors, { ...fields, lang, order: Array.from(fields.fields.keys()) })
             : { summary: code === 'oneRecord' ? saveText(code) : forms.REFUSALS[lang][code] };
-        if (generation !== navGeneration || !document.contains(form)) return showSaveNotice(summary);
-        if (!(await isPageIn(root))) return notice('wrongFolder');
+        const isHere = await isPageIn(root), shownPath = await shownProjectPath();
+        if (isLeft() || !document.contains(form)) {
+            await moveEnd();
+            return showSaveNotice(summary);
+        }
+        if (!isHere) return notice('wrongFolder');
         const values = kind === 'DELETE' ? {} : Object.fromEntries(Object.entries(BracifyLib.stripRecordMeta(body)).filter(([name]) => !name.startsWith('data-t-') && name !== '_method'));
         try {
-            const path = forms.withQuery(await shownProjectPath(), ['error'], forms.errorQuery(summary));
+            const path = forms.withQuery(shownPath, ['error'], forms.errorQuery(summary));
             await openPage(path, false, { errors, __flash: { entity, kind, values } });
         } catch (err) { console.error('[Bracify] Could not show the page again:', err); }
+        await moveEnd();
         const plain = (text) => text.replace(/\s+/g, ' ');
         const shown = plain(document.body.textContent);
         const isShown = (text) => shown.includes(plain(Array.from(text).slice(0, 300).join('')).trim());
@@ -4262,13 +4288,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } catch (e) { return null; }
     }
 
-    async function showSaved(form, root, redirect) {
+    async function showSaved(form, root, hasMoved, redirect) {
         const shown = forms.withQuery(await shownProjectPath() || '', ['error'], '');
         const next = redirectPath(redirect, shown) || shown, page = next.split(/[?#]/)[0];
         const isThere = await isFileIn(root, page);
+        // What was typed in the page the visitor went to must stay
+        if (hasMoved()) {
+            await moveEnd();
+            return showSaveNotice(saveText('savedMoved'));
+        }
         try { await openPage(isThere ? next : shown, isThere && next !== shown); } catch (e) { console.error('[Bracify] Could not show the next page:', e); }
         // Always a new page or a notice: a form that stays as it is would be sent again
-        if (!isThere || document.contains(form)) showSaveNotice(saveText('savedNoPage', { page }));
+        if (hasMoved()) { // while the page was opened: the page of that move has the new content already
+            await moveEnd();
+            if (document.contains(form)) showSaveNotice(saveText('savedMoved'));
+        } else if (!isThere || document.contains(form)) showSaveNotice(saveText('savedNoPage', { page }));
     }
 
     document.addEventListener('DOMContentLoaded', async () => {

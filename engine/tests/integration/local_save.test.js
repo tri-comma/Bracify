@@ -526,12 +526,122 @@ describe('sends at the same time', () => {
     });
 });
 
+describe('the visitor moves while a form is saved', () => {
+    const MOVED = '保存しました。新しい内容は、ページを読み込み直すと表示されます。';
+    const other = { 'other.html': page('<input id="o" name="o"><ul><li data-t-list="books">{books.title}</li></ul>', { head: LIST }) };
+    // Sends the form, goes to another page while the file is written, types there, and lets the write end
+    async function move(attrs, fail, files = {}) {
+        await open({ ...other, 'index.html': page(addForm('', attrs)), ...files });
+        let go;
+        const held = new Promise(r => { go = r; });
+        b.env.fail = async (step) => { if (step === 'write') { await held; if (fail) throw fail; } };
+        b.$('#t').value = 'typed';
+        b.$('#f').requestSubmit();
+        await wait(30);
+        await b.Bracify.navigate('other.html');
+        const input = b.$('#o');
+        input.value = 'kept';
+        go();
+        await until(() => b.notice());
+        await wait(50);
+        assert.strictEqual(b.$('#o'), input, 'the page stays');
+        assert.strictEqual(input.value, 'kept');
+    }
+    test('saved: only a notice, with and without data-t-redirect', async () => {
+        for (const attrs of ['', 'data-t-redirect="/list.html"', 'data-t-redirect="/none.html"']) {
+            await move(attrs);
+            assert.deepStrictEqual([b.notice(), b.data().length], [MOVED, 3]);
+            b.cleanup(); b = null;
+        }
+    });
+    test('not saved: only a notice', async () => {
+        await move('', Object.assign(new Error('x'), { name: 'QuotaExceededError' }));
+        assert.match(b.notice(), /空き容量/);
+        assert.strictEqual(b.raw(), SEED);
+    });
+    test('a taken id, found after the move', async () => {
+        await open({ ...other, 'index.html': page(addForm('<input name="id" value="1">')) });
+        let go;
+        const held = new Promise(r => { go = r; });
+        b.win.navigator.locks = { request: async (name, work) => { await held; return work(); } };
+        b.$('#t').value = 'typed';
+        b.$('#f').requestSubmit();
+        await wait(10);
+        await b.Bracify.navigate('other.html');
+        const input = b.$('#o');
+        input.value = 'kept';
+        go();
+        await until(() => b.notice());
+        assert.match(b.notice(), /同じ ID/);
+        assert.deepStrictEqual([b.$('#o'), input.value, b.raw()], [input, 'kept', SEED]);
+    });
+    test('a move that has begun but is not shown yet: it is not stopped, and the notice stays on its page', async () => {
+        for (const before of [true, false]) { // the link before or after the send
+            await open({ ...other, 'index.html': page(addForm('', 'data-t-redirect="/list.html"')) });
+            let go;
+            const held = new Promise(r => { go = r; }), resolve = b.Bracify.resolvePathHandle;
+            b.Bracify.resolvePathHandle = async function (root, p) { if (p === 'other.html') await held; return resolve.apply(this, arguments); };
+            b.$('#t').value = 'typed';
+            if (before) b.Bracify.navigate('other.html');
+            b.$('#f').requestSubmit();
+            if (!before) b.Bracify.navigate('other.html');
+            await until(() => b.env.writes.length);
+            await wait(50);
+            assert.ok(b.$('#f'));
+            go();
+            await until(() => b.$('#o') && b.notice());
+            assert.deepStrictEqual([b.notice(), b.data().length], [MOVED, 3]);
+            b.cleanup(); b = null;
+        }
+    });
+});
+
+describe('a GET form with a button that sends by POST', () => {
+    const html = page(`<form id="f" action="list.html"><input id="t" name="title"><button id="go" formmethod="post" formaction="/_sys/data/books.json">s</button></form>`);
+    test('saved, and a failure stays on the same page', async () => {
+        await open({ 'index.html': html });
+        b.$('#t').value = 'x';
+        await b.save('#f', b.$('#go'));
+        assert.deepStrictEqual([b.data().length, !!b.$('#f'), b.notice()], [3, true, '']);
+        b.cleanup();
+        for (const [files, o, text] of [[{ [DATA]: '[{"id":1},]' }, {}, /JSON として読めない/], [{}, { env: { permission: { read: 'granted', readwrite: 'prompt' }, answer: 'denied' } }, /書き込みが許可されなかった/]]) {
+            await open({ 'index.html': html, ...files }, o);
+            const form = b.$('#f'), before = b.raw();
+            b.$('#t').value = 'typed';
+            await b.save(form, b.$('#go'));
+            await wait(50);
+            assert.match(b.notice(), text);
+            assert.deepStrictEqual([b.$('#f'), b.$('#t').value, b.raw()], [form, 'typed', before]);
+            b.cleanup(); b = null;
+        }
+    });
+});
+
+test('another folder is selected: the path of the one before is never used with it', async () => {
+    const second = writeFiles(newDir(), BASE);
+    await open();
+    const handle = new b.rootHandle.constructor(second, b.env);
+    let go;
+    const held = new Promise(r => { go = r; }), get = handle.getFileHandle;
+    handle.getFileHandle = async function (name) { if (name === 'index.html') { handle.getFileHandle = get; await held; } return get.apply(this, arguments); };
+    b.win.showDirectoryPicker = async () => handle;
+    const selecting = b.Bracify.requestRootAccess();
+    await wait(10);
+    b.$('#t').value = 'typed';
+    await b.save('#f');
+    assert.match(b.notice(), /選んだフォルダが合わない/);
+    go();
+    await selecting;
+    assert.deepStrictEqual([b.raw(), fs.readFileSync(path.join(second, DATA), 'utf8')], [SEED, SEED]);
+});
+
 describe('what is not taken', () => {
     const sent = (form, button) => {
-        let event = null;
-        b.win.addEventListener('submit', (e) => { event = { prevented: e.defaultPrevented }; e.preventDefault(); }, { once: true });
+        let event = null, prevented = null;
+        b.win.addEventListener('submit', (e) => { event = e; }, { once: true, capture: true });
+        b.win.addEventListener('submit', (e) => { prevented = e.defaultPrevented; e.preventDefault(); }, { once: true });
         form.requestSubmit(button);
-        return event && event.prevented;
+        return prevented !== null ? prevented : event && event.defaultPrevented; // (a send that is taken goes no further)
     };
     test('other addresses, methods and pages that stopped the send', async () => {
         const form = (attrs, inner = '') => page(`<form id="f" ${attrs}><input name="title" value="x">${inner}<button id="go">s</button></form>`);
