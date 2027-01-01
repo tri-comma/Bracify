@@ -353,6 +353,9 @@ const factory = function () {
         return text(a, true) === text(b, true);
     }
 
+    // The id of a new record that was sent without one
+    const newId = () => Date.now().toString(36) + Math.random().toString(36).substr(2, 4);
+
     // now: an ISO string, one per write
     function stampCreate(record, now) {
         return { ...record, _created_at: now, _updated_at: now };
@@ -2390,13 +2393,620 @@ const factory = function () {
         return null;
     }
 
+    // --- The rules of a form that saves data: the same code on the server (schema-scanner.cjs, messages.cjs and index.cjs) and in local
+    // mode (#56) ---
+    const forms = (() => {
+        const FIELD_NAME_RE = /^[A-Za-z0-9_.-]+$/;
+        // Written by the server into public forms (#124) or by the engine: never part of a record
+        const RESERVED_FIELDS = ['data-t-redirect', 'data-t-confirm', 'data-t-fields', 'data-t-shown', 'data-t-hp', 'data-t-ts'];
+        // ... nor are the created / updated times (#122), which the save sets
+        const isReserved = (name) => RESERVED_FIELDS.includes(name) || isRecordMeta(name);
+        const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+        const NESTED_QUANTIFIER_RE = /\([^)]*[+*][^)]*\)[+*{]/;
+        const MAX_PATTERN_INPUT = 1000;
+
+        const NUMERIC = new Set(['number', 'range']);
+
+        // Own properties only: a field named "constructor" must not read the inherited function
+        const getPath = (obj, name) => name.split('.').reduce((o, k) => (o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined, obj);
+        // A number in a dotted name (members.0.name) is a place in a list; anything else (01, 1e3, an empty part) is a name
+        const isIndex = (part) => /^(0|[1-9]\d*)$/.test(part);
+        const isBlank = (x) => x === undefined || x === null || x === '';
+        // The non-blank values submitted for a field (an array of blanks is "empty")
+        const submittedItems = (v) => Array.isArray(v) ? v.filter(x => !isBlank(x)) : (isBlank(v) ? [] : [v]);
+
+        // Structured validation errors (#120): { field, code, params }. The Data API turns them into localized messages
+        // (validation below); legacyText() of schema-scanner.cjs gives the text of Studio and of the server's own errors, in the
+        // display language of Studio. params.why: which field.* text an 'invalid' one has there.
+        const verr = (field, code, params) => ({ field, code, params: params || {} });
+
+        // 'ja' when the <html lang> starts with "ja" (any case), else 'en'
+        const lang = (htmlLang) => (typeof htmlLang === 'string' && /^ja/i.test(htmlLang.trim())) ? 'ja' : 'en';
+
+        const VALIDATION = {
+            ja: {
+                required: (l) => `${l}は必須です。`,
+                maxlength: (l, n) => `${l}は${n}文字以内で入力してください。`,
+                minlength: (l, n) => `${l}は${n}文字以上で入力してください。`,
+                number: (l) => `${l}は数値で入力してください。`,
+                min: (l, n) => `${l}は${n}以上にしてください。`,
+                max: (l, n) => `${l}は${n}以下にしてください。`,
+                email: (l) => `${l}の形式が正しくありません。`,
+                date: (l) => `${l}は日付（YYYY-MM-DD）で入力してください。`,
+                pattern: (l) => `${l}の形式が正しくありません。`,
+                choice: (l) => `${l}は選択肢から選んでください。`,
+                invalid: (l) => `${l}の値が正しくありません。`,
+                fileRequired: (l) => `${l}を選んでください。`,
+                fileType: (l) => `${l}の種類が正しくありません。`,
+                fileSize: (l, n, p) => `${l}は${p.max} MB 以下にしてください。`
+            },
+            en: {
+                required: (l) => `${l} is required.`,
+                maxlength: (l, n) => `${l} must be at most ${n} characters.`,
+                minlength: (l, n) => `${l} must be at least ${n} characters.`,
+                number: (l) => `${l} must be a number.`,
+                min: (l, n) => `${l} must be at least ${n}.`,
+                max: (l, n) => `${l} must be at most ${n}.`,
+                email: (l) => `${l} must be a valid email address.`,
+                date: (l) => `${l} must be a date (YYYY-MM-DD).`,
+                pattern: (l) => `${l} is not in the expected format.`,
+                choice: (l) => `${l} must be one of the choices.`,
+                invalid: (l) => `${l} has an invalid value.`,
+                fileRequired: (l) => `Please choose ${l}.`,
+                fileType: (l) => `${l} is not an allowed file type.`,
+                fileSize: (l, n, p) => `${l} must be ${p.max} MB or smaller.`
+            }
+        };
+
+        // The refusals of a write that the server and local mode share (the others are in messages.cjs)
+        const REFUSALS = {
+            ja: {
+                duplicateId: '同じ ID のデータがすでにあります。',
+                badId: 'ID の値が正しくありません。',
+                putNoId: '更新するデータの ID がありません。',
+                deleteNoFilter: '削除するデータの条件がありません。',
+                deleteSearch: '検索の条件（_q）では削除できません。',
+                size: '送信内容が大きすぎます。',
+                multipartRequired: 'ファイルを送るフォームには enctype="multipart/form-data" が必要です。',
+                numberTooLarge: '項目名の番号が大きすぎるか、一覧が長すぎるため、保存しませんでした。',
+                tooDeep: '項目の入れ子が深すぎるため、保存しませんでした。'
+            },
+            en: {
+                duplicateId: 'A record with this id already exists.',
+                badId: 'The id is not valid.',
+                putNoId: 'The id of the record to update is missing.',
+                deleteNoFilter: 'The record to delete is not specified.',
+                deleteSearch: 'Records cannot be deleted by a search (_q).',
+                size: 'The form is too large.',
+                multipartRequired: 'A form that sends files needs enctype="multipart/form-data".',
+                numberTooLarge: 'Nothing was saved, because a number in a field name is too large or a list is too long.',
+                tooDeep: 'Nothing was saved, because the fields are nested too deeply.'
+            }
+        };
+
+        // validation(lang, code, label, params): the label is inserted literally
+        const validation = (l, code, label, params) => {
+            const t = VALIDATION[l === 'ja' ? 'ja' : 'en'];
+            const fn = Object.prototype.hasOwnProperty.call(t, code) ? t[code] : t.invalid;
+            return fn(String(label), params && params.n !== undefined ? params.n : '', params || {});
+        };
+
+        // The summary: Japanese as it is, English with spaces
+        const join = (l, list) => list.join(l === 'ja' ? '' : ' ');
+
+        const baseField = (name) => ({
+            name, type: 'unknown', required: false,
+            maxlength: null, minlength: null, min: null, max: null, pattern: null, options: null, patternSkipped: false
+        });
+
+        const numAttr = (el, attr) => {
+            if (!el.hasAttribute(attr)) return null;
+            const n = Number(el.getAttribute(attr));
+            return Number.isFinite(n) ? n : null;
+        };
+
+        const fieldFromControl = (el) => {
+            const tag = el.tagName.toLowerCase();
+            const f = baseField(el.getAttribute('name'));
+            // multiline (#126): a one-line control would drop the line breaks of the text when it is saved
+            if (tag === 'textarea') { f.type = 'text'; f.multiline = true; }
+            else if (tag === 'select') {
+                f.type = 'enum';
+                f.options = Array.from(el.querySelectorAll('option'))
+                    .map(o => o.hasAttribute('value') ? o.getAttribute('value') : o.textContent.trim())
+                    .filter(v => v !== '');
+            } else {
+                f.type = (el.getAttribute('type') || 'text').toLowerCase();
+            }
+            f.required = el.hasAttribute('required');
+            f.maxlength = numAttr(el, 'maxlength');
+            f.minlength = numAttr(el, 'minlength');
+            f.min = numAttr(el, 'min');
+            f.max = numAttr(el, 'max');
+            f.pattern = el.getAttribute('pattern') || null;
+            f.patternSkipped = !!(f.pattern && NESTED_QUANTIFIER_RE.test(f.pattern));
+            // A file control also records its accept attribute (#107); no other control has one
+            if (f.type === 'file' && tag === 'input') f.accept = (el.getAttribute('accept') || '').trim() || null;
+            return f;
+        };
+
+        // Merge b into a (a wins; only fill missing properties)
+        const mergeField = (a, b) => {
+            if (a.type === 'unknown' && b.type !== 'unknown') { a.type = b.type; if (b.options) a.options = b.options; }
+            if (b.required) a.required = true;
+            if (b.multiline) a.multiline = true;
+            for (const k of ['maxlength', 'minlength', 'min', 'max', 'pattern', 'options', 'accept']) {
+                if (a[k] === null || a[k] === undefined) a[k] = b[k];
+            }
+            return a;
+        };
+
+        // Options that are templated (e.g. value="{authors.id}") are only known at render time: no enum check then
+        const staticOptions = (values) => values.some(v => v.indexOf('{') !== -1) ? null : values;
+
+        // Text of a <label>: its form controls removed, whitespace collapsed. null when empty or when it holds a placeholder.
+        const labelText = (label) => {
+            const copy = label.cloneNode(true);
+            copy.querySelectorAll('input, select, textarea, button').forEach(c => c.remove());
+            const t = copy.textContent.replace(/\s+/g, ' ').trim();
+            return t && t.indexOf('{') === -1 ? t : null;
+        };
+
+        // The label of a control (#120): <label for> matching its id, else the wrapping <label>; for radio / checkbox groups
+        // the <legend> of the nearest enclosing <fieldset> (the wrapping labels there name the options, not the field)
+        const controlLabel = (el, grouped) => {
+            if (grouped) {
+                const fieldset = el.closest('fieldset');
+                const legend = fieldset ? Array.from(fieldset.children).find(c => c.tagName === 'LEGEND') || fieldset.querySelector('legend') : null;
+                return legend ? labelText(legend) : null;
+            }
+            const id = el.getAttribute('id');
+            if (id) {
+                const forLabel = Array.from(el.ownerDocument.querySelectorAll('label[for]')).find(l => l.getAttribute('for') === id);
+                if (forLabel) return labelText(forLabel);
+            }
+            const wrapping = el.closest('label');
+            return wrapping ? labelText(wrapping) : null;
+        };
+
+        // What some controls of a form declare: { fields: Map(name -> field), labels, messages, types } (name -> text, null-prototype)
+        const readFields = (form, controls) => {
+            const fields = new Map();
+            const labels = Object.create(null), messages = Object.create(null), types = Object.create(null);
+            const radios = new Map(); // name -> { field, values }
+            const countByName = new Map();
+            for (const c of controls) { const n = c.getAttribute('name'); if (n) countByName.set(n, (countByName.get(n) || 0) + 1); }
+            controls.forEach(el => {
+                const name = el.getAttribute('name');
+                if (!name || isReserved(name) || !FIELD_NAME_RE.test(name)) return;
+                const type = (el.getAttribute('type') || '').toLowerCase();
+                if (['submit', 'button', 'reset', 'image'].includes(type)) return;
+                // Disabled controls are never submitted
+                if (el.hasAttribute('disabled') || el.closest('fieldset[disabled]')) return;
+                // What the refusal of a send needs (#120): the field's label and message, and its type (password / file are never kept)
+                if (!Object.prototype.hasOwnProperty.call(types, name)) types[name] = el.tagName.toLowerCase() === 'input' ? (type || 'text') : el.tagName.toLowerCase();
+                const grouped = type === 'radio' || (type === 'checkbox' && countByName.get(name) > 1);
+                if (!Object.prototype.hasOwnProperty.call(labels, name)) { const l = controlLabel(el, grouped); if (l) labels[name] = l; }
+                if (!Object.prototype.hasOwnProperty.call(messages, name) && el.hasAttribute('data-t-message')) {
+                    const m = el.getAttribute('data-t-message');
+                    if (m && m.indexOf('{') === -1) messages[name] = m;
+                }
+                const field = fieldFromControl(el);
+                if (type === 'checkbox') field.checkValue = el.hasAttribute('value') ? el.getAttribute('value') : 'on';
+                if (type === 'hidden') Object.assign(field, { required: false, maxlength: null, minlength: null, min: null, max: null, pattern: null, patternSkipped: false, options: null });
+                if (el.tagName.toLowerCase() === 'select' || type === 'email') field.multiple = el.hasAttribute('multiple');
+                // Controls under a data-t-if inside the form may not be rendered: never require them. The same holds for
+                // controls repeated by data-t-list, except radios (a data-t-list radio group is still one required choice).
+                const cond = el.closest(type === 'radio' ? '[data-t-if]' : '[data-t-if],[data-t-list]');
+                if (cond && cond !== form && form.contains(cond)) field.required = false;
+                if (field.type === 'enum' && field.options) field.options = staticOptions(field.options);
+                if (type === 'checkbox') {
+                    const prev = fields.get(name);
+                    if (prev && prev.type === 'checkbox') { prev.group = true; prev.required = false; prev.strictRequired = false; return; }
+                    field.strictRequired = field.required;
+                }
+                if (type === 'radio') {
+                    // A radio group is one enum field: required if any radio of the group is, options are the radio values
+                    const group = radios.get(name) || { field: { ...field, type: 'enum', required: false }, values: [] };
+                    group.field.required = group.field.required || field.required;
+                    group.values.push(el.hasAttribute('value') ? el.getAttribute('value') : 'on');
+                    radios.set(name, group);
+                    fields.set(name, group.field);
+                    group.field.options = staticOptions(group.values);
+                    return;
+                }
+                const existing = fields.get(name);
+                if (existing) mergeField(existing, field); else fields.set(name, field);
+            });
+            return { fields, labels, messages, types };
+        };
+
+        // Per-value checks (one element for multi-value fields)
+        const checkValue = (f, s, errors) => {
+            if (f.maxlength !== null && f.maxlength !== undefined && s.length > f.maxlength) errors.push(verr(f.name, 'maxlength', { n: f.maxlength }));
+            if (f.minlength !== null && f.minlength !== undefined && s.length < f.minlength) errors.push(verr(f.name, 'minlength', { n: f.minlength }));
+            if (NUMERIC.has(f.type) || f.type === 'number') {
+                const n = Number(s);
+                if (s.trim() === '' || !Number.isFinite(n)) { errors.push(verr(f.name, 'number')); }
+                else {
+                    if (f.min !== null && f.min !== undefined && n < f.min) errors.push(verr(f.name, 'min', { n: f.min }));
+                    if (f.max !== null && f.max !== undefined && n > f.max) errors.push(verr(f.name, 'max', { n: f.max }));
+                }
+            } else if (f.type === 'email') {
+                // `multiple` email inputs take a comma-separated list
+                const parts = f.multiple ? s.split(',').map(x => x.trim()) : [s];
+                if (!parts.every(x => /^[^\s@]+@[^\s@]+$/.test(x))) errors.push(verr(f.name, 'email'));
+            } else if (f.type === 'date') {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) errors.push(verr(f.name, 'date'));
+            } else if (f.type === 'enum' && Array.isArray(f.options) && f.options.length) {
+                if (!f.options.includes(s)) errors.push(verr(f.name, 'choice', { options: f.options }));
+            }
+            if (f.pattern && !(f.patternSkipped || NESTED_QUANTIFIER_RE.test(f.pattern))) {
+                if (s.length > MAX_PATTERN_INPUT) { errors.push(verr(f.name, 'invalid', { why: 'tooLong', n: MAX_PATTERN_INPUT })); return; }
+                let re = null;
+                try { re = new RegExp('^(?:' + f.pattern + ')$'); } catch (e) { /* invalid pattern: ignore */ }
+                if (re && !re.test(s)) errors.push(verr(f.name, 'pattern'));
+            }
+        };
+
+        const validateRecordErrors = (schema, data) => {
+            const errors = [];
+            for (const f of (schema && schema.fields) || []) {
+                if (f.name === 'id') continue;
+                const v = getPath(data, f.name);
+                // A whitespace-only number counts as empty (it is omitted when stored)
+                const items = submittedItems(v).filter(x => !(NUMERIC.has(f.type) && typeof x === 'string' && x.trim() === ''));
+                if (!items.length) {
+                    // Required checkboxes are only enforced when the schema opts in (strictRequired: a single checkbox of a write form)
+                    if (f.required && (f.type !== 'checkbox' || f.strictRequired)) errors.push(verr(f.name, 'required'));
+                    continue;
+                }
+                if (f.type !== 'object') {
+                    // A scalar field takes one scalar; arrays only for multi-value controls (select[multiple], checkbox groups)
+                    if (items.some(x => typeof x === 'object') || (Array.isArray(v) && !(f.multiple || f.group))) {
+                        errors.push(verr(f.name, 'invalid', { why: 'single' }));
+                        continue;
+                    }
+                }
+                const before = errors.length;
+                for (const item of items) {
+                    // Newlines count as one character (like the browser's maxlength on a textarea)
+                    checkValue(f, toText(item).replace(/\r\n/g, '\n'), errors);
+                    if (errors.length > before) break;
+                }
+            }
+            return errors;
+        };
+
+        /**
+         * Validate a record against ALL write forms of one entity so that forms sharing an entity never reject each
+         * other's legitimate submissions (the loosest declaration wins):
+         *  - a field is required only if every form contains it and marks it required;
+         *  - any other constraint rejects a value only if it is violated in every form that declares the field;
+         *  - fields declared by no form are not validated.
+         * @param {Array<{fields: Map<string, object>}>} forms write forms of one entity (from scanWriteForms)
+         * @param {object} data unflattened record
+         * @param {{partial?: boolean, listed?: Set<string>}} [opts] partial: only submitted fields and `listed` ones (data-t-fields) are checked
+         * @returns {Array<{field: string, code: string, params: object}>} structured errors in field order (empty = valid); [] when there are no write forms
+         */
+        const validateWriteFormsErrors = (forms, data, opts = {}) => {
+            if (!forms || !forms.length) return [];
+            const names = new Set();
+            for (const f of forms) for (const n of f.fields.keys()) names.add(n);
+            const errors = [];
+            for (const name of names) {
+                // Partial update (PUT): a field that is neither submitted nor listed in data-t-fields keeps its stored value, so it is not checked
+                if (opts.partial && getPath(data, name) === undefined && !(opts.listed && opts.listed.has(name))) continue;
+                const declaring = forms.filter(f => f.fields.has(name));
+                // Fast path: when the first declaring form accepts the value, the loosest-wins result is "accepted"
+                // whatever the other forms say, so skip validating against all of them.
+                const probe = validateRecordErrors({ fields: [declaring[0].fields.get(name)] }, data);
+                if (!probe.length) continue;
+                const perForm = declaring.map(f => validateRecordErrors({ fields: [f.fields.get(name)] }, data));
+                const empty = submittedItems(getPath(data, name)).length === 0;
+                // An empty value is only an error when every form requires it (a form without the field never does)
+                if (empty && declaring.length < forms.length) continue;
+                if (perForm.every(e => e.length)) errors.push(...perForm[0]);
+            }
+            return errors;
+        };
+
+        // ---- Value typing (Issue #52) ----
+        // Form values arrive as strings. Typing them by the declaring controls keeps `_sort`, comparisons and `data-t-if`
+        // consistent with JSON seeds: number/range -> number, a single checkbox -> boolean, checkbox group / select[multiple]
+        // -> array of strings. A field is typed only when every form declaring it agrees on the kind.
+
+        const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+        // Integers beyond this lose precision as a JS number: refuse them instead of silently rounding
+        const tooLarge = (n) => Number.isInteger(n) && Math.abs(n) > Number.MAX_SAFE_INTEGER;
+
+        const kindOf = (f) => {
+            if (NUMERIC.has(f.type)) return 'number';
+            if (f.type === 'checkbox' || f.type === 'boolean') return f.group ? 'multi' : 'checkbox';
+            if (f.type === 'enum' && f.multiple) return 'multi';
+            if (f.type === 'unknown' || f.type === 'object') return null;
+            return 'text';
+        };
+
+        /**
+         * @param {Array<{fields: Map<string, object>}>} forms the write forms of one entity
+         * @returns {Map<string, {kind: ('number'|'checkbox'|'multi'|'text'|null), absentFalse: boolean, required: boolean,
+         *   values: string[], allowNumber: boolean}>} one entry per declared field (`id` excepted); kind is null when the forms
+         *   disagree. absentFalse: a checkbox that every form contains. required: a checkbox every form requires. values: the
+         *   declared `value` attributes of a checkbox. allowNumber: radio/select/hidden fields may carry JSON numbers (ids).
+         */
+        const buildTypePlan = (forms) => {
+            const plan = new Map();
+            if (!forms || !forms.length) return plan;
+            const names = new Set();
+            for (const f of forms) for (const n of f.fields.keys()) names.add(n);
+            for (const name of names) {
+                // Never plan (so never read or write) a path through a prototype-polluting segment
+                if (name === 'id' || name.split('.').some(p => PROTO_KEYS.has(p))) continue;
+                const declaring = forms.filter(f => f.fields.has(name));
+                const kinds = new Set(declaring.map(f => kindOf(f.fields.get(name))));
+                const kind = kinds.size === 1 ? Array.from(kinds)[0] : null;
+                const all = declaring.length === forms.length;
+                const defs = declaring.map(f => f.fields.get(name));
+                plan.set(name, {
+                    kind,
+                    absentFalse: kind === 'checkbox' && all,
+                    required: kind === 'checkbox' && all && defs.every(d => d.strictRequired),
+                    values: kind === 'checkbox' ? defs.map(d => d.checkValue).filter(v => v !== undefined) : [],
+                    allowNumber: kind === 'text' && defs.every(d => d.type === 'enum' || d.type === 'hidden')
+                });
+            }
+            return plan;
+        };
+
+        /**
+         * Type violations of an unflattened record: a declared dotted child whose parent is not an object, and values that
+         * cannot become the field's type. Run BEFORE the constraint validation (Number('0x10') would pass it).
+         * @param {boolean} [opts.json] the body was JSON (booleans/numbers can occur; a form only submits strings)
+         * @returns {string[]}
+         */
+        const typeErrorsStructured = (plan, data, opts = {}) => {
+            const errors = new Map();
+            const add = (e) => errors.set(e.field + '\0' + e.code + '\0' + ((e.params && e.params.why) || ''), e);
+            for (const [name, { kind, required, values, allowNumber }] of plan) {
+                if (name.indexOf('.') !== -1) {
+                    const segs = name.split('.');
+                    let cur = data;
+                    for (let i = 0; i < segs.length - 1; i++) {
+                        if (!hasOwn(cur, segs[i])) break;
+                        const v = cur[segs[i]];
+                        if (v === null || typeof v !== 'object' || (Array.isArray(v) && !isIndex(segs[i + 1]))) {
+                            add(verr(segs.slice(0, i + 1).join('.'), 'invalid', { why: 'object' }));
+                            break;
+                        }
+                        cur = v;
+                    }
+                }
+                const v = getPath(data, name);
+                if (v === undefined || v === null || !kind) continue;
+                if (kind === 'number') {
+                    const ok = typeof v === 'number' ? Number.isFinite(v)
+                        : typeof v === 'string' && (v.trim() === '' || (NUMBER_RE.test(v.trim()) && Number.isFinite(Number(v))));
+                    if (!ok) add(verr(name, 'number'));
+                    else if (tooLarge(typeof v === 'number' ? v : Number(v.trim()))) add(verr(name, 'invalid', { why: 'tooLarge' }));
+                } else if (kind === 'checkbox') {
+                    if (opts.json) {
+                        const low = typeof v === 'string' ? v.toLowerCase() : v;
+                        const known = typeof v === 'boolean' || low === '' || low === 'true' || low === 'false' || low === 'on' || (typeof v === 'string' && values.includes(v));
+                        if (!known) add(verr(name, 'invalid', { why: 'boolean' }));
+                        // false means "not checked": it does not satisfy a required checkbox
+                        else if (required && (low === false || low === 'false')) add(verr(name, 'required'));
+                    }
+                } else if (kind === 'multi') {
+                    if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) add(verr(name, 'invalid', { why: 'strings' }));
+                } else if (typeof v === 'boolean' || (typeof v === 'number' && !(allowNumber && Number.isFinite(v)))) {
+                    add(verr(name, 'invalid', { why: 'string' }));
+                }
+            }
+            return Array.from(errors.values());
+        };
+
+        const setPath = (obj, name, value) => {
+            const segs = name.split('.');
+            let cur = obj;
+            // A list takes numbers only
+            const fits = (part) => !Array.isArray(cur) || isIndex(part);
+            for (let i = 0; i < segs.length - 1; i++) {
+                if (!fits(segs[i])) return;
+                if (!hasOwn(cur, segs[i])) cur[segs[i]] = isIndex(segs[i + 1]) ? [] : {};
+                cur = cur[segs[i]];
+                if (cur === null || typeof cur !== 'object') return;
+            }
+            if (fits(segs[segs.length - 1])) cur[segs[segs.length - 1]] = value;
+        };
+        const deletePath = (obj, name) => {
+            const segs = name.split('.');
+            let cur = obj;
+            for (let i = 0; i < segs.length - 1; i++) {
+                if (!hasOwn(cur, segs[i]) || cur[segs[i]] === null || typeof cur[segs[i]] !== 'object') return;
+                cur = cur[segs[i]];
+            }
+            delete cur[segs[segs.length - 1]];
+        };
+
+        /**
+         * Convert the values of a record (one that passed typeErrors and the validation) to the planned types, in place.
+         * Number: numeric string -> number, empty -> omitted. Checkbox: a submitted form value is true (JSON: booleans kept,
+         * "false" -> false, "true"/"on"/the declared value -> true, "" counts as absent), absent -> false where absentFalse. Multi: a single value becomes [value].
+         */
+        const coerceRecord = (plan, data, opts = {}) => {
+            for (const [name, { kind, absentFalse: planAbsentFalse }] of plan) {
+                // opts.partial (PUT): never infer false from absence; the caller applies data-t-fields itself
+                const absentFalse = opts.partial ? false : planAbsentFalse;
+                if (!kind || kind === 'text') continue;
+                const v = getPath(data, name);
+                if (kind === 'number') {
+                    if (v === undefined) continue;
+                    if (v === null || (typeof v === 'string' && v.trim() === '')) deletePath(data, name);
+                    else if (typeof v === 'string') { const n = Number(v.trim()); setPath(data, name, n === 0 ? 0 : n); }
+                } else if (kind === 'checkbox') {
+                    if (v === undefined || v === null) { if (absentFalse) setPath(data, name, false); }
+                    else if (!opts.json) setPath(data, name, true);
+                    else if (v === '') { if (absentFalse) setPath(data, name, false); else deletePath(data, name); }
+                    else if (typeof v === 'string') setPath(data, name, v.toLowerCase() !== 'false');
+                } else if (kind === 'multi') {
+                    if (typeof v === 'string') { if (v === '') deletePath(data, name); else setPath(data, name, [v]); }
+                }
+            }
+            return data;
+        };
+
+        // Checks what was sent against the forms that write the data (the trust boundary: required, maxlength, min/max, pattern ...).
+        // Returns { errors } (structured) or { body }: the record typed by the same forms (number, checkbox ...; Issue #52).
+        // opts.json: see typeErrorsStructured. opts.listed (PUT, #123): only the submitted fields and these ones (data-t-fields) are
+        // validated, and false is never inferred from absence. Then it also returns `removed` (submitted-but-empty fields that the
+        // typing dropped) and `plan`.
+        const checkWrite = (forms, body, { json = false, listed = null } = {}) => {
+            const plan = buildTypePlan(forms);
+            const errors = typeErrorsStructured(plan, body, { json });
+            if (!errors.length) errors.push(...validateWriteFormsErrors(forms, body, listed ? { partial: true, listed: new Set(listed) } : {}));
+            if (errors.length) return { errors };
+            if (!listed) return { body: coerceRecord(plan, body, { json }) };
+            const present = Array.from(plan.keys()).filter(n => getPath(body, n) !== undefined);
+            const coerced = coerceRecord(plan, body, { json, partial: true });
+            return { body: coerced, removed: present.filter(n => getPath(coerced, n) === undefined), plan };
+        };
+
+        // The message of each field with an error, and all of them as one text, in the order of the form.
+        // ctx: { lang, labels, messages, order } of the form
+        const errorTexts = (list, ctx) => {
+            const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+            const errors = Object.create(null);
+            const rank = (e) => { const i = ctx.order.indexOf(e.field); return i < 0 ? Infinity : i; };
+            const ordered = list.map((e, i) => ({ e, i })).sort((a, b) => (rank(a.e) - rank(b.e)) || (a.i - b.i) || 0).map(x => x.e);
+            for (const e of ordered) {
+                if (e.field in errors) continue;
+                errors[e.field] = own(ctx.messages, e.field) ? ctx.messages[e.field]
+                    : validation(ctx.lang, e.code, own(ctx.labels, e.field) ? ctx.labels[e.field] : e.field, e.params);
+            }
+            return { errors: { ...errors }, summary: join(ctx.lang, Object.values(errors)) };
+        };
+
+        // The most a send may make lists grow, all of them together, and how deep its fields may be nested (a.b is 2 levels; a list or
+        // an object in a value counts too). Beyond SQLite's 1000 levels a record could not be sorted or filtered any more.
+        const MAX_LIST_GROWTH = 1000000;
+        const MAX_DEPTH = 100;
+
+        // Not recursive: the data may be nested as deep as the sender likes
+        function isTooDeep(data) {
+            const stack = Object.entries(data).map(([key, value]) => [value, key.split('.').length]);
+            while (stack.length) {
+                const [v, depth] = stack.pop();
+                if (depth > MAX_DEPTH) return true;
+                if (v !== null && typeof v === 'object') for (const child of Object.values(v)) stack.push([child, depth + 1]);
+            }
+            return false;
+        }
+
+        // Deep merge for partial updates: plain objects merge recursively, arrays and scalars are replaced. Returns a new object.
+        const deepMerge = (base, patch) => {
+            const out = { ...base };
+            for (const [k, v] of Object.entries(patch || {})) {
+                if (PROTO_KEYS.has(k)) continue;
+                out[k] = (isRecord(v) && isRecord(out[k])) ? deepMerge(out[k], v) : v;
+            }
+            return out;
+        };
+
+        // For one send: whether `part` may be written into the container (a list takes numbers only: a name would be lost when it is
+        // saved, and `length` would change the list). Throws numberTooLarge when all lists together would grow too much.
+        const listGuard = () => {
+            let growth = 0;
+            return (container, part) => {
+                if (!Array.isArray(container)) return true;
+                if (!isIndex(part)) return false;
+                growth += Math.max(0, Number(part) + 1 - container.length);
+                if (growth > MAX_LIST_GROWTH) throw Object.assign(new Error('numberTooLarge'), { code: 'numberTooLarge' });
+                return true;
+            };
+        };
+
+        // Helper to unflatten dot-notation keys from form-urlencoded body
+        // Keys with a __proto__/constructor/prototype segment are dropped (prototype pollution, #32)
+        // Throws an Error with the code numberTooLarge or tooDeep (keys of messages.refusal) before anything large is made
+        const unflatten = (data) => {
+            if (isTooDeep(data)) throw Object.assign(new Error('tooDeep'), { code: 'tooDeep' });
+            const result = {};
+            const fits = listGuard();
+            // The created / updated times are never taken from what is sent, at any depth (#122)
+            for (const [key, value] of Object.entries(stripRecordMeta(data))) {
+                // Engine-written fields (and any dotted / bracketed child of them) are never part of a record
+                if (RESERVED_FIELDS.includes(key.split(/[.\[]/)[0])) continue;
+                const parts = key.split('.');
+                if (parts.some(p => PROTO_KEYS.has(p))) continue;
+                let current = result;
+                for (let i = 0; i < parts.length; i++) {
+                    const part = parts[i];
+                    if (!fits(current, part)) break;
+                    if (i === parts.length - 1) {
+                        current[part] = value;
+                    } else {
+                        if (!hasOwn(current, part) || !current[part]) {
+                            const nextPart = parts[i + 1];
+                            current[part] = isIndex(nextPart) ? [] : {};
+                        }
+                        // A scalar parent (meta=str&meta.isbn=x) stays and the child is dropped: the schema check then
+                        // reports the non-object parent instead of this throwing a TypeError
+                        if (typeof current[part] !== 'object') break;
+                        current = current[part];
+                    }
+                }
+            }
+            return result;
+        };
+
+        // A path with the query parameters `names` taken out and `added` put at the end of the query (a #fragment stays last)
+        const withQuery = (base, names, added) => {
+            const hashIdx = base.indexOf('#');
+            let url = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
+            for (const name of names) url = url.replace(new RegExp('([?&])' + name + '=[^&]*&?'), '$1').replace(/[?&]$/, '');
+            if (added) url += (url.includes('?') ? '&' : '?') + added;
+            return url + (hashIdx >= 0 ? base.slice(hashIdx) : '');
+        };
+        const errorQuery = (text) => 'error=' + encodeURIComponent(Array.from(String(text)).slice(0, 300).join(''));
+
+        // The names in the data-t-fields of an update (see addFieldLists)
+        const listedFields = (marker) => {
+            const listed = [];
+            for (const raw of typeof marker === 'string' ? marker.split(',') : []) {
+                const n = raw.trim();
+                if (FIELD_NAME_RE.test(n) && !isRecordMeta(n) && !n.split('.').some(p => PROTO_KEYS.has(p)) && !listed.includes(n)) listed.push(n);
+            }
+            return listed;
+        };
+
+        // The rest of an update, done to the merged record: the fields that were sent empty (removed), and the listed ones that were not
+        // sent (an unchecked checkbox is false, any other field goes away). checked: what checkWrite() returned
+        const applyListed = (merged, { body, removed = [], plan }, listed) => {
+            for (const n of removed) deletePath(merged, n);
+            for (const n of listed) {
+                if (getPath(body, n) !== undefined || removed.includes(n)) continue;
+                const p = plan && plan.get(n);
+                if (p && p.kind === 'checkbox') setPath(merged, n, false);
+                else deletePath(merged, n);
+            }
+        };
+
+        return {
+            FIELD_NAME_RE, RESERVED_FIELDS, REFUSALS, isReserved, isIndex, getPath, setPath, deletePath, lang, validation,
+            join, baseField, mergeField, fieldFromControl, staticOptions, controlLabel, readFields, validateRecordErrors,
+            validateWriteFormsErrors, buildTypePlan, typeErrorsStructured, coerceRecord, checkWrite, errorTexts, deepMerge,
+            listGuard, unflatten, withQuery, errorQuery, listedFields, applyListed
+        };
+    })();
+
     return {
         Engine, resolveValue, resolveSourceHref, expandAutoBind, _hydrated: { text: hydratedText, attrs: hydratedAttrs }, getNestedValue, preloadSources, parseSsrState, mock, isTruthy, isSafeIncludePath, dotNameAt, isMockData, isPublicPath, literalFolder, mayInclude, mayIncludeUrl, resolvePathHandle, readFileContent, evaluateCondition, evaluateExpression, filterLocalData,
         toText, RECORD_META, DATE_META, isRecordMeta, stripRecordMeta, sameContent, stampCreate, stampUpdate, sysTime, dateCondition, expandDateFilters,
         sourceFilters, matchCondition, searchOf, matchSearch, hasSearchKey, judgeSources,
         get rootHandle() { return rootHandle; },
         set rootHandle(val) { rootHandle = val; },
-        relationNotices,
+        relationNotices, forms, newId,
         // For Studio's check of the HTML (#130)
         scanPlaceholders, parsePipes, hasNestedPlaceholder, isArithmeticExpression, tokenizeArithmetic, normalizeIncludePath, pipeNames: [...Object.keys(pipes), ...HTML_PIPES],
         navigate: (typeof window !== 'undefined' ? (path, push = true) => window.Bracify.navigate(path, push) : () => { })

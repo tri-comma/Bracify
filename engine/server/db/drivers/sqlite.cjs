@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const BaseAdapter = require('./base.cjs');
-const { RECORD_META, searchOf, matchSearch } = require('../../../lib/engine.cjs');
+const { RECORD_META, searchOf, matchSearch, newId } = require('../../../lib/engine.cjs');
 const { isOwnerField, isCreator } = require('../../ownership.cjs');
 
 // --- Filter building (Data API: `key=val`, `key:ne|gt|gte|lt|lte=val`) ---
@@ -864,7 +864,7 @@ class SQLiteAdapter extends BaseAdapter {
     async _put(entity, id, data) {
         if (!this.db) throw new Error('No DB connected');
         const body = data || {};
-        const recordId = id || body.id || Date.now().toString(36) + Math.random().toString(36).substr(2, 4);
+        const recordId = id || body.id || newId();
         const json = JSON.stringify(body);
         const old = await this._get("SELECT value FROM data_records WHERE entity = ? AND id = ?", [entity, recordId]);
         if (old && old.value === json) return { id: recordId, changed: false };
