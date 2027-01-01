@@ -3,7 +3,8 @@ const fs = require('fs');
 const { Worker } = require('worker_threads');
 const db = require('./db/index.cjs');
 const { locate } = require('./public-path.cjs');
-const { t, number } = require('./studio-i18n/index.cjs');
+const { CodeError } = require('./project-code.cjs');
+const { t, number, current } = require('./studio-i18n/index.cjs');
 
 // Studio side of the check of the HTML (#130, docs/ja/studio.md "チェック"). Registered by studio-data.cjs, so it exists only on
 // the system server (manageProjects).
@@ -73,7 +74,8 @@ class StudioCheck {
         try {
             const job = isPublish && this.studioData.publish.jobs.get(id);
             if (job && job.status === 'running') return null;
-            return this.describe(await this.check(await this.studioData.resolveProjectPath(id)));
+            const root = await this.studioData.resolveProjectPath(id);
+            return this.describe(await this.check(root, id));
         } catch (e) {
             this.logger(`[Studio] check error: ${e && e.message}`);
             return this.describe(FAILED);
@@ -82,13 +84,13 @@ class StudioCheck {
 
     // One check of a folder at a time. A request during one gets the next, because files may have been saved since it began;
     // all of those that wait get the same.
-    check(root) {
+    check(root, id) {
         const run = this.runs.get(root);
         if (run && run.next) return run.next;
         const start = () => {
             const mine = { next: null };
             this.runs.set(root, mine);
-            mine.result = this.runOnce(root).finally(() => { if (!mine.next) this.runs.delete(root); });
+            mine.result = this.runOnce(root, id).finally(() => { if (!mine.next) this.runs.delete(root); });
             return mine.result;
         };
         if (!run) return start();
@@ -96,12 +98,13 @@ class StudioCheck {
         return run.next;
     }
 
-    async runOnce(root) {
+    async runOnce(root, id) {
         const until = Date.now() + this.timeMs;
+        const allowed = id ? await this.studioData.code.allowed(id, root) : null;
         const database = await readDatabase(root, Math.min(DATABASE_MS, this.timeMs));
         if (this.stopped) return FAILED;
         return new Promise((resolve) => {
-            const worker = new Worker(WORKER, { workerData: { root, database, limits: this.limits }, resourceLimits: { maxOldGenerationSizeMb: MEMORY_MB } });
+            const worker = new Worker(WORKER, { workerData: { root, database, allowed, limits: this.limits }, resourceLimits: { maxOldGenerationSizeMb: MEMORY_MB } });
             let last = NOTHING;
             const end = (result) => {
                 clearTimeout(timer);
@@ -140,8 +143,8 @@ class StudioCheck {
         };
     }
 
-    describeItem({ rule, level, file, line, params, pages, pageCount }) {
-        const values = { ...params, names: (params.names || []).join(t('list.separator')) };
+    describeItem({ rule, level, file, line, params, pages, pageCount, reason }) {
+        const values = { ...params, ...(reason ? { reason: CodeError.text(current(), reason.key, reason.params) } : {}), names: (params.names || []).join(t('list.separator')) };
         const list = pages.join(t('list.separator'));
         return {
             isError: level === 'error', isWarning: level !== 'error', file, line,

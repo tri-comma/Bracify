@@ -179,7 +179,8 @@ class StudioProjects {
     async describe(id) {
         const rec = await this.findRecord(id);
         const folder = str(rec.path) ? path.resolve(rec.path) : '';
-        return this.view({ rec, path: folder, stat: folder ? await folders.statFolder(folder) : null });
+        const stat = folder ? await folders.statFolder(folder) : null;
+        return { ...this.view({ rec, path: folder, stat }), code: stat ? await this.studioData.code.summary(rec.id, folder) : null };
     }
 
     // --- Work in progress ---
@@ -377,6 +378,7 @@ class StudioProjects {
             const listed = others.find(p => !p.rec.removed);
             if (listed) throw new UserError(t('folder.usedBy', { name: listed.rec.name }));
             await this.updateUnless(rec, { path: here.path }, check);
+            await this.studioData.code.forget(rec.id); // the code of the other folder has to be looked at
             // A hidden record of this folder has no more use, unless it is the only way back to its published site
             for (const p of others) if (!hasTarget(p.rec)) await db.remove('projects', { id: p.rec.id });
             return projectPage(id, '&notice=folder');
@@ -399,6 +401,7 @@ class StudioProjects {
     async remove(id) {
         const rec = await this.findRecord(id);
         await this.updateUnless(rec, { removed: true, removed_at: this.server.now().toISOString() }, () => this.refuseWork(id, 'Remove'));
+        await this.studioData.code.forget(rec.id);
         await this.server.processManager.stopWhenStarted(id);
         await this.update(id, { status: 'stopped', pid: '' });
         return '/index.html?notice=removed';

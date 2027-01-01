@@ -10,6 +10,7 @@ const { locate, isMissing } = require('../public-path.cjs');
 const { levelOf } = require('../access-meta.cjs');
 const settings = require('../settings.cjs');
 const ownership = require('../ownership.cjs');
+const { scan, namesOf, checkSyntax } = require('../project-code.cjs');
 const { AT, INC, ORIGIN, isNear, checkPage } = require('./rules.cjs');
 
 const LIMITS = { files: 1000, bytes: 1024 * 1024, dataBytes: 5 * 1024 * 1024, records: 5000, items: 200, skipped: 20, text: 80 };
@@ -62,6 +63,8 @@ class Project {
         this.mock = new Set();
         this.forms = null;
         this.access = null; // the same, for what it says about who may see and change data: also with a folder that cannot be read
+        this.code = scan(this.root); // the code of the project (#109): looked at, never run
+        this.coded = this.code.hasCode ? namesOf(this.code) : { hooks: [], sources: [] };
         this.usesMembers = !!settings.effective(this.root).members;
         this.isWhole = true; // whether every file and page could be looked at
         if (database.failed) this.skip('database');
@@ -146,6 +149,8 @@ class Project {
 
     // Every field of an entity, in its records and in the forms; null when they are not all known, or there is no record yet
     fieldsOf(entity) {
+        // Code may give other fields than those that are saved
+        if (this.coded.sources.includes(entity) || this.coded.hooks.includes(entity)) return null;
         const data = this.dataOf(entity);
         if (!this.forms || !data.isKnown || !data.count || data.count > this.limits.records) return null;
         if (!data.all) {
@@ -236,6 +241,21 @@ class Project {
         this.isMockUnread = state === 'unread';
     }
 
+    // The code (docs/ja/hooks.md): allowed is the fingerprint that the user allowed
+    checkCode(allowed) {
+        const { hasCode, files, unused, problems, hash } = this.code;
+        if (!hasCode) return;
+        const add = (rule, level, file, params = {}, line = 1, reason = null) => this.items.set(`${rule}|${file}|${Object.values(params)}`, { rule, level, file, line, pages: new Set(), isPart: false, isHeld: false, params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, shown(v)])), reason });
+        for (const file of files) {
+            const wrong = checkSyntax(file);
+            if (wrong) add('code-syntax', 'error', '_sys/' + file.path, { message: wrong.message }, wrong.line || 1);
+        }
+        for (const folder of ['hooks', 'sources']) if (problems[folder]) add('code-unused', 'warning', '_sys/' + folder, {}, 1, problems[folder]);
+        for (const u of unused) add('code-unused', 'warning', '_sys/' + u.path, {}, 1, u.reason);
+        if (!problems.hooks && !problems.sources && hash !== allowed) add('code-blocked', 'warning', files.length ? '_sys/' + files[0].path : '_sys/' + unused[0].path);
+        for (const name of this.coded.sources) if (this.dataOf(name).count) add('code-data', 'warning', `_sys/sources/${name}.cjs`, { name });
+    }
+
     // --- What was found ---
 
     // where: { attr } or { text }, what is wrong in the element
@@ -295,7 +315,8 @@ class Project {
         const errorCount = items.filter(i => i.level === 'error').length;
         return {
             isDone, errorCount, warningCount: items.length - errorCount,
-            items: items.slice(0, this.limits.items).map(({ rule, level, file, line, params, pages, isPart }) => ({
+            items: items.slice(0, this.limits.items).map(({ rule, level, file, line, params, pages, isPart, reason }) => ({
+                ...(reason ? { reason: { key: reason.key, params: reason.params } } : {}),
                 rule, level, file: shown(file), line, params, pages: isPart ? Array.from(pages).slice(0, 3).map(shown) : [], pageCount: isPart ? pages.size : 0
             })),
             skipped: Array.from(this.skipped.values()).slice(0, this.limits.skipped), skippedCount: this.skipped.size
@@ -404,11 +425,12 @@ async function checkFile(project, rel) {
 
 // onSnapshot(result): what was found up to now, before each page, unless making these takes more than
 // a small part of the time. Resolves the whole result.
-async function check(root, { database = { failed: false, entities: {} }, limits = {}, onSnapshot = () => { } } = {}) {
+async function check(root, { database = { failed: false, entities: {} }, limits = {}, allowed = null, onSnapshot = () => { } } = {}) {
     const project = new Project(path.resolve(root), database, limits);
     const pages = project.collect();
     project.readMock();
     await project.readForms();
+    project.checkCode(allowed);
     let next = 0;
     for (const rel of pages) {
         const from = performance.now();

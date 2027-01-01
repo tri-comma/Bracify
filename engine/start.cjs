@@ -21,10 +21,22 @@ try {
 const rawArgs = process.argv.slice(2);
 const dev = rawArgs.includes('--dev');
 const preview = rawArgs.includes('--studio-preview');
-const args = rawArgs.filter(a => a !== '--dev' && a !== '--studio-preview');
+// --allow-code: the JavaScript of the project may run (#109, docs/ja/hooks.md); --allow-code=<fingerprint>: only the code that Studio
+// showed. There is no environment variable and no file for this: the project must not be able to allow itself.
+const codeFlags = rawArgs.filter(a => a.startsWith('--allow-code'));
+const args = rawArgs.filter(a => a !== '--dev' && a !== '--studio-preview' && !a.startsWith('--allow-code'));
 if (args.length === 0) {
-    console.log('Usage: node engine/start.js <project-path> [port] [--dev]');
+    console.log('Usage: node engine/start.js <project-path> [port] [--dev] [--allow-code]');
     process.exit(1);
+}
+let allowCode = null;
+if (codeFlags.length) {
+    const [, mark] = /^--allow-code(?:=([0-9a-f]{64}))?$/.exec(codeFlags[0]) || [null, ''];
+    if (codeFlags.length > 1 || mark === '') {
+        console.error('Error: write --allow-code once, alone or as --allow-code=<64 hexadecimal digits>.');
+        process.exit(1);
+    }
+    allowCode = mark || true;
 }
 
 const env = process.env;
@@ -41,7 +53,7 @@ console.log(`  Port:    ${port}`);
 console.log(`  Mode:    ${dev ? 'development (watching files)' : 'production'}`);
 
 // Production (default) does not watch files; --dev does, and updates the open pages (#132)
-const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, liveReload: dev, dataDir, host, localOnly: preview, trustProxy });
+const server = new EngineServer(port, console.log, { sqlite3, dev, watch: dev, liveReload: dev, dataDir, host, localOnly: preview, trustProxy, allowCode });
 
 const shutdown = () => {
     server.stop().catch(() => { }).then(() => process.exit(0));

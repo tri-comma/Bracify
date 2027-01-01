@@ -11,6 +11,8 @@ const REFUSALS = {
         adminNoPassword: '保存できるのは管理者だけですが、管理者パスワードが設定されていません。',
         notOwn: '対象が見つからないか、自分が登録したものではありません。', // #113
         ownerDelete: '削除するデータの ID だけを指定してください。',
+        notFound: '対象が見つかりません。', // #109
+        changed: 'ほかの人が先に変更しました。ページを開き直してから、もう一度送ってください。',
         rate: '送信が多すぎます。しばらくしてから送ってください。',
         tooFast: 'もう一度送ってください。',
         token: 'ページを読み込み直してから送ってください。',
@@ -41,6 +43,8 @@ const REFUSALS = {
         adminNoPassword: 'Saving is limited to the administrator, and no admin password is set.',
         notOwn: 'It was not found, or you did not create it.',
         ownerDelete: 'Specify only the id of the record to delete.',
+        notFound: 'It was not found.',
+        changed: 'Somebody else changed this first. Reopen the page and send it again.',
         rate: 'Too many submissions. Please wait a while and try again.',
         tooFast: 'Please send the form again.',
         token: 'Please reload the page and send the form again.',

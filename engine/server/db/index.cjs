@@ -4,6 +4,9 @@ const SQLiteAdapter = require('./drivers/sqlite.cjs');
 const { searchOf, hasSearchKey } = require('../../lib/engine.cjs');
 const { isValidEntityName } = require('../schema-scanner.cjs');
 
+// The drivers that come with Bracify: the only values of a route's `engine` that are used
+const DRIVERS = new Map([['sqlite', SQLiteAdapter]]);
+
 let sqlite3Driver = null;
 
 const setDriver = (driver) => {
@@ -120,12 +123,8 @@ class DbManager {
         const key = JSON.stringify(route);
         if (!this.adapters[key]) {
             try {
-                let DriverClass;
-                if (route.engine === 'sqlite') {
-                    DriverClass = SQLiteAdapter;
-                } else {
-                    DriverClass = require(`./drivers/${route.engine}.cjs`);
-                }
+                const DriverClass = DRIVERS.get(route.engine);
+                if (!DriverClass) throw new Error('not one of the drivers that come with Bracify');
 
                 const adapterOpts = {
                     sqlite3: sqlite3Driver,
@@ -243,6 +242,17 @@ class DbManager {
     async removeOwn(entity, id, creator) {
         const adapter = await this.getAdapterForEntity(entity);
         return this.canTellCreator(adapter, entity) && adapter.removeOwn(entity, id, creator);
+    }
+
+    // For the project's own code (#109): the record with exactly this id, or null
+    async read(entity, id) {
+        return (await this.getAdapterForEntity(entity)).read(entity, id);
+    }
+
+    // A write with a hook and its additions as one operation (see the SQLite driver): the built-in database only
+    async writeTogether(write, adds, now) {
+        if (![write.entity, ...adds.map(a => a.entity)].every(e => this.isBuiltIn(e))) throw new Error('Not in the built-in database');
+        return this.projectDB.writeTogether(write, adds, now);
     }
 
     async exists(entity, id) {
@@ -368,6 +378,9 @@ const save = (entity, id, data) => current.save(entity, id, data);
 const supportsCreator = (entity) => current.supportsCreator(entity);
 const updateOwn = (entity, id, creator, change) => current.updateOwn(entity, id, creator, change);
 const removeOwn = (entity, id, creator) => current.removeOwn(entity, id, creator);
+const read = (entity, id) => current.read(entity, id);
+const writeTogether = (write, adds, now) => current.writeTogether(write, adds, now);
+const isBuiltIn = (entity) => current.isBuiltIn(entity);
 const exists = (entity, id) => current.exists(entity, id);
 const singleId = (entity) => current.singleId(entity);
 const seedState = (entity) => current.seedState(entity);
@@ -378,4 +391,4 @@ const put = (name, data) => current.put(name, data);
 const transaction = (fn) => current.transaction(fn);
 const quickCheck = () => current.quickCheck();
 
-module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, supportsCreator, updateOwn, removeOwn, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };
+module.exports = { setDriver, hasDriver, getDriver, init, close, list, dataVersion, get, put, find, count, save, supportsCreator, updateOwn, removeOwn, read, writeTogether, isBuiltIn, exists, singleId, seedState, routeFailed, remove, openProject, reader, transaction, quickCheck };

@@ -116,6 +116,7 @@ On `POST` / `PUT` the body (including nested `a.b` names) is checked before savi
 - **On failure**: nothing is saved. A form submission (a request that wants HTML) is answered with a 303 to the page it was sent from (the `Referer`, or `data-t-redirect` without one) with `?error=`, and the input and per-field errors come back with it ([showing input errors](#showing-input-errors-back-to-the-form-with-the-input-kept)); JSON clients get `400` and `{ "error": "...", "errors": { ... } }`. Show the message on the page with `{_sys.query.error}`.
 - **Duplicate `id`**: a `POST` carrying an `id` that already exists (in the body or as `?id=`) is refused the same way (`409` for JSON). An `id` that is not a string or a number is rejected with 400 on both `POST` and `PUT`. For [data that records its creators](#the-creator-_created_by-and-_mine), an `id` that anyone but the administrator sends with `POST` is not used, and one is given automatically. To update an existing record use `PUT` (in a form: `action="...?_method=PUT"` plus `<input type="hidden" name="id">`).
 - `DELETE` is not validated. Edits to the HTML take effect without a restart.
+- For data with a [write hook (advanced)](./hooks.md), the hook is called after the validation. When it refuses, the answer is like that of a validation error. Deleting takes an `id` only, and an update of an `id` that does not exist is refused instead of making a record ([details](./hooks.md#when-saving-is-refused)).
 
 ```html
 <form method="POST" action="/_sys/data/books.json" data-t-redirect="/books.html">

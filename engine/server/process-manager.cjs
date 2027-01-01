@@ -62,8 +62,9 @@ class ProcessManager {
 
     /**
      * Start a project server. Resolves to { id, pid, port, path, startedAt }.
+     * allowCode: the fingerprint of the code of the project that the user allowed (#109), or null: then none runs
      */
-    async start(projectId, projectPath, port) {
+    async start(projectId, projectPath, port, { allowCode = null } = {}) {
         if (!projectId && projectId !== 0) throw new UserError(t('error.projectId'));
         projectId = String(projectId);
         // Synchronous guard: check + set before any await
@@ -73,7 +74,7 @@ class ProcessManager {
         if (this.starting.has(projectId)) {
             throw new UserError(t('error.previewStarting'));
         }
-        const job = this.doStart(projectId, projectPath, port);
+        const job = this.doStart(projectId, projectPath, port, allowCode);
         this.starting.set(projectId, job);
         try {
             return await job;
@@ -89,7 +90,7 @@ class ProcessManager {
         return this.stop(id);
     }
 
-    async doStart(projectId, projectPath, port) {
+    async doStart(projectId, projectPath, port, allowCode) {
         if (!projectPath || typeof projectPath !== 'string') throw new UserError(t('error.projectPathRequired'));
         const resolved = path.resolve(projectPath);
         let stat;
@@ -103,7 +104,7 @@ class ProcessManager {
             const actualPort = await this.findFreePort(candidate); // reserves the port
             try {
                 if (this.closed) throw new Error('The server is stopping');
-                return await this.spawnChild(projectId, resolved, actualPort);
+                return await this.spawnChild(projectId, resolved, actualPort, allowCode);
             } catch (e) {
                 if (attempt < 5 && e.code === 'EADDRINUSE') { candidate = actualPort + 1; continue; }
                 throw e;
@@ -113,7 +114,7 @@ class ProcessManager {
         }
     }
 
-    spawnChild(id, projectPath, port) {
+    spawnChild(id, projectPath, port, allowCode = null) {
         return new Promise((resolve, reject) => {
             // Runtime variables of a self-run server (#105) must not leak from Studio's own environment into its
             // preview servers (BRACIFY_DATA_DIR would make every project share one data.db)
@@ -122,7 +123,7 @@ class ProcessManager {
             // Inside the desktop app execPath is Electron: without this the child would open as another app
             if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
             // ipc: start.cjs ends when this channel closes, so a crash of Studio leaves no preview behind
-            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev', '--studio-preview'], {
+            const child = spawn(process.execPath, [START_SCRIPT, projectPath, String(port), '--dev', '--studio-preview', ...(allowCode ? [`--allow-code=${allowCode}`] : [])], {
                 env,
                 stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
                 windowsHide: true

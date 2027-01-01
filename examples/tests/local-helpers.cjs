@@ -56,6 +56,7 @@ class FsDirHandle {
     }
     async getDirectoryHandle(name, options) { return this.get(name, options, true); }
     async getFileHandle(name, options) { return this.get(name, options, false); }
+    async *keys() { yield* fs.readdirSync(this.p); }
     async removeEntry(name) { fs.unlinkSync(path.join(this.p, name)); }
     async isSameEntry(other) { return other.p === this.p; }
     async queryPermission({ mode = 'read' } = {}) { return this.env.permission[mode]; }

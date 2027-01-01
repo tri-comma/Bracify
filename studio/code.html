@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="{t.lang}">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{t.code.title} | Bracify Studio</title>
+    <link data-t-source="project" href="_sys/studio/project.json?project={?project}">
+    <link data-t-source="code" href="_sys/studio/code.json?project={?project}">
+    <link rel="stylesheet" href="/common.css">
+    <script src="bracify.js"></script>
+</head>
+
+<body data-t-include="_parts/layout.html">
+
+    <div data-t-content="main-content">
+        <a href="/project.html?id={?project}" class="back">{t.common.backToProject}</a>
+
+        <span class="section-label">{t.code.title}</span>
+        <h1>{project.name}</h1>
+        <p style="color: var(--text-muted);">{t.code.about}</p>
+
+        <p data-t-if="_sys.query.error" class="message-error">{?error}</p>
+        <p data-t-if="_sys.query.notice=allowed code.isAllowed" class="message-ok">{t.code.allowed}</p>
+        <p data-t-if="_sys.query.notice=revoked !code.isAllowed" class="message-ok">{t.code.revoked}</p>
+        <p data-t-if="!code" class="message-error">{t.code.failed}</p>
+        <p data-t-if="code !code.hasCode">{t.code.none}</p>
+
+        <div class="stack" data-t-if="code.hasCode">
+            <div class="card">
+                <p data-t-if="code.isNew" class="message-warning">{t.code.isNew}</p>
+                <p data-t-if="code.isChanged" class="message-warning">{t.code.isChanged}</p>
+                <p data-t-if="code.isAllowed" class="message-ok">{t.code.isAllowed}</p>
+                <p data-t-list="code.problems" class="message-error">{code.problems.text}</p>
+                <p data-t-if="code.problems._length:gt=0" class="hint">{t.code.problems}</p>
+                <p><strong>{t.code.warning}</strong> {t.code.warningPublish}</p>
+
+                <form data-t-if="code.canAllow" method="POST" action="/_sys/studio/code/allow?project={?project}">
+                    <input type="hidden" name="hash" value="{code.hash}">
+                    <p class="hint">{t.code.allowHelp}</p>
+                    <span class="wait"><button type="submit" class="btn-primary">{t.code.allow}</button></span>
+                </form>
+                <form data-t-if="code.canRevoke" method="POST" action="/_sys/studio/code/revoke?project={?project}">
+                    <p class="hint">{t.code.revokeHelp}</p>
+                    <button type="submit" class="btn-secondary">{t.code.revoke}</button>
+                </form>
+            </div>
+
+            <div class="card" data-t-if="code.hasUnused">
+                <span class="section-label">{t.code.unused}</span>
+                <p class="hint">{t.code.unusedHelp}</p>
+                <ul>
+                    <li data-t-list="code.unused" class="wrap">{code.unused.text}</li>
+                </ul>
+            </div>
+
+            <div class="card" data-t-if="code.files._length:gt=0">
+                <span class="section-label">{t.code.files}</span>
+                <p class="hint">{t.code.filesHelp}</p>
+                <div data-t-list="code.files">
+                    <h3><code>{code.files.name}</code></h3>
+                    <p data-t-if="code.files.isEmpty" class="hint">{t.code.empty}</p>
+                    <pre data-t-if="!code.files.isEmpty" class="program">{code.files.text}</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</body>
+
+</html>

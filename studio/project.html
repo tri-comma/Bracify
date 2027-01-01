@@ -71,6 +71,17 @@
                 </div>
             </div>
 
+            <div class="card" data-t-if="project.code">
+                <span class="section-label">{t.code.title}</span>
+                <p><strong>{t.project.hasCode}</strong></p>
+                <p data-t-if="project.code.isNew" class="message-warning">{t.project.codeNew}</p>
+                <p data-t-if="project.code.isChanged" class="message-warning">{t.project.codeChanged}</p>
+                <p data-t-if="project.code.isAllowed" class="hint">{t.project.codeAllowed}</p>
+                <div class="actions">
+                    <a href="code.html?project={project.id}" class="btn-secondary">{t.project.reviewCode}</a>
+                </div>
+            </div>
+
             <div class="card" data-t-if="project.missing project.running">
                 <form method="POST" action="/_sys/server/stop">
                     <input type="hidden" name="id" value="{project.id}">

@@ -26,6 +26,8 @@ const { isPublicPath, pagePath, isSamePage, locate, isDataFile, readInclude } = 
 const { secretNames, normalName } = require('./secret-names.cjs');
 const ownership = require('./ownership.cjs');
 const { logUrl, maskUrl, logText } = require('./log-text.cjs');
+const { ProjectCode } = require('./project-code.cjs');
+const codeRun = require('./code-run.cjs');
 const qs = require('qs');
 
 // _sys.query for SSR, built from the raw URL exactly like the client (Object.fromEntries(url.searchParams)):
@@ -162,6 +164,10 @@ class EngineServer {
         // The constructor default stays "dev" so code that builds a server without options keeps writing freely.
         this.dev = options.dev !== undefined ? !!options.dev : (options.watch !== false);
         this.dataDir = options.dataDir || null;
+        // The permission to run the JavaScript of the project (#109): true, a fingerprint, or null. codeTimeoutMs is a test seam.
+        this.allowCode = options.allowCode || null;
+        this.codeTimeoutMs = options.codeTimeoutMs;
+        this.code = null;
         this.templatesDir = options.templatesDir || null; // Studio only: the templates of "New project" (#111)
         // Studio answers this computer only (#129)
         this.host = options.host || (options.manageProjects ? '127.0.0.1' : null);
@@ -553,6 +559,11 @@ class EngineServer {
                 const ctx = await context();
                 return deny(status, messages.refusal(ctx.lang, key), null);
             };
+            // A write that the code of the project (#109) refused or could not take: see code-run.cjs
+            const refuseCode = async (refusal) => {
+                const text = codeRun.refusalText(this, refusal, (await context()).lang);
+                return deny(refusal.status, text, refusal.field ? Object.fromEntries([[refusal.field, text]]) : undefined);
+            };
             // Validation errors ([{ field, code, params }]): one message per field, the summary joins them in field order
             const refuseValidation = async (list) => {
                 const { errors, summary } = forms.errorTexts(list, await context());
@@ -697,9 +708,11 @@ class EngineServer {
                 if (confirmSave) {
                     const cookieKey = auth.getCookie(req.headers.cookie, CONFIRM_COOKIE);
                     const entry = this.confirm.get(cookieKey);
+                    let answer = null;
                     // The visitor goes back to the confirmation page with the message of a refused save
-                    const backToConfirm = (status, key) => {
-                        const text = messages.refusal(entry.lang, key);
+                    const backToConfirm = (status, key) => answerConfirm(status, messages.refusal(entry.lang, key));
+                    const answerConfirm = (status, text) => {
+                        answer = { status, text };
                         if (!wantsHtml()) return res.status(status).json({ error: text });
                         return res.redirect(303, this.withError(entry.confirmPath, text));
                     };
@@ -714,7 +727,11 @@ class EngineServer {
                     // The input of a member is saved by that member only (#112). The entry stays as it is.
                     if (!this.isOwn(entry, req)) return await refuseAccess('user');
                     // A second send of the same input (double click, Back button) goes to the done page without saving again
-                    if (entry.done) return res.redirect(303, entry.redirect);
+                    // (data with a write hook: the first one may still be running, and may refuse, #109)
+                    if (entry.done) {
+                        const first = entry.saving && await entry.saving;
+                        return first ? answerConfirm(first.status, first.text) : res.redirect(303, entry.redirect);
+                    }
                     // An input made through a write that only the administrator (or a member) may make is saved only while the administrator
                     // (or a member) is logged in (#106): after a logout nobody can finish it. The entry stays as it is.
                     if (entry.access !== 'public' && this.enforceAccess && !req.bracifyUser && !(entry.access === 'user' && req.bracifyMember)) {
@@ -722,8 +739,11 @@ class EngineServer {
                     }
                     // Marked before anything is awaited: a concurrent send of the same input finds it done
                     entry.done = true;
-                    let saved = false;
+                    let saved = false, tellOthers = null;
                     try {
+                        const gate = codeRun.gate(this, entity);
+                        if (gate) entry.saving = new Promise((resolve) => { tellOthers = resolve; });
+                        if (gate && gate.refusal) return answerConfirm(gate.refusal.status, codeRun.refusalText(this, gate.refusal, entry.lang));
                         let capInfo = null;
                         if (entry.access !== 'admin') {
                             const count = await db.count(entity, {});
@@ -732,6 +752,12 @@ class EngineServer {
                                 return backToConfirm(429, 'cap');
                             }
                             capInfo = { cap: limits.publicMaxRecords, count };
+                            // The input step counted the first send. A hook runs at every further one, so those count as sends too (#109).
+                            if (gate && entry.isSentBefore && this.sendLimiter.hit(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') {
+                                this.getProtectionStats().refuse('rate');
+                                return backToConfirm(429, 'rate');
+                            }
+                            entry.isSentBefore = true;
                         }
                         // The forms may have changed since the input step, so the fields are looked at again. The creator is who saves it.
                         const isVisitor = entry.access !== 'admin';
@@ -749,21 +775,34 @@ class EngineServer {
                         let record = checked.errors ? pending : limited(checked.body);
                         const notifyPlan = await this.notifyPlan(entity, req, entry.inputPage);
                         const now = this.now().toISOString(); // the time of this save, not of the input (#122)
-                        if (notifyPlan) record.received_at = now;
+                        if (notifyPlan && !gate) record.received_at = now;
                         const recordId = ownId(record);
                         if (badId(recordId)) return backToConfirm(400, 'badId');
                         if (recordId !== undefined && recordId !== '' && await db.exists(entity, recordId)) return backToConfirm(409, 'duplicateId');
-                        record = Bracify.stampCreate(record, now);
                         const maker = rules.isRecorded && !req.bracifyUser ? this.memberId(req) : '';
-                        const savedId = await db.save(entity, null, maker ? ownership.stampCreator(record, maker) : record);
+                        const stamped = (r) => { const out = Bracify.stampCreate(r, now); return maker ? ownership.stampCreator(out, maker) : out; };
+                        let savedId, after = null;
+                        if (gate) {
+                            const done = await codeRun.write(this, req, { hook: gate.hook, entity, action: 'create', id: recordId, full: record, before: null, stamp: (r) => stamped(notifyPlan ? { ...r, received_at: now } : r) });
+                            if (done.refusal) return answerConfirm(done.refusal.status, codeRun.refusalText(this, done.refusal, entry.lang));
+                            ({ id: savedId, record, after } = done);
+                        } else {
+                            savedId = await db.save(entity, null, stamped(record));
+                            record = Bracify.stampCreate(record, now);
+                        }
                         saved = true;
                         this.logger(`[Confirm] ${entity}: saved`);
                         if (capInfo) this.getProtectionStats().nearCap(entity, capInfo.count + 1, capInfo.cap);
                         res.redirect(303, entry.redirect);
                         if (notifyPlan) this.startNotification(entity, req, notifyPlan, savedId, record);
+                        if (after) after();
                     } finally {
                         // A save that did not happen leaves the input as it was: the visitor can send it again
                         if (!saved) entry.done = false;
+                        if (tellOthers) {
+                            entry.saving = null;
+                            tellOthers(saved ? null : answer || { status: 500, text: messages.refusal(entry.lang, 'internal') });
+                        }
                     }
                     return;
                 }
@@ -806,6 +845,10 @@ class EngineServer {
                         capToCheck = { cap: capToCheck, count: existingCount };
                     }
                 }
+                // The code of the project (#109): asked here, so that a visitor who may not write learns nothing about it, and the input step of
+                // a confirmation page is refused like the save
+                const gate = isWrite ? codeRun.gate(this, entity) : null;
+                if (gate && gate.refusal) return await refuseCode(gate.refusal);
                 const sentId = ownId(req.body); // of an update: a field of its own, whatever the forms have
                 if (isRecorded) unflattenedBody = limitFields(unflattenedBody);
                 const isKnown = isRecorded && publicWrite ? scope.has : undefined;
@@ -848,11 +891,20 @@ class EngineServer {
                         // A create to an entity with a data-t-notify form records the time it was received (server time, #108)
                         const notifyPlan = await this.notifyPlan(entity, req);
                         const now = this.now().toISOString();
-                        if (notifyPlan) unflattenedBody.received_at = now;
                         // The files go to their ids only now that nothing can refuse the send any more; a failed save removes them again
-                        for (const s of await storeFiles(prepared.send, publicWrite ? 'admin' : 'public')) schemaScanner.setPath(unflattenedBody, s.field, s.value);
-                        unflattenedBody = Bracify.stampCreate(unflattenedBody, now); // _created_at / _updated_at (#122)
-                        const savedId = await db.save(entity, null, makerId ? ownership.stampCreator(unflattenedBody, makerId) : unflattenedBody);
+                        const putFiles = async (record) => { for (const s of await storeFiles(prepared.send, publicWrite ? 'admin' : 'public')) schemaScanner.setPath(record, s.field, s.value); };
+                        const stamped = (r) => { const out = Bracify.stampCreate(r, now); return makerId ? ownership.stampCreator(out, makerId) : out; };
+                        let savedId, after = null;
+                        if (gate) {
+                            const done = await codeRun.write(this, req, { hook: gate.hook, entity, action: 'create', id: bodyId, full: unflattenedBody, before: null, putFiles, stamp: (r) => stamped(notifyPlan ? { ...r, received_at: now } : r) });
+                            if (done.refusal) return await refuseCode(done.refusal);
+                            ({ id: savedId, record: unflattenedBody, after } = done);
+                        } else {
+                            if (notifyPlan) unflattenedBody.received_at = now;
+                            await putFiles(unflattenedBody);
+                            savedId = await db.save(entity, null, stamped(unflattenedBody));
+                            unflattenedBody = Bracify.stampCreate(unflattenedBody, now); // _created_at / _updated_at (#122)
+                        }
                         committed = true;
                         // A project registered in Studio gets this computer's time zone, unless it has one (#122)
                         if (this.manageProjects && entity === 'projects' && typeof unflattenedBody.path === 'string' && unflattenedBody.path) settings.ensureTimeZone(path.resolve(unflattenedBody.path));
@@ -860,6 +912,7 @@ class EngineServer {
                         res.redirect(redirect);
                         // Only now, after the answer: a notification never delays or breaks the save (#108)
                         if (notifyPlan) this.startNotification(entity, req, notifyPlan, savedId, unflattenedBody);
+                        if (after) after();
                         break;
                     }
                     case 'PUT': {
@@ -874,6 +927,9 @@ class EngineServer {
                         const found = (await db.find(entity, { id: updateId }, ownerId ? { creator: ownerId } : undefined))[0];
                         // The same answer for a record of somebody else and for none: nobody learns which ids there are
                         if (isOwnWrite && !found) return await refuse(404, 'notOwn');
+                        // With a hook, no record is made here: it would be told that this is an update (#109)
+                        if (gate && !found) return await refuse(404, 'notFound');
+                        const asRead = gate && structuredClone(found);
                         const existing = found || {};
                         // A password field sent empty counts as not sent, unless the page showed its value (data-t-shown): the stored
                         // value stays. Without knowing the password fields, no update may empty a stored value.
@@ -911,11 +967,21 @@ class EngineServer {
                         const choices = ssrData.choiceNamesOf(await this.schemaOf(req).catch(() => null), entity);
                         if (!secret.refillLists(existing, merged, choices)) return await refuse(400, 'passwordList');
                         forms.applyListed(merged, checked, listed);
-                        const stored = await storeFiles(prepared.send, publicWrite ? 'admin' : 'public');
-                        for (const s of stored) schemaScanner.setPath(merged, s.field, s.value);
+                        let stored = [], after = null;
+                        const putFiles = async (record) => {
+                            stored = await storeFiles(prepared.send, publicWrite ? 'admin' : 'public');
+                            for (const s of stored) schemaScanner.setPath(record, s.field, s.value);
+                        };
+                        if (gate) {
+                            ownership.keepCreator(existing, merged);
+                            const now = this.now().toISOString();
+                            const done = await codeRun.write(this, req, { hook: gate.hook, entity, action: 'update', id: updateId, full: merged, before: asRead, putFiles, stamp: (r) => Bracify.stampUpdate(asRead, r, now) });
+                            if (done.refusal) return await refuseCode(done.refusal);
+                            after = done.after;
+                        } else await putFiles(merged);
                         // An update that changes nothing is not saved, so neither its time nor the state of the data file changes (#122)
                         ownership.keepCreator(existing, merged);
-                        if (!found || !Bracify.sameContent(existing, merged)) {
+                        if (!gate && (!found || !Bracify.sameContent(existing, merged))) {
                             const now = this.now().toISOString();
                             // Asked again while it is written: the record may have changed since it was read
                             if (ownerId) {
@@ -930,6 +996,7 @@ class EngineServer {
                             await uploads.releaseUnreferenced(uploadsDir, entity, replaced, () => db.find(entity, {}), fileInfo.nameList);
                         }
                         res.redirect(redirect);
+                        if (after) after();
                         break;
                     }
                     case 'DELETE': {
@@ -939,6 +1006,19 @@ class EngineServer {
                         const reserved = ['_limit', '_offset', '_sort', '_order', '_fields'];
                         let deleteFilters = Bracify.expandDateFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => !reserved.includes(k))), limits.timeZone);
                         if (Object.keys(deleteFilters).length === 0) return await refuse(400, 'deleteNoFilter');
+                        // With a hook: one record, by its id (#109)
+                        if (gate) {
+                            const { id, ...others } = deleteFilters;
+                            if (Object.keys(others).length || typeof id !== 'string' || !id) return await refuse(400, 'ownerDelete');
+                            const record = ownerId ? (await db.find(entity, { id }, { creator: ownerId }))[0] : await db.read(entity, id);
+                            if (!record) return isOwnWrite ? await refuse(404, 'notOwn') : res.redirect(redirect);
+                            const done = await codeRun.write(this, req, { hook: gate.hook, entity, action: 'delete', id, full: record, before: record });
+                            if (done.refusal) return await refuseCode(done.refusal);
+                            await uploads.releaseUnreferenced(uploadsDir, entity, fileInfo.candidates(record), () => db.find(entity, {}), fileInfo.nameList);
+                            res.redirect(redirect);
+                            done.after();
+                            break;
+                        }
                         if (isOwnWrite) {
                             const { id, ...others } = deleteFilters;
                             if (Object.keys(others).length || typeof id !== 'string' || !id) return await refuse(400, 'ownerDelete');
@@ -1002,12 +1082,8 @@ class EngineServer {
                 const id = body.id;
                 const projects = this.studioData.projects;
                 const record = await projects.findRecord(id);
-                if (action === 'start') {
-                    const projectPath = record.path ? path.resolve(record.path) : '';
-                    const info = await this.processManager.start(id, projectPath, record.port);
-                    // A port saved while the preview was starting is the user's, for the next start
-                    await projects.update(id, (now) => ({ status: 'running', pid: info.pid, ...(String(now.port) === String(record.port) ? { port: info.port } : {}) }));
-                } else {
+                if (action === 'start') await this.startPreview(record.id);
+                else {
                     await this.processManager.stop(id);
                     await projects.update(id, { status: 'stopped', pid: '' });
                 }
@@ -1275,11 +1351,13 @@ class EngineServer {
     // protectedPage: only the administrator can see the page (known before the rendering), so it gets the password fields;
     // state: what the page state holds (all of `data` when it is not given)
     async renderPage(req, html, data, { fetcher, finish, sources, failedEntities, limitedEntities, protectedPage = false, state = data } = {}) {
+        const codeFailures = []; // data sources of the project that failed (#109)
         // Spam protection (#124): runs on every render, after the cached composed template was used, so no token is ever cached
         let hasProtectedForm = false;
         const beforeSerialize = (document) => {
             if (!this.manageProjects) hasProtectedForm = this.injectProtectionFields(document);
             if (finish) finish(document);
+            if (this.dev) codeRun.addNote(document, codeFailures);
             this.injectShownNames(document, passwordsOf, protectedPage);
             if (this.live) this.live.addTag(document, req, data._sys);
             this.addState(document, state);
@@ -1326,6 +1404,7 @@ class EngineServer {
                 hiddenFields: (entity) => this.hiddenFields(entity, { showFiles: !!req.bracifyUser || this.dev, protectedPage }, req),
                 attempts: this.passwordAttempts(req),
                 timeZone,
+                codeSource: this.code && ((name) => codeRun.sourceReader(this, req, name, codeFailures)),
                 feeds: this.feeds(),
                 failedEntities, limitedEntities,
                 logger: this.logger
@@ -2183,6 +2262,22 @@ class EngineServer {
         }
     }
 
+    // Studio: starts the preview of a project, with the code that the user allowed (#109)
+    async startPreview(id) {
+        const { projects, code } = this.studioData;
+        for (;;) {
+            const record = await projects.findRecord(id);
+            const projectPath = record.path ? path.resolve(record.path) : '';
+            const allowCode = await code.allowed(record.id, projectPath);
+            const info = await this.processManager.start(id, projectPath, record.port, { allowCode });
+            // A port saved while the preview was starting is the user's, for the next start
+            await projects.update(id, (now) => ({ status: 'running', pid: info.pid, ...(String(now.port) === String(record.port) ? { port: info.port } : {}) }));
+            // Allowed or revoked while it was starting: once more
+            if (await code.allowed(record.id, projectPath) === allowCode || (this.processManager.get(id) || {}).pid !== info.pid) return;
+            await this.processManager.stop(id);
+        }
+    }
+
     async setCurrentProjectPath(projectPath) {
         this.currentProjectPath = projectPath;
         this.logger(`[Bracify] Setting project: ${projectPath}`);
@@ -2196,6 +2291,9 @@ class EngineServer {
             this.watcher = null;
         }
 
+        if (this.code) this.code.close();
+        this.code = null;
+
         // Clear cache
         this.templateCache.clear();
         this.templateGen++;
@@ -2208,6 +2306,9 @@ class EngineServer {
             await this.reconcileProjects();
             // Temp files of a send that never finished (a crash) are removed after an hour (#107)
             if (!this.manageProjects) await uploads.sweepTmp(this.uploadsDir());
+
+            // (Studio has no code of its own, and never runs that of a project)
+            if (!this.manageProjects) this.code = new ProjectCode(projectPath, { allow: this.allowCode, dev: this.dev, logger: this.logger, timeoutMs: this.codeTimeoutMs });
 
             // Start watcher for hot-reload of cache; off in production mode
             if (this.watch) {
@@ -2277,6 +2378,7 @@ class EngineServer {
                 this.server = null;
                 await db.close();
                 await this.memberRoutes.close();
+                if (this.code) this.code.close();
                 this.logger('[Bracify] Server stopped');
                 resolve();
             });

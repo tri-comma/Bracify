@@ -705,7 +705,8 @@ class SQLiteAdapter extends BaseAdapter {
 
     // Splits Data API filters into reserved control parameters and data filters, and builds the shared WHERE clause.
     // Returns null when the query matches nothing (blank `id` filter).
-    parseQuery(entity, filters) {
+    // literal: a `*` in a value is an ordinary character
+    parseQuery(entity, filters, { literal = false } = {}) {
         const q = { limit: null, offset: null, sort: null, order: 'ASC', fields: null, sql: "WHERE entity = ?", params: [entity] };
         const dataFilters = {};
         for (const [key, val] of Object.entries(filters)) {
@@ -725,7 +726,7 @@ class SQLiteAdapter extends BaseAdapter {
             else dataFilters[key] = val;
         }
         for (const [key, val] of Object.entries(dataFilters)) {
-            q.sql += buildFilter(key, val, q.params);
+            q.sql += buildFilter(key, val, q.params, !literal);
         }
         return q;
     }
@@ -735,8 +736,8 @@ class SQLiteAdapter extends BaseAdapter {
     }
 
     // parseQuery with the condition on the creator (options.creator)
-    _ownQuery(entity, filters, { creator } = {}) {
-        const q = this.parseQuery(entity, filters);
+    _ownQuery(entity, filters, { creator, literal } = {}) {
+        const q = this.parseQuery(entity, filters, { literal });
         if (!q || creator === undefined) return q;
         if (typeof creator !== 'string' || !creator) return null;
         q.sql += IS_CREATOR;
@@ -899,6 +900,56 @@ class SQLiteAdapter extends BaseAdapter {
         const row = await this._get("SELECT id, value FROM data_records WHERE entity = ? AND id = ?", [entity, String(id)]);
         const record = row && JSON.parse(row.value);
         return isCreator(record, creator) ? { ...record, id: row.id } : null;
+    }
+
+    // The record with exactly this id, or null
+    async read(entity, id) {
+        await this.syncSeed(entity);
+        const row = await this._get("SELECT id, value FROM data_records WHERE entity = ? AND id = ?", [entity, String(id)]);
+        return row ? { ...JSON.parse(row.value), id: row.id } : null;
+    }
+
+    // One write of an entity with a write hook (#109), together with the additions the hook asked for (ctx.data.add): all of it, or
+    // nothing. write: { action: 'create' | 'update' | 'delete', entity, id, record, expect }; `expect` is the JSON of the record that
+    // the hook was given as the one before. adds: [{ entity, id, field, amount, min }], done in this order. now: the time of the
+    // write. Resolves { id }, or { refused: 'duplicate' | 'changed' | 'add' | 'notNumber', at (of adds) }.
+    async writeTogether(write, adds, now) {
+        const { action, entity, record } = write;
+        // Before the transaction: syncing has transactions of its own, and they are queued behind this one
+        for (const name of new Set([entity, ...adds.map(a => a.entity)])) await this.syncSeed(name);
+        const refuse = (refused, at) => { throw Object.assign(new Error(refused), { refusal: { refused, at } }); };
+        const rowOf = async (name, id) => {
+            const row = await this._get("SELECT id, value FROM data_records WHERE entity = ? AND id = ?", [name, String(id)]);
+            return row ? { id: row.id, value: JSON.parse(row.value) } : null;
+        };
+        try {
+            return await this._tx(async () => {
+                let id = write.id;
+                if (action === 'create') {
+                    if (id === undefined || id === null || id === '') id = newId();
+                    if (await rowOf(entity, id)) refuse('duplicate');
+                } else {
+                    const stored = await rowOf(entity, id);
+                    if (!stored || JSON.stringify({ ...stored.value, id: stored.id }) !== write.expect) refuse('changed');
+                }
+                for (const [at, { entity: name, id: target, field, amount, min }] of adds.entries()) {
+                    const stored = await rowOf(name, target);
+                    if (!stored) refuse('add', at);
+                    const value = Object.prototype.hasOwnProperty.call(stored.value, field) ? stored.value[field] : undefined;
+                    if (typeof value !== 'number' || !Number.isFinite(value + amount)) refuse('notNumber', at);
+                    if (min !== undefined && value + amount < min) refuse('add', at);
+                    await this._put(name, stored.id, { ...stored.value, [field]: value + amount, _updated_at: now });
+                    await this._markChanged(name);
+                }
+                if (action === 'delete') await this._run("DELETE FROM data_records WHERE entity = ? AND id = ?", [entity, String(id)]);
+                else id = (await this._put(entity, id, record)).id;
+                await this._markChanged(entity);
+                return { id };
+            });
+        } catch (e) {
+            if (e.refusal) return e.refusal;
+            throw e;
+        }
     }
 
     async exists(entity, id) {

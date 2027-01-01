@@ -7,6 +7,7 @@
     <title>{t.restore.title} | Bracify Studio</title>
     <link data-t-source="restore" href="_sys/studio/restore.json?project={?project}&backup={?backup}">
     <link data-t-source="datafile" href="_sys/studio/datafile.json?project={?project}">
+    <link data-t-source="codenote" href="_sys/studio/code.json?project={?project}&for=note">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -56,6 +57,7 @@
                 </table>
             </div>
             <div class="card">
+                <p data-t-if="codenote.text" class="message-warning">{codenote.text}</p>
                 <p data-t-if="restore.missingFiles" class="message-warning">{restore.missingFilesText}</p>
                 <p class="hint">{t.restore.backupFirst}</p>
                 <div class="actions">

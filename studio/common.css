@@ -538,3 +538,34 @@ button.btn-secondary {
 .findings p {
     margin: 0 0 0.25rem;
 }
+
+/* The code of a project (#109): all of it is shown, so long lines wrap */
+.program {
+    margin: 0 0 1.5rem;
+    padding: 1rem;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.35);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    tab-size: 4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* "Allow" cannot be pressed in the first second, by the mouse or the keyboard, so that a click meant for something else does not hit it */
+.wait {
+    display: inline-block;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.wait>button {
+    animation: wait 1s step-end;
+}
+
+@keyframes wait {
+    from {
+        visibility: hidden;
+    }
+}

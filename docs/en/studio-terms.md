@@ -29,6 +29,7 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Publish | 公開 | Putting the site on your own server for everyone |
 | Refused send | 拒否した送信 | A form that was sent and turned away as spam |
 | Log | ログ（記録） | The record of what Studio and the previews did |
+| Code | プログラム | JavaScript in a project (advanced; [hooks and data sources](./hooks.md)) |
 
 ## Names on the screens and buttons
 
@@ -116,6 +117,16 @@ Use the words of this table when you change or add a text of Studio. The names o
 | Port | ポート |
 | Protection | スパム対策 |
 | Remove from list | 一覧から外す |
+
+### Code (only for projects that have it)
+
+| English screens | Japanese screens |
+|---|---|
+| Code | プログラム |
+| This project contains code | このプロジェクトはプログラムを含みます |
+| Review code | プログラムを確認 |
+| Allow | 許可する |
+| Revoke | 許可を取り消す |
 
 ### Data Manager
 

@@ -146,6 +146,12 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### Features
 
+- **For people who write JavaScript: write hooks and custom data sources** (optional): a file in `_sys/hooks` can calculate,
+  check or refuse what a form saves, and change a stock number together with it. A file in `_sys/sources` can make the data of
+  a page. Nobody else needs this. The code never runs until you look at it in Studio ("Review code" on the project screen) and
+  allow it, and it stops when it changes. Until then, saving data that has a hook is refused. The check in Studio also finds
+  mistakes in these files. Static exports and local mode do not run them
+  ([Write hooks and custom data sources](docs/en/hooks.md)) (#109)
 - **Members** (#112): visitors can register and log in to your site, with HTML forms and Studio only.
   - "Members" on the page of a project in Studio decides who can become a member: nobody (as it is at first), only people you add,
     or anyone. You can add, stop and delete members there, and reset their passwords.
@@ -385,6 +391,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - Stopping a preview could take a long time while a browser was still connected to it (#132).
 - Security: the files of the data folder are never public, wherever that folder is. They are left out of what the server
   serves, of publishing and of the static export.
+- The database settings use only the drivers that come with Bracify (`sqlite` for now). With any other `engine`, the built-in
+  database is used, as before.
 
 ### 日本語
 
@@ -514,6 +522,11 @@ change needs nothing from you. Otherwise check these in order. The other changes
 
 #### 機能
 
+- **JavaScript を書く人向けの、書き込みフックとカスタムデータソース**（任意）: `_sys/hooks` のファイルで、フォームから保存する内容を
+  計算・検査したり、断ったり、在庫の数を一緒に変えたりできます。`_sys/sources` のファイルで、ページに出すデータを作れます。
+  ほかの人には必要ありません。プログラムは、Studio で中身を見て許可するまで動かず（プロジェクトの画面の「プログラムを確認」）、
+  中身が変わると止まります。許可するまで、フックのあるデータの保存は断ります。Studio の「チェック」で、書き間違いも見つかります。
+  静的サイトの書き出しとローカルモードでは動きません（[フックとデータソース](docs/ja/hooks.md)）（#109）
 - **会員** (#112): サイトを見る人が、登録してログインできるようになりました。HTML のフォームと Studio の画面だけで作れます。
   - Studio のプロジェクトの画面の「会員」で、だれが会員になれるかを選びます（使わない（はじめの状態）・管理者が追加した人だけ・だれでも
     登録できる）。会員の追加・停止・削除と、パスワードの再設定もできます。
@@ -736,6 +749,8 @@ change needs nothing from you. Otherwise check these in order. The other changes
 - ブラウザがつながったままだと、プレビューの停止がなかなか終わらないことがあったのを直しました（#132）。
 - セキュリティ: データのフォルダのファイルは、フォルダの置き場所にかかわらず公開しません。サーバーの配信にも、公開にも、静的な書き出しにも
   入りません。
+- データベースの設定では、Bracify に同梱のドライバー（今は `sqlite`）だけを使います。ほかの `engine` を書いたときは、今までどおり
+  組み込みのデータベースを使います。
 
 ## [0.2.0] - 2026-10-30
 

@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{t.import.title} | Bracify Studio</title>
     <link data-t-source="check" href="_sys/studio/import.json?project={?project}&entity={?entity}&import={?import}">
+    <link data-t-source="codenote" href="_sys/studio/code.json?project={?project}&entity={?entity}&for=note">
     <link rel="stylesheet" href="/common.css">
     <script src="../bracify.js"></script>
 </head>
@@ -17,6 +18,7 @@
 
         <span class="section-label">{t.import.title}</span>
         <h1>{?entity}</h1>
+        <p data-t-if="codenote.text" class="message-warning">{codenote.text}</p>
 
         <div class="card" data-t-if="!check">
             <p class="message-error">{t.import.checkFailed}</p>
