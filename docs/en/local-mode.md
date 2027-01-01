@@ -74,6 +74,7 @@ The following are refused, and nothing is saved, so that nothing is stored in a 
 - A form with `data-t-confirm`, and the form of its confirmation page
 - A form with `data-t-access="user"` or `"owner"` (members cannot log in, so who made the record cannot be stored)
 - A form with unusual `[ ]` in its field names (`items[][name]`, or `a` mixed with `a[b]`; write them with dots, as in `items.0.name`)
+- A form for data that has a [write hook](./hooks.md) (advanced; code runs on the server only). When the folder has `_sys/hooks` but it cannot be read, no form is saved
 
 #### Differences from the server
 
@@ -98,6 +99,10 @@ While trying things out, save either in local mode or in the preview, not both, 
 ### External feeds
 
 External feeds (RSS / Atom) written in `data-t-source` cannot be fetched in local mode and become an empty list, because most services do not let a browser read their data directly from another site. Check the display in the Studio preview (the server) ([external feeds](./attributes.md#external-feeds-rss--atom)).
+
+### Custom data sources (advanced)
+
+[Custom data sources](./hooks.md#custom-data-sources) run on the server only, so in local mode they are empty lists, with a notice on the screen (also with `data-t-required`, the page does not change to `404.html`). A data file of the same name is not used.
 
 ### Login and members
 

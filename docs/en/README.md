@@ -23,3 +23,4 @@ This is the Bracify reference. The Japanese version is the master copy: [docs/ja
 - [Inbox and notifications](./notify.md): an inbox for form sends, email notification and auto-reply (`data-t-notify`, `data-t-autoreply`), webhook
 - [File uploads](./files.md): saving images and documents with `<input type="file">`, file validation, serving and who can see files
 - [Exporting, importing and backing up data](./data-transfer.md): in Studio, export data to CSV or JSON, import a table from Excel and the like, make and restore backups, and search records
+- [Write hooks and custom data sources (advanced)](./hooks.md): adding steps around saving, and data sources, in JavaScript; how code is allowed

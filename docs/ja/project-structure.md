@@ -21,6 +21,8 @@ project/
     ├── data.db         # データベース本体
     ├── backups/        # Studio で作ったデータのバックアップ
     ├── members/        # 会員（accounts.db。データとは別）
+    ├── hooks/          # 任意・上級者向け: 書き込みフック（hooks.md）
+    ├── sources/        # 任意・上級者向け: カスタムデータソース（hooks.md）
     └── data/           # データのファイル（Data API のデータ。data.db とそろう）
         └── articles.json
 ```

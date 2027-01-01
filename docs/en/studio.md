@@ -110,6 +110,12 @@ If the list file is damaged and cannot be opened, you can choose "Start with a n
   - "Protection" on the project screen: from the `protection.json` written by the preview server (in the project's `_sys`), it shows today's and the total refused sends (per reason) and the entities above 80% of the cap. SSR data source: `_sys/studio/protection.json?project=<id>`.
   - SSR data source: `_sys/studio/settings.json?project=<id>`. It returns the saved values (`{settings.maxLimit}`), the values in effect (`{settings.effective.maxLimit}`), the defaults (`{settings.defaults.maxLimit}`) and the name of an overriding environment variable (`{settings.env.maxLimit}`, empty when none).
   - Like the other `/_sys/studio/*` features, it works only on the system server (Studio) (404 elsewhere), and a POST whose `Origin` differs from `Host` is refused with 403.
+- **Code** (advanced; [allowing code](./hooks.md#allowing-code)):
+  - Only for a project with something in `_sys/hooks` or `_sys/sources`, the project screen shows "This project contains code" and "Review code". Nothing is shown for other projects.
+  - The screen is `studio/code.html?project=<id>`. It shows the names and the content of all the files (invisible characters, such as those that change the direction of text, are made visible; long lines are wrapped, and long runs of spaces or empty lines are marked), the files that cannot be used and why, and whether the code is allowed.
+  - `POST /_sys/studio/code/allow?project=<id>` (field: `hash` = the mark of the content that was shown): stores the permission only when it is the mark of the content as it is now. `POST /_sys/studio/code/revoke?project=<id>`: takes it back. Both start a running preview again.
+  - SSR data source: `_sys/studio/code.json?project=<id>`.
+  - For data that has a hook, the "Data" screens say that changes made there do not run it. The name of a custom data source is not listed as an entity unless there is data of that name.
 - **Members** ([members](./members.md)):
   - Choose "Member registration" (Off, Only people the administrator adds, Anyone can register) and save. Publish again to apply it to the published site.
   - With anything but Off, the screen says that login forms with an `email` field are for members. When no admin password is set, it warns that you cannot manage members on the published site.
@@ -181,6 +187,8 @@ Opening the "Publish" screen runs the same check. If there are errors, it shows 
 | Warning | There is a folder Bracify has no permission to read, so data without a `data-t-read` found is handed to the administrator only | Make the folder readable ([rules for what can be seen](./members.md#rules-for-what-can-be-seen-data-t-read)) |
 | Warning | Data with `owner` or `data-t-read` has an update or delete form with `data-t-access="public"` (it opens nothing) | To open it to the creator only, change it to `owner`. For the administrator only, remove `data-t-access` |
 | Warning | `user` or `owner` in `data-t-access`, or `data-t-read="owner"`, is used while "Member registration" in "Members" is "Off" | Choose how to accept members on the "Members" screen |
+| Error | A mistake (syntax error) in [code](./hooks.md) (advanced) | Correct the line that is shown. The check does not run the code |
+| Warning | [Code](./hooks.md) is not allowed, is never used because of its name, or a data source has the same name as some data | Allow it, or follow the [rules for the files](./hooks.md#rules-for-the-files) |
 | Warning | What a form open to everyone or to members received (one with an email field or `data-t-notify`) is loaded on a page that is not for the administrator only (except for data with `data-t-read`) | Show the page to the administrator only ("Protecting pages" in [Admin login](./auth.md)) |
 
 - **Files checked**: the `*.html` files in the project, except the folders `node_modules` and `_sys`, names starting with `.`, and links to other places (symbolic links). Parts that no page loads, and the inside of `<template>`, are not checked either.

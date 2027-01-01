@@ -73,6 +73,8 @@ Sentences, addresses, postal codes such as `100-0001`, short numbers such as `42
    - Errors and warnings
 3. If all is well, press "Import". To stop, press "Cancel".
 
+Importing and restoring do not run [write hooks](./hooks.md) (advanced). For data that has one, the screen says that totals, stock and the like are not calculated.
+
 An import is done **completely or not at all**. If it fails on the way, no part of it stays. Also, a [backup](#backups-and-restore) is made automatically just before the import. If the backup cannot be made, nothing is imported. When an import fails and nothing changed, the backup made for it is removed.
 
 If the data changes while the check screen is open (a form was sent, for example), nothing is imported and the result is shown anew. The check screen stops working after 30 minutes without use, or when you quit Studio. When you choose another file for the same entity, or start a check for a fourth entity, the older check stops working too. Choose the file again.

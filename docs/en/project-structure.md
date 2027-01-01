@@ -21,6 +21,8 @@ project/
     ├── data.db         # Database file
     ├── backups/        # Backups of the data made in Studio
     ├── members/        # Members (accounts.db, apart from the data)
+    ├── hooks/          # Optional, advanced: write hooks (hooks.md)
+    ├── sources/        # Optional, advanced: custom data sources (hooks.md)
     └── data/           # Data files (the Data API's data, kept in step with data.db)
         └── articles.json
 ```

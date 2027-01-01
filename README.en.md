@@ -174,7 +174,7 @@ Studio collects entities and schemas from your HTML, lets you list, create, edit
 Bracify is an early-stage project. Please use it with the following in mind.
 
 - **Local mode saves forms only in Chrome / Edge.** Logins, passwords, files, confirmation pages and notifications do not work there ([saving forms](./docs/en/local-mode.md#saving-forms)).
-- **Authentication is admin login and members.** On a published site (production mode), data writes are limited to the administrator, and forms anyone may send are opened with `data-t-access="public"` ([Admin login and write protection](./docs/en/auth.md)). Visitors can register and log in as [members](./docs/en/members.md). Login through external services, two-step verification and owners of records are not available yet.
+- **Authentication is admin login and members.** On a published site (production mode), data writes are limited to the administrator, and forms anyone may send are opened with `data-t-access="public"` ([Admin login and write protection](./docs/en/auth.md)). Visitors can register and log in as [members](./docs/en/members.md), and can be limited to changing, deleting and seeing only the records they made. Login through external services and two-step verification are not available yet.
 - **File uploads work in server mode only.** Local mode (`file://`) and static builds do not handle uploaded files ([File uploads](./docs/en/files.md)).
 - **Sites are published to a Linux server you can log in to over SSH.** "Publish" in Studio publishes and updates the site on your own server, such as a VPS ([deployment](./docs/en/deployment.md#publishing-from-studio)). There is no support for specific hosting services. A read-only site can also go on a static host as a static build.
 
