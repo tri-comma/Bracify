@@ -171,7 +171,7 @@ B-01 から順に続けて行う。`RAN` は `cat $W/ran`。**B-06 まで、こ�
 |---|---|---|---|
 | D-01 | `probe.html` で `title` を `ng`、`pass` を `himitsu-1` で送る | 戻ったページの `#e` と `#t` に `<b>だめ</b>{_sys.today}` が**そのままの文字**で出る（太字・日付にならない）。`title` は残る | 画 |
 | D-02 | `js POST probe.json '{"id":"1","title":"abc","pass":"himitsu-1"}'`、`js PUT probe.json '{"id":"1","title":"abcd"}'` → `tail -4 $W/seen`、`db probe` | `seen` に `himitsu`・`pass`・`_created_by` が無い。更新の `before` は `abc`。保存されたものは `id` 1、`size` 4、`_created_at` は日時、`pass` は送った値のまま（`x` にならない） | H |
-| D-03 | `$M` の会員でログインして `probe.html` を送る → `tail -2 $W/seen` | `user` は `{"role":"user","id","name","email"}`。`record` に `_created_by` が無い。D-02 の `user` は `{"role":"admin"}` | 画 |
+| D-03 | C-09 のすぐあとなら 1 分あけ（送信の回数の上限のため）、`$M` の会員でログインして `probe.html` を送る → `tail -2 $W/seen` | `user` は `{"role":"user","id","name","email"}`。`record` に `_created_by` が無い。D-02 の `user` は `{"role":"admin"}` | 画 |
 | D-04 | `$B` で `err`・`nan`・`slow` を `js POST probe.json '{"title":"err"}'` のように送る。続けて `$P` でも（`U=$P`） | どれも `500` で保存されない。`slow` は約 5 秒。`$B` は文の後ろに理由（`himitsu-reason`・時間切れ）、**`$P` は「保存できませんでした。時間をおいてもう一度送ってください。」だけ**。どちらのログにもファイル名と理由。サーバーは動き続ける | H |
 | D-05 | `js POST probe.json '{"id":"a","title":"after"}'` → `db probe`、`dev.log` | 302 で、保存されている。理由（`after-reason`）はログだけ | H |
 | D-06 | `in.html` から `ok1` を送り、確認ページで `$W/seen` を見る →「送信する」を素早く 2 回押す | 確認ページは `C[ok1\|]`（計算した値は出ない）で、フックはまだ呼ばれない。押したあと `before` も保存も 1 回だけ。`ok.html` に着く | 画 |
