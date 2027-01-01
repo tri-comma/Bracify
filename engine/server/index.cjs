@@ -752,6 +752,12 @@ class EngineServer {
                                 return backToConfirm(429, 'cap');
                             }
                             capInfo = { cap: limits.publicMaxRecords, count };
+                            // The input step counted the first send. A hook runs at every further one, so those count as sends too (#109).
+                            if (gate && entry.isSentBefore && this.sendLimiter.hit(auth.clientKey(req.ip), limits.publicPerMinute, limits.publicPerDay) !== 'ok') {
+                                this.getProtectionStats().refuse('rate');
+                                return backToConfirm(429, 'rate');
+                            }
+                            entry.isSentBefore = true;
                         }
                         // The forms may have changed since the input step, so the fields are looked at again. The creator is who saves it.
                         const isVisitor = entry.access !== 'admin';

@@ -115,11 +115,11 @@ test('removing a project and changing its folder forget what was allowed; a list
 
 test('all of the code is shown as text, with what cannot be seen made visible', async () => {
     const spaces = ' '.repeat(300);
-    const text = `<script>alert(1)</script> {project.name} {t.code.title}\n// \u202eabc\u2066 \u200b\u00a0\u3164 \ud83d\ude00\rhidden()\n${spaces}evil()\n${'\n'.repeat(50)}last();\r\nend();`;
+    const text = `<script>alert(1)</script> {project.name} {t.code.title}\n// \u202eabc\u2066 \u200b\u00a0\u3164 \ud83d\ude00 e\u0301 a${'\u0300'.repeat(300)}\rhidden()\n${spaces}evil()\n${'\n'.repeat(50)}last();\r\nend();`;
     const { id } = await project({ '_sys/hooks/a.cjs': text, '_sys/hooks/_part.json': '{"a":1}', '_sys/hooks/empty.cjs': '', '_sys/hooks/a.js': 'NOT SHOWN', '_sys/sources/x/y.cjs': '' });
     const body = await screen(id);
     const shown = [...body.querySelectorAll('pre')].map(p => p.textContent.replace(/\\([{}])/g, '$1')); // the engine in the browser takes the \ away
-    assert.deepStrictEqual(shown, ['{"a":1}', '<script>alert(1)</script> {project.name} {t.code.title}\n// ⟦U+202E⟧abc⟦U+2066⟧ ⟦U+200B⟧⟦U+00A0⟧⟦U+3164⟧ 😀⟦U+000D⟧hidden()\n ⟦300 spaces⟧ evil()\n⟦50 empty lines⟧\nlast();\nend();']);
+    assert.deepStrictEqual(shown, ['{"a":1}', '<script>alert(1)</script> {project.name} {t.code.title}\n// ⟦U+202E⟧abc⟦U+2066⟧ ⟦U+200B⟧⟦U+00A0⟧⟦U+3164⟧ 😀 e\u0301 a⟦U+0300 × 300⟧⟦U+000D⟧hidden()\n ⟦300 spaces⟧ evil()\n⟦50 empty lines⟧\nlast();\nend();']);
     for (const name of ['_sys/hooks/a.cjs', '_sys/hooks/_part.json', '_sys/hooks/empty.cjs', '_sys/hooks/a.js', '_sys/sources/x']) assert.ok(body.textContent.includes(name), name);
     assert.ok(body.textContent.includes('(an empty file)') && !body.textContent.includes('NOT SHOWN'));
     assert.strictEqual([...body.querySelectorAll('script')].filter(s => s.textContent.trim() === 'alert(1)').length, 0);

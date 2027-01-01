@@ -23,9 +23,11 @@ const LONG_SPACE = 40, LONG_GAP = 6; // spaces in a row, and empty lines in a ro
 // Characters that cannot be seen, or that change the order of others: shown by their number. Not line breaks, tabs and the spaces of a keyboard.
 const INVISIBLE = /(?![\n\t \u3000])[\p{C}\p{Z}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
 function visible(text) {
+    const hex = (c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
     const mark = (s) => `\u27e6${s}\u27e7`;
     return String(text).replace(/\r\n/g, '\n')
-        .replace(INVISIBLE, c => mark('U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')))
+        .replace(/\p{M}{8,}/gu, run => mark(`${hex(run)} \u00d7 ${Array.from(run).length}`)) // would cover the lines around it
+        .replace(INVISIBLE, c => mark(hex(c)))
         .replace(new RegExp(`(^|\\n)((?:[ \\t\\u3000]*\\n){${LONG_GAP},})`, 'g'), (m, before, gap) => `${before}${mark(t('code.emptyLines', { n: gap.split('\n').length - 1 }))}\n`)
         .replace(new RegExp(`[ \\t\\u3000]{${LONG_SPACE},}`, 'g'), run => ` ${mark(t('code.spaces', { n: run.length }))} `);
 }

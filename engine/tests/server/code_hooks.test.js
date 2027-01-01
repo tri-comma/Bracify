@@ -108,6 +108,7 @@ test('ctx.reject: the form comes back with the text, JSON gets 400, and a try / 
     if (record.n === 3) { try { ctx.reject('caught'); } catch (e) { /* nothing */ } return record; }
     if (record.n === 4) { try { ctx.reject('first'); } catch (e) { ctx.reject('second', '__proto__'); } }
     if (record.n === 5) ctx.reject();
+    if (record.n === 6) { try { ctx.reject(Object.create(null)); } catch (e) { /* nothing */ } }
 `, async ({ save, submit, ask, db }) => {
     const r = await submit('/form.html', { title: 'T', n: '1' });
     assert.strictEqual(r.status, 303);
@@ -118,7 +119,7 @@ test('ctx.reject: the form comes back with the text, JSON gets 400, and a try / 
     assert.strictEqual((await save('POST', { title: 'a', n: 2 })).error, 'あ'.repeat(200));
     assert.deepStrictEqual(await save('POST', { title: 'a', n: 3 }), { status: 400, error: 'caught' });
     assert.strictEqual((await save('POST', { title: 'a', n: 4 })).error, 'first');
-    assert.deepStrictEqual(await save('POST', { title: 'a', n: 5 }), { status: 400, error: INTERNAL });
+    for (const n of [5, 6]) assert.deepStrictEqual(await save('POST', { title: 'a', n }), { status: 400, error: INTERNAL });
     assert.deepStrictEqual(await db.find('x', {}), []);
 }));
 
@@ -296,6 +297,22 @@ test('a confirmation page: the hook runs at the save, and a double click saves o
         fs.renameSync(path.join(dir, '_sys/hooks/x.cjs'), path.join(dir, '_sys/hooks/x.js'));
         assert.ok((await submit('/in.html', { title: 'a' })).headers.get('location').startsWith('/in.html?error='));
         assert.strictEqual((await post(X + '?_confirm=1', {}, no)).headers.get('location').startsWith('/confirm.html?error='), true);
+    }, { files });
+});
+
+test('a confirmation page of a public form: sending a refused input again counts as a send', () => {
+    const files = {
+        'in.html': page('<form method="POST" action="/_sys/data/x.json" data-t-access="public"><input name="title"><input type="hidden" name="data-t-confirm" value="/confirm.html"></form>').replace('"en"', '"ja"'),
+        'confirm.html': page('<form method="POST" action="/_sys/data/x.json?_confirm=1"></form>'),
+        '_sys/settings.json': { publicPerMinute: 3 }
+    };
+    return run(SEEN + 'ctx.reject("NO");', async ({ submit, post, seen, base }) => {
+        const r = await submit('/in.html', { title: 'a' });
+        assert.strictEqual(r.headers.get('location'), '/confirm.html');
+        const send = async () => decodeURIComponent((await post(X + '?_confirm=1', {}, { Cookie: r.cookies, Referer: base + '/confirm.html' })).headers.get('location'));
+        for (let i = 0; i < 3; i++) assert.strictEqual(await send(), '/confirm.html?error=NO');
+        assert.ok((await send()).includes('送信が多すぎます'));
+        assert.strictEqual(seen.length, 3);
     }, { files });
 });
 

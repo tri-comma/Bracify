@@ -120,7 +120,11 @@ function hookContext({ action, before, user, life, self, isAfter = false, asked,
         action, before, user,
         reject(message, field) {
             onlyBefore('reject');
-            if (!asked.rejected) asked.rejected = { message: textOf(message), field: typeof field === 'string' && field ? field : null };
+            if (!asked.rejected) {
+                // Noted first: a message that cannot be made into a text throws, and the write is refused all the same
+                asked.rejected = { message: '', field: typeof field === 'string' && field ? field : null };
+                asked.rejected.message = textOf(message);
+            }
             throw new Error(`rejected: ${asked.rejected.message}`);
         },
         data: {
