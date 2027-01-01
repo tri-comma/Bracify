@@ -78,10 +78,10 @@ if (mode === 'files') {
     // 試験用: 欄の範囲（notes）、確認画面（applies）、ファイル（papers・pics）、通知（orders）、管理者だけ（secrets）、1 件だけ（conf）
     put('notes.html', page(form('notes.json', 'data-t-access="user"', '<input name="title" required maxlength="10"><input name="body"><input name="tags[]"><input name="meta[a]"><input name="題名">')
         + form('notes.json?_method=PUT', 'id="ed" data-t-access="owner"', id + '<input name="title" required maxlength="10"><input name="題名"><input name="tags[]"><input name="meta[a]"><input name="items.0.name"><input name="locked" disabled><input name="{_sys.query.f}">') + '<input name="outside" form="ed">'
-        + form('notes.json?_method=DELETE&id={?id}', 'data-t-access="owner"', '') + form('notes.json?_method=PUT', '', id + '<input name="title"><input name="status"><input type="checkbox" name="approved">')));
-    put('ok.html', page('OK')); put('open.html', page(form('notes.json', 'data-t-access="public"', '<input name="title">')));
+        + form('notes.json?_method=DELETE&id={?id}', 'data-t-access="owner"', '') + form('notes.json?_method=PUT', '', id + '<input name="title" required maxlength="10"><input name="status"><input type="checkbox" name="approved">')));
+    put('ok.html', page('OK')); put('open.html', page(form('notes.json', 'data-t-access="public"', '<input name="title" required maxlength="10">')));
     put('apply.html', page(form('applies.json', 'data-t-access="user" data-t-read="owner" data-t-confirm="apply-confirm.html"', '<input name="v" required>'))); put('apply-confirm.html', page('C[{_sys.form.v}]' + form('applies.json?_confirm=1', '', '')));
-    for (const [n, read] of [['papers', 'data-t-read="owner"'], ['pics', '']]) put(n + '.html', page(form(n + '.json', `enctype="multipart/form-data" data-t-access="user" ${read}`, '<input name="v"><input type="file" name="photo">') + form(n + '.json?_method=PUT', 'enctype="multipart/form-data" data-t-access="owner"', id + '<input name="v"><input type="file" name="photo">')));
+    for (const [n, read] of [['papers', 'data-t-read="owner"'], ['pics', '']]) put(n + '.html', page(form(n + '.json', `enctype="multipart/form-data" data-t-access="user" ${read}`, '<input name="v"><input type="file" name="photo">') + form(n + '.json?_method=PUT', 'enctype="multipart/form-data" data-t-access="owner"', id + '<input name="v"><input type="file" name="photo">') + form(n + '.json?_method=DELETE&id={?id}', 'data-t-access="owner"', '')));
     put('orders.html', page(form('orders.json', 'enctype="multipart/form-data" data-t-access="user" data-t-read="owner" data-t-notify', '<input type="email" name="email"><input name="v"><input type="file" name="photo">')));
     put('secrets.html', page(form('secrets.json', 'data-t-access="public" data-t-read="admin"', '<input name="v">'))); put('conf.html', page(form('conf.json?_method=PUT', 'data-t-access="owner" data-t-read="owner"', '<input name="title">')));
     put('reserve-room.html', page(form('reservations.json', 'data-t-access="user"', '<input name="date"><input name="room_id"><input name="memo">')));
@@ -129,7 +129,7 @@ if (mode === 'studio') (async () => {
 | A-03 | H | `a` の `notes` を、`a` と管理者が A-02 と同じ形を混ぜて更新する。`data-t-fields=title,_created_by,_created_by.member,_mine` も付ける。管理者は `js adm PUT` で `"_created_by":null` も送る。管理者が `n-old` も同じように更新する | `title` だけ変わり、`a` の作成者は 1 文字も変わらない。`n-old` に作成者は付かない |
 | A-04 | H | 登録で `id=n-old`、`id=mine1` を送る（会員と管理者） | 会員の `id` は使われず、別の `id` で 1 件増える（`n-old` は変わらない）。管理者は `n-old` が重複で断られ、`mine1` は使われる |
 | A-05 | H | `notes.html` と `open.html` を `$W` へ移して `again`。`rows` で `v-notes.html` を `a`・管理者・`guest` が開く。管理者が `a` のレコードに、A-02 の形で `X` を混ぜて更新する（`/admin-login.html` をページにする）。2 つを戻して `again` | 宣言が無い間も、作成者の ID はどのページのソースにも出ず、`a` は更新できない。戻すと `db` の作成者は元のままで、また `a` だけが直せる |
-| A-06 | 画・H | `$V` に会員 `a` を作り（`B=$V join a`）、`notes` へ 1 件登録する。Studio のデータの画面で CSV と JSON を書き出し、`_created_by` の列・項目（本物と同じ形で `X`）を足して、「追加」「同じ id を更新」「すべて置き換える」で取り込む。A-05 のように宣言を消した状態でも行う | 書き出しに作成者が無い。取り込んでも `X` にならない。同じ `id` の作成者は残り、足したレコードには付かない |
+| A-06 | 画・H | `$V` に会員 `a` を作り（`B=$V join a`）、`notes` へ 1 件登録する。Studio のデータの画面で CSV と JSON を書き出し、`_created_by` の列・項目（本物と同じ形で `X`）を足して、「追加」「同じ id を更新」「すべて置き換える」で取り込む。A-05 のように宣言を消した状態でも行う | 書き出しに作成者が無い。取り込んでも `X` の作成者にならない（宣言が無い間は、`member` の文字だけがふつうの項目として残る）。同じ `id` の作成者は残り、足したレコードには付かない |
 | A-07 | 画 | Studio でバックアップを作り、`a` のレコードを消してから復元する。データのファイルがある `notes` で「ファイルに保存」→「ファイルの内容を使う」も行う | どちらも作成者が戻り、`a` が `$V` で直せる。ファイルの作成者は会員の ID と日時だけで、名前とメールアドレスは無い |
 
 ### B・C. 更新と削除、欄の範囲
@@ -234,7 +234,7 @@ node $R/engine/start.cjs $W/new 4611 > $W/new.log 2>&1 &     # B=http://localhos
 
 ### K・L. ブラウザ、docs、自動テスト
 
-K-01〜K-05 は、**幅 1280px と 390px の両方**で、最初の状態（2 節）から行う。どの画面でも、横スクロールが無く（`document.documentElement.scrollWidth <= innerWidth`）、文字とボタンが重ならず、コンソールのエラーと `pageerror` が無いこと。
+K-01〜K-05 は、**幅 1280px と 390px の両方**で、最初の状態（2 節）から行う。どの画面でも、横スクロールが無く（`document.documentElement.scrollWidth <= innerWidth`）、文字とボタンが重ならず、コンソールのエラーと `pageerror` が無いこと（登録とログインのあとに移る `member.html` は用意していないので、その 404 は除く）。
 
 | ID | 方法 | 操作 | 期待する結果 |
 |---|---|---|---|
@@ -246,7 +246,7 @@ K-01〜K-05 は、**幅 1280px と 390px の両方**で、最初の状態（2 �
 | K-06 | 画 | `$V`（開発モード）で `a` が `posts.html` を開いたまま、`$D/posts.html` の見出しを書き換える | 自動で更新され、`_mine` の表示は再読み込みと同じ |
 | K-07 | 目 | `members.md` の新しい節を、HTML だけを知っている人のつもりで読み、書いてあるとおりに空のプロジェクトで 2 つの例を作る。英語の `members.md` の例（E-07 の `$W/en`）でも K-01〜K-04 を 1280px で行う | 書いてある以外の作業（JavaScript・ターミナル・設定ファイル・外部サービス）が要らずに動く。英語でも同じ |
 | K-08 | 目 | `git diff $BASEREV -- docs` の日英と `CHANGELOG.md` を見比べる。`docs/ja/settings.md` と新しい環境変数の有無、`cd $R && node --test examples/tests/docs_links.test.js`、変わった docs の相対リンクとアンカーも見る | 節・表の行・注意・例・メッセージが日英で同じ。docs の画面の名前と「チェック」の文が、画面と同じ。設定は増えていない。失敗 0、切れたリンクなし |
-| L-01 | 自 | `cd $R/engine && node --test tests/server/owner_records.test.js tests/server/owner_data.test.js tests/integration/owner_local.test.js tests/studio/check_rules.test.js tests/server/scaffold_protection.test.js` | 失敗 0・スキップ 0。次が動いている: 確認と書き込みの間に持ち主が変わる（`a record that changes hands …`）、送信の途中で宣言が変わる（`one request uses one scan …`）、作成者で絞り込めないデータベースは 1 件も渡さず書き込みも断る（`a database that cannot tell …`）、メールと Webhook（`notifications: …`） |
+| L-01 | 自 | `cd $R/engine && node --test tests/server/owner_records.test.js tests/server/owner_data.test.js tests/integration/owner_local.test.js tests/studio/check_rules.test.js tests/server/scaffold_protection.test.js` | 失敗 0・スキップ 0（root で動かすと、読めないファイルのテスト 1 件だけスキップになるので、root でない利用者で動かす）。次が動いている: 確認と書き込みの間に持ち主が変わる（`a record that changes hands …`）、送信の途中で宣言が変わる（`one request uses one scan …`）、作成者で絞り込めないデータベースは 1 件も渡さず書き込みも断る（`a database that cannot tell …`）、メールと Webhook（`notifications: …`） |
 | L-02 | 自 | `cd $R && npm test`、`cd $R/engine && node --test tests/*.test.js`、`cd $R && npm run package` を順に動かす | 失敗 0。`package` は、作る・確かめる・動かす、の 3 段とも成功する |
 | L-03 | H | `cmp $R/engine/lib/engine.cjs $R/examples/bracify-books/bracify.js`、`git -C $R status --short` | 差なし。`status` は、始める前に控えた結果と同じ |
 
