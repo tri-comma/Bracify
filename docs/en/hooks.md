@@ -151,7 +151,7 @@ Use `await` with `get` and `find`. `add` and `reject` do not need it.
 - A form goes back to its page with `?error=`, the text is in `{_sys.query.error}`, and the input is kept.
 - With a field name as the second argument, the text is also in `{_sys.errors.<field>}`.
 - A JSON client gets `400` and `{ "error": "...", "errors": { "quantity": "..." } }`.
-- A send from a confirmation page goes back to that page, with the text in `{_sys.query.error}` only.
+- A send from a confirmation page goes back to that page, with the text in `{_sys.query.error}` only. On forms for anyone or for members, sending it again after a refusal counts as a send ([spam protection](./auth.md#protecting-forms-anyone-can-send-spam-protection)).
 - The text is up to 200 characters and is treated as plain text, not HTML. The sender sees it, so keep internal information out of it.
 
 ### Changing a number
